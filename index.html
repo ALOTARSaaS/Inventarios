@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#12343B">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>Inventarios</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=Barlow:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--ink:#12343B;--paper:#F2F5F4;--card:#fff;--line:#D9E1E0;--mute:#5E7378;--ok:#1F8A5B;--warn:#E8A300;--bad:#C8453B;
+--h:'Barlow Semi Condensed','Arial Narrow',sans-serif;--b:'Barlow',system-ui,sans-serif}
+@media(prefers-color-scheme:dark){:root{--ink:#CFE6E3;--paper:#0E1A1C;--card:#16282B;--line:#243A3E;--mute:#8CA6A9}}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{font:16px/1.4 var(--b);background:var(--paper);color:var(--ink);padding-top:env(safe-area-inset-top)}
+button,input,select,textarea{font:inherit;color:inherit}
+.app{max-width:680px;margin:0 auto;min-height:100%;display:flex;flex-direction:column}
+header{padding:14px 16px 8px;position:sticky;top:0;background:var(--paper);z-index:5}
+h1{font:700 25px/1.05 var(--h)} h2{font:600 20px var(--h)}
+.sub{color:var(--mute);font-size:14px}
+input,select,textarea{width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--card)}
+input[type=checkbox]{width:20px;height:20px;padding:0;flex:none}
+:focus-visible{outline:3px solid var(--warn);outline-offset:1px}
+main{flex:1;padding:6px 16px 120px}
+.chips{display:flex;gap:8px;margin:10px 0;overflow-x:auto}
+.chip{flex:none;padding:7px 14px;border:1px solid var(--line);border-radius:99px;background:var(--card);cursor:pointer}
+.chip.on{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.item{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;text-align:left;padding:14px;margin-top:10px;background:var(--card);border:1px solid var(--line);border-radius:12px;cursor:pointer}
+.item b{font:600 18px var(--h)} .off{opacity:.55}
+.tag{display:inline-block;font:600 13px var(--h);padding:2px 9px;border-radius:6px;border:1px solid var(--ink);margin:4px 6px 0 0}
+.tag.f{background:var(--ink);color:var(--paper)}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:6}
+nav button{flex:1;padding:12px 2px;border:0;background:none;font:600 14px var(--h);color:var(--mute);cursor:pointer}
+nav button.on{color:var(--ink);box-shadow:inset 0 3px var(--ink)}
+.fab{position:fixed;right:16px;bottom:calc(72px + env(safe-area-inset-bottom));width:56px;height:56px;border-radius:50%;border:0;background:var(--ink);color:var(--paper);font-size:30px;z-index:7;cursor:pointer;box-shadow:0 4px 14px #0004}
+.bg{position:fixed;inset:0;background:#0007;display:none;align-items:flex-end;justify-content:center;z-index:20}
+.bg.on{display:flex}
+.sheet{background:var(--paper);width:100%;max-width:680px;max-height:92%;overflow:auto;border-radius:18px 18px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));animation:up .2s ease-out}
+@keyframes up{from{transform:translateY(40px);opacity:.4}}
+@media(prefers-reduced-motion:reduce){.sheet{animation:none}}
+label{display:block;margin-top:12px;font-weight:500;font-size:14px}
+label.chk{display:flex;gap:10px;align-items:center;font-size:16px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.btns{display:flex;gap:10px;margin-top:16px}
+.btn{flex:1;padding:13px;border-radius:10px;border:1px solid var(--ink);background:var(--card);font:600 16px var(--h);cursor:pointer}
+.btn.pri{background:var(--ink);color:var(--paper)}
+.link{background:none;border:0;color:var(--mute);margin-top:14px;cursor:pointer;text-decoration:underline}
+.center{max-width:420px;margin:0 auto;padding:48px 18px}
+.empty{text-align:center;color:var(--mute);padding:36px 10px}
+.sw{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid var(--line)}
+#toast{position:fixed;left:50%;bottom:calc(130px + env(safe-area-inset-bottom));transform:translateX(-50%);background:var(--ink);color:var(--paper);padding:10px 16px;border-radius:10px;z-index:30;display:none;max-width:90%}
+#toast.err{background:var(--bad);color:#fff}
+#ld{position:fixed;top:0;left:0;right:0;height:3px;background:var(--warn);display:none;z-index:40}
+</style>
+</head>
+<body>
+<div id="ld"></div>
+<div id="app"></div>
+<div class="bg" id="bg"><div class="sheet" id="sheet"></div></div>
+<div id="toast" role="status"></div>
+<script>
+/* ===== Estado y utilidades ===== */
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const LS = { get: k => localStorage.getItem(k) || '', set: (k, v) => localStorage.setItem(k, v), del: k => localStorage.removeItem(k) };
+const S = { api: LS.get('api'), token: LS.get('token'), usuario: JSON.parse(LS.get('usuario') || 'null'), emp: JSON.parse(LS.get('emp') || 'null'),
+  empresas: [], plantillas: [], d: {}, tab: 'productos', sub: 'categorias', modo: 'login' };
+
+const TIPOS = { MATERIA_PRIMA:'Materia prima', PRODUCTO_TERMINADO:'Producto terminado', INSUMO:'Insumo', REVENTA:'Mercancía de reventa' };
+const FINS = { MATERIA_PRIMA:'Materias primas', PRODUCTO_TERMINADO:'Producto terminado', MERCANCIA:'Mercancía', MERMA_CUARENTENA:'Merma / cuarentena', TRANSITO:'En tránsito', OTRA:'Otra' };
+const ROLN = { ADMIN:'Administrador', BODEGUERO:'Bodeguero', PRODUCCION:'Producción', VENDEDOR:'Vendedor / Cajero', AUDITOR:'Auditor (solo lectura)' };
+const CFG = { usa_produccion:'Usa producción (materias primas → producto terminado)', usa_puntos_venta:'Usa puntos de venta', usa_lotes:'Controla lotes',
+  usa_vencimientos:'Controla vencimientos', usa_series:'Usa números de serie', permite_stock_negativo:'Permitir stock negativo',
+  aprobar_ajustes:'Los ajustes requieren aprobación', aprobar_compras:'Las compras requieren aprobación' };
+
+const on = r => r.activa !== false && r.activo !== false;
+const nom = (ent, id) => ((S.d[ent] || []).find(x => x.id === id) || {}).nombre || '—';
+const adm = () => S.emp && S.emp.rol === 'ADMIN';
+const opc = (arr, sel) => arr.map(([v, t]) => `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc(t)}</option>`).join('');
+const refs = (ent, campo = 'nombre') => () => (S.d[ent] || []).filter(on).map(x => [x.id, x[campo]]);
+
+/* ===== Comunicación con la API (Apps Script) ===== */
+async function api(accion, datos = {}) {
+  $('#ld').style.display = 'block';
+  try {
+    const r = await fetch(S.api, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ accion, token: S.token, empresaId: S.emp && S.emp.id, datos }) });
+    const j = await r.json();
+    if (!j.ok) {
+      if (j.error === 'SESION') { salir(); throw new Error('Tu sesión expiró. Inicia sesión de nuevo.'); }
+      throw new Error(j.error);
+    }
+    return j.datos;
+  } catch (e) {
+    throw e instanceof TypeError ? new Error('Sin conexión con el servidor. Revisa tu internet o la URL.') : e;
+  } finally { $('#ld').style.display = 'none'; }
+}
+function toast(t, err) { const e = $('#toast'); e.textContent = t; e.className = err ? 'err' : ''; e.style.display = 'block'; clearTimeout(e._t); e._t = setTimeout(() => e.style.display = 'none', 3500); }
+async function run(fn) { try { await fn(); } catch (e) { toast(e.message, true); } }
+const abrir = h => { $('#sheet').innerHTML = h; $('#bg').classList.add('on'); };
+const cerrar = () => $('#bg').classList.remove('on');
+const val = k => { const e = $('#' + k); return e ? (e.type === 'checkbox' ? e.checked : e.value) : ''; };
+
+/* ===== Definición de los maestros (formularios generados) ===== */
+const ENT = {
+  categorias: { t:'Categorías', s:'categoría', f:[{k:'nombre',l:'Nombre',r:1},{k:'descripcion',l:'Descripción'}], ti:r=>r.nombre, su:r=>r.descripcion },
+  unidades: { t:'Unidades', s:'unidad', f:[{k:'codigo',l:'Código (kg, und, m…)',r:1},{k:'nombre',l:'Nombre',r:1}], ti:r=>r.nombre, su:r=>r.codigo },
+  proveedores: { t:'Proveedores', s:'proveedor', f:[{k:'nombre',l:'Nombre',r:1},{k:'nit',l:'NIT'},{k:'contacto',l:'Contacto'},{k:'telefono',l:'Teléfono'},{k:'email',l:'Correo'},{k:'direccion',l:'Dirección'}], ti:r=>r.nombre, su:r=>[r.contacto, r.telefono].filter(Boolean).join(' · ') },
+  clientes: { t:'Clientes', s:'cliente', f:[{k:'nombre',l:'Nombre',r:1},{k:'nit',l:'NIT / documento'},{k:'contacto',l:'Contacto'},{k:'telefono',l:'Teléfono'},{k:'email',l:'Correo'},{k:'direccion',l:'Dirección'}], ti:r=>r.nombre, su:r=>[r.contacto, r.telefono].filter(Boolean).join(' · ') },
+  productos: { t:'Productos', s:'producto', ti:r=>r.nombre, su:r=>r.sku + ' · ' + nom('categorias', r.categoria_id),
+    f:[{k:'sku',l:'SKU',r:1},{k:'nombre',l:'Nombre',r:1},{k:'tipo',l:'Tipo de producto',t:'sel',o:()=>Object.entries(TIPOS),r:1},
+       {k:'categoria_id',l:'Categoría (obligatoria)',t:'sel',o:refs('categorias'),r:1},{k:'unidad_id',l:'Unidad de medida',t:'sel',o:refs('unidades'),r:1},
+       {k:'costo_promedio',l:'Costo',t:'num'},{k:'precio',l:'Precio de venta',t:'num'},{k:'stock_minimo',l:'Stock mínimo',t:'num'},
+       {k:'maneja_lote',l:'Maneja lote',t:'chk'},{k:'maneja_vencimiento',l:'Maneja vencimiento',t:'chk'},{k:'maneja_serie',l:'Maneja número de serie',t:'chk'},{k:'codigo_barras',l:'Código de barras'}] }
+};
+
+function campo(f, v) {
+  const id = 'f_' + f.k;
+  if (f.t === 'chk') return `<label class="chk"><input type="checkbox" id="${id}" ${v ? 'checked' : ''}>${esc(f.l)}</label>`;
+  if (f.t === 'sel') return `<label>${esc(f.l)}<select id="${id}"><option value="">— elige —</option>${opc(f.o(), v)}</select></label>`;
+  return `<label>${esc(f.l)}<input id="${id}" ${f.t === 'num' ? 'type="number" inputmode="decimal" min="0" step="any"' : ''} value="${esc(v ?? '')}"></label>`;
+}
+
+function formEnt(ent, id) {
+  const E = ENT[ent], r = (S.d[ent] || []).find(x => x.id === id) || {};
+  if (ent === 'productos' && !refs('categorias')().length) return toast('Primero crea una categoría en Maestros.', true);
+  abrir(`<h2>${id ? 'Editar' : 'Nueva'} ${E.s}</h2>${E.f.map(f => campo(f, r[f.k])).join('')}
+    <div class="btns"><button class="btn" data-a="x">Cancelar</button><button class="btn pri" data-a="guardar" data-p="${ent}|${id || ''}">Guardar</button></div>
+    ${id ? `<button class="link" data-a="estado" data-p="${ent}|${id}|${on(r) ? 0 : 1}">${on(r) ? 'Desactivar' : 'Activar'} ${E.s}</button>` : ''}`);
+}
+
+async function guardarEnt(ent, id) {
+  const reg = { id: id || undefined };
+  ENT[ent].f.forEach(f => { reg[f.k] = val('f_' + f.k); });
+  await api('maestro.guardar', { entidad: ent, registro: reg });
+  S.d[ent] = await api('maestro.listar', { entidad: ent });
+  cerrar(); render(); toast('Guardado');
+}
+
+/* ===== Bodegas con categorías permitidas ===== */
+function formBod(id) {
+  const b = (S.d.bodegas || []).find(x => x.id === id) || { categorias: [] }, cats = S.d.categorias.filter(on);
+  if (!cats.length) return toast('Primero crea al menos una categoría en Maestros.', true);
+  abrir(`<h2>${id ? 'Editar bodega' : 'Nueva bodega'}</h2>
+    <label>Nombre<input id="b_nombre" value="${esc(b.nombre || '')}" placeholder="Ej.: Materias primas"></label>
+    <label>Finalidad<select id="b_finalidad"><option value="">— elige —</option>${opc(Object.entries(FINS), b.finalidad)}</select></label>
+    <label>Descripción<input id="b_descripcion" value="${esc(b.descripcion || '')}"></label>
+    <label style="margin-top:16px">Categorías que esta bodega puede guardar</label>
+    ${cats.map(c => `<label class="chk"><input type="checkbox" class="bc" value="${esc(c.id)}" ${b.categorias.includes(c.id) ? 'checked' : ''}>${esc(c.nombre)}</label>`).join('')}
+    <div class="sub" style="margin-top:6px">El sistema rechazará cualquier ingreso de un producto cuya categoría no esté marcada aquí.</div>
+    <div class="btns"><button class="btn" data-a="x">Cancelar</button><button class="btn pri" data-a="bguardar" data-p="${id || ''}">Guardar bodega</button></div>
+    ${id ? `<button class="link" data-a="estado" data-p="bodegas|${id}|${on(b) ? 0 : 1}">${on(b) ? 'Desactivar' : 'Activar'} bodega</button>` : ''}`);
+}
+async function guardarBod(id) {
+  await api('bodegas.guardar', { id: id || undefined, nombre: val('b_nombre'), finalidad: val('b_finalidad'), descripcion: val('b_descripcion'),
+    categorias: [...document.querySelectorAll('.bc:checked')].map(c => c.value) });
+  S.d.bodegas = await api('bodegas.listar'); cerrar(); render(); toast('Bodega guardada');
+}
+
+/* ===== Equipo ===== */
+function formEq(id) {
+  const m = (S.d.equipo || []).find(x => x.id === id);
+  abrir(m ? `<h2>${esc(m.nombre)}</h2><div class="sub">${esc(m.email)}</div>
+      <label>Rol<select id="e_rol">${opc(Object.entries(ROLN), m.rol)}</select></label>
+      <div class="btns"><button class="btn" data-a="x">Cancelar</button><button class="btn pri" data-a="eqact" data-p="${id}|">Guardar rol</button></div>
+      <button class="link" data-a="eqact" data-p="${id}|${m.activo ? 0 : 1}">${m.activo ? 'Quitar acceso' : 'Restaurar acceso'}</button>`
+    : `<h2>Agregar persona</h2>
+      <label>Correo<input id="e_email" type="email" autocapitalize="none"></label>
+      <label>Nombre<input id="e_nombre"></label>
+      <label>Contraseña temporal (solo si es una cuenta nueva)<input id="e_clave" type="text" placeholder="Mínimo 8 caracteres"></label>
+      <label>Rol<select id="e_rol">${opc(Object.entries(ROLN), 'BODEGUERO')}</select></label>
+      <div class="btns"><button class="btn" data-a="x">Cancelar</button><button class="btn pri" data-a="eqnuevo">Agregar</button></div>`);
+}
+
+/* ===== Vistas ===== */
+function vSetup() {
+  return `<div class="center"><h1>Conectar con el servidor</h1><p class="sub" style="margin:8px 0">Pega la URL de tu Web App de Apps Script (termina en /exec).</p>
+    <label>URL del servidor<input id="url" inputmode="url" autocapitalize="none" value="${esc(S.api)}"></label>
+    <div class="btns"><button class="btn pri" data-a="url">Guardar</button></div></div>`;
+}
+function vAuth() {
+  const reg = S.modo === 'registro';
+  return `<div class="center"><h1>Inventarios</h1><p class="sub" style="margin:4px 0 8px">${reg ? 'Crea tu cuenta' : 'Inicia sesión'}</p>
+    ${reg ? '<label>Nombre<input id="a_nombre" autocomplete="name"></label>' : ''}
+    <label>Correo<input id="a_email" type="email" autocapitalize="none" autocomplete="email"></label>
+    <label>Contraseña<input id="a_clave" type="password" autocomplete="${reg ? 'new-password' : 'current-password'}" placeholder="${reg ? 'Mínimo 8 caracteres' : ''}"></label>
+    <div class="btns"><button class="btn pri" data-a="${reg ? 'registro' : 'login'}">${reg ? 'Crear cuenta' : 'Entrar'}</button></div>
+    <button class="link" data-a="modo">${reg ? 'Ya tengo cuenta' : 'Crear una cuenta nueva'}</button>
+    <button class="link" data-a="cambiarurl">Cambiar servidor</button></div>`;
+}
+function vEmpresas() {
+  return `<div class="center"><h1>Tus empresas</h1><p class="sub">Hola, ${esc(S.usuario.nombre)}</p>
+    ${S.empresas.map(e => `<button class="item" data-a="empresa" data-p="${esc(e.id)}"><span><b>${esc(e.nombre)}</b><div class="sub">${esc(ROLN[e.rol])}</div></span><span class="sub">›</span></button>`).join('') || '<div class="empty">Aún no tienes empresas. Crea la primera.</div>'}
+    <div class="btns"><button class="btn pri" data-a="empnueva">Nueva empresa</button></div>
+    <button class="link" data-a="salir">Cerrar sesión</button></div>`;
+}
+function formEmpresa() {
+  abrir(`<h2>Nueva empresa</h2><label>Nombre<input id="m_nombre"></label>
+    <div class="row"><label>NIT<input id="m_nit"></label><label>Moneda<input id="m_moneda" value="COP" maxlength="3"></label></div>
+    <label>Tipo de negocio<select id="m_tipo">${opc(S.plantillas.map(p => [p.id, p.nombre]), 'manufactura')}</select></label>
+    <div class="sub" style="margin-top:6px">Se cargan categorías, unidades y bodegas sugeridas. Luego puedes editarlo todo.</div>
+    <div class="btns"><button class="btn" data-a="x">Cancelar</button><button class="btn pri" data-a="empcrear">Crear empresa</button></div>`);
+}
+function lista(arr, ent, vacio) {
+  return arr.length ? arr.map(r => `<button class="item ${on(r) ? '' : 'off'}" data-a="editar" data-p="${ent}|${r.id}"><span><b>${esc(ENT[ent].ti(r))}</b><div class="sub">${esc(ENT[ent].su(r))}${on(r) ? '' : ' · Inactivo'}</div></span><span class="sub">${adm() ? 'Editar' : ''}</span></button>`).join('') : `<div class="empty">${vacio}</div>`;
+}
+function listaProd() {
+  const q = ($('#q') || {}).value ? $('#q').value.toLowerCase() : '';
+  return lista((S.d.productos || []).filter(p => !q || [p.nombre, p.sku, nom('categorias', p.categoria_id)].join(' ').toLowerCase().includes(q)), 'productos', 'Aún no hay productos. Toca + para crear el primero.');
+}
+const vProd = () => `<input id="q" type="search" placeholder="Buscar por nombre, SKU o categoría" style="margin-top:10px"><div id="lista">${listaProd()}</div>`;
+const vMae = () => `<div class="chips">${['categorias','unidades','proveedores','clientes'].map(k => `<button class="chip ${S.sub === k ? 'on' : ''}" data-a="sub" data-p="${k}">${ENT[k].t}</button>`).join('')}</div>${lista(S.d[S.sub] || [], S.sub, 'Nada por aquí todavía.')}`;
+function vBod() {
+  const L = S.d.bodegas || [];
+  return L.map(b => `<button class="item ${on(b) ? '' : 'off'}" data-a="editarbod" data-p="${esc(b.id)}"><span><b>${esc(b.nombre)}</b><div><span class="tag f">${esc(FINS[b.finalidad] || b.finalidad)}</span>${on(b) ? '' : '<span class="tag">Inactiva</span>'}</div>
+    <div>${b.categorias.map(c => `<span class="tag">${esc(nom('categorias', c))}</span>`).join('')}</div></span><span class="sub">${adm() ? 'Editar' : ''}</span></button>`).join('') || '<div class="empty">Aún no hay bodegas. Toca + para crear la primera.</div>';
+}
+const vEq = () => (S.d.equipo || []).map(m => `<button class="item ${m.activo ? '' : 'off'}" data-a="eqedit" data-p="${esc(m.id)}"><span><b>${esc(m.nombre)}</b><div class="sub">${esc(m.email)}</div></span><span class="tag f">${esc(ROLN[m.rol])}</span></button>`).join('');
+function vAj() {
+  const c = S.d.config || {};
+  return `<h2 style="margin-top:12px">${esc(S.emp.nombre)}</h2><div class="sub">${esc(ROLN[S.emp.rol])} · ${esc(S.usuario.email)}</div>
+    <h2 style="margin-top:20px">Cómo trabaja esta empresa</h2>
+    ${Object.keys(CFG).map(k => `<div class="sw"><span>${esc(CFG[k])}</span><input type="checkbox" data-cfg="${k}" ${c[k] === 'true' ? 'checked' : ''} ${adm() ? '' : 'disabled'}></div>`).join('')}
+    <div class="sw"><span>Salida de lotes</span><select data-cfg="metodo_salida" style="width:auto" ${adm() ? '' : 'disabled'}>${opc([['FIFO','FIFO (primero en entrar)'],['FEFO','FEFO (primero en vencer)']], c.metodo_salida)}</select></div>
+    <div class="btns"><button class="btn" data-a="cambiaremp">Cambiar de empresa</button><button class="btn" data-a="salir">Cerrar sesión</button></div>`;
+}
+function vShell() {
+  const tabs = [['productos','Productos'],['bodegas','Bodegas'],['maestros','Maestros'], ...(adm() ? [['equipo','Equipo']] : []), ['ajustes','Ajustes']];
+  const t = { productos: vProd, bodegas: vBod, maestros: vMae, equipo: vEq, ajustes: vAj }[S.tab]();
+  const fab = adm() && ['productos','bodegas','maestros','equipo'].includes(S.tab);
+  return `<div class="app"><header><h1>${esc(tabs.find(x => x[0] === S.tab)[1])}</h1><div class="sub">${esc(S.emp.nombre)}</div></header><main>${t}</main></div>
+    ${fab ? '<button class="fab" data-a="nuevo" aria-label="Nuevo">+</button>' : ''}
+    <nav>${tabs.map(([k, l]) => `<button data-a="tab" data-p="${k}" class="${S.tab === k ? 'on' : ''}">${l}</button>`).join('')}</nav>`;
+}
+function render() {
+  const a = $('#app');
+  a.innerHTML = !S.api ? vSetup() : !S.token ? vAuth() : !S.emp ? vEmpresas() : vShell();
+}
+
+/* ===== Sesión y flujo ===== */
+function salir() { ['token','usuario','emp'].forEach(LS.del); S.token = ''; S.usuario = null; S.emp = null; S.d = {}; cerrar(); render(); }
+async function iniciar(r) {
+  S.token = r.token; S.usuario = r.usuario; LS.set('token', r.token); LS.set('usuario', JSON.stringify(r.usuario));
+  await cargarEmpresas();
+}
+async function cargarEmpresas() {
+  [S.empresas, S.plantillas] = await Promise.all([api('empresas.mis'), api('plantillas.listar')]);
+  S.emp = null; LS.del('emp'); render();
+  if (!S.empresas.length) formEmpresa();
+}
+async function entrar(e) {
+  S.emp = e; LS.set('emp', JSON.stringify(e));
+  const ents = ['categorias','unidades','productos','proveedores','clientes'];
+  const [bod, cfg, eq, ...r] = await Promise.all([api('bodegas.listar'), api('config.listar'), adm() ? api('equipo.listar') : [], ...ents.map(x => api('maestro.listar', { entidad: x }))]);
+  S.d = { bodegas: bod, config: cfg, equipo: eq }; ents.forEach((x, i) => S.d[x] = r[i]);
+  S.tab = 'productos'; cerrar(); render();
+}
+
+/* ===== Eventos ===== */
+document.addEventListener('click', e => {
+  if (e.target.id === 'bg') return cerrar();
+  const t = e.target.closest('[data-a]'); if (!t) return;
+  const a = t.dataset.a, p = t.dataset.p || '', [p1, p2, p3] = p.split('|');
+  run(async () => {
+    if (a === 'x') cerrar();
+    else if (a === 'url') { S.api = val('url').trim(); if (!/^https:\/\/script\.google\.com\/.+\/exec/.test(S.api)) { S.api = ''; throw new Error('La URL debe empezar con https://script.google.com y terminar en /exec.'); } LS.set('api', S.api); render(); }
+    else if (a === 'cambiarurl') { S.api = ''; render(); }
+    else if (a === 'modo') { S.modo = S.modo === 'login' ? 'registro' : 'login'; render(); }
+    else if (a === 'login') await iniciar(await api('auth.login', { email: val('a_email'), clave: val('a_clave') }));
+    else if (a === 'registro') await iniciar(await api('auth.registro', { nombre: val('a_nombre'), email: val('a_email'), clave: val('a_clave') }));
+    else if (a === 'salir') { try { await api('auth.salir'); } catch (x) {} salir(); }
+    else if (a === 'empresa') await entrar(S.empresas.find(x => x.id === p));
+    else if (a === 'empnueva') formEmpresa();
+    else if (a === 'empcrear') { const r = await api('empresas.crear', { nombre: val('m_nombre'), nit: val('m_nit'), moneda: val('m_moneda'), tipo_negocio: val('m_tipo') }); cerrar(); await cargarEmpresas(); await entrar(S.empresas.find(x => x.id === r.id)); }
+    else if (a === 'cambiaremp') await cargarEmpresas();
+    else if (a === 'tab') { S.tab = p; render(); }
+    else if (a === 'sub') { S.sub = p; render(); }
+    else if (a === 'nuevo') S.tab === 'bodegas' ? formBod() : S.tab === 'equipo' ? formEq() : formEnt(S.tab === 'productos' ? 'productos' : S.sub);
+    else if (a === 'editar') { if (adm()) formEnt(p1, p2); }
+    else if (a === 'editarbod') { if (adm()) formBod(p); }
+    else if (a === 'eqedit') formEq(p);
+    else if (a === 'guardar') await guardarEnt(p1, p2);
+    else if (a === 'bguardar') await guardarBod(p);
+    else if (a === 'estado') {
+      if (p1 === 'bodegas') { await api('bodegas.estado', { id: p2, activo: p3 === '1' }); S.d.bodegas = await api('bodegas.listar'); }
+      else { await api('maestro.estado', { entidad: p1, id: p2, activo: p3 === '1' }); S.d[p1] = await api('maestro.listar', { entidad: p1 }); }
+      cerrar(); render();
+    }
+    else if (a === 'eqnuevo') { await api('equipo.agregar', { email: val('e_email'), nombre: val('e_nombre'), clave: val('e_clave'), rol: val('e_rol') }); S.d.equipo = await api('equipo.listar'); cerrar(); render(); toast('Persona agregada'); }
+    else if (a === 'eqact') { const [id, act] = p.split('|'); await api('equipo.actualizar', act === '' ? { id, rol: val('e_rol') } : { id, activo: act === '1' }); S.d.equipo = await api('equipo.listar'); cerrar(); render(); toast('Actualizado'); }
+  });
+});
+document.addEventListener('change', e => {
+  const k = e.target.dataset.cfg; if (!k) return;
+  run(async () => {
+    try { await api('config.guardar', { clave: k, valor: e.target.type === 'checkbox' ? String(e.target.checked) : e.target.value }); S.d.config = await api('config.listar'); toast('Guardado'); }
+    catch (x) { S.d.config = await api('config.listar'); render(); throw x; }
+  });
+});
+document.addEventListener('input', e => { if (e.target.id === 'q') $('#lista').innerHTML = listaProd(); });
+
+const guardada = S.emp;
+if (S.token && S.api) {
+  S.emp = null; render();
+  run(async () => {
+    await cargarEmpresas();
+    const e = guardada && S.empresas.find(x => x.id === guardada.id);
+    if (e) await entrar(e);
+  });
+} else render();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
