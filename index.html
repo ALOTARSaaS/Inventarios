@@ -105,14 +105,24 @@ const cerrar = () => $('#bg').classList.remove('on');
 const val = k => { const e = $('#' + k); return e ? (e.type === 'checkbox' ? e.checked : e.value) : ''; };
 
 /* ===== Definición de los maestros (formularios generados) ===== */
+const principales = () => (S.d.categorias || []).filter(c => on(c) && !c.padre_id).map(c => [c.id, c.nombre]);
+const subsDe = id => (S.d.categorias || []).filter(c => on(c) && c.padre_id === id).map(c => [c.id, c.nombre]);
+/** Lista las categorías principales seguidas de sus subcategorías. */
+const ordenCats = ent => {
+  const L = S.d[ent] || []; if (ent !== 'categorias') return L;
+  const P = L.filter(c => !c.padre_id);
+  return P.flatMap(p => [p, ...L.filter(c => c.padre_id === p.id)]).concat(L.filter(c => c.padre_id && !P.some(p => p.id === c.padre_id)));
+};
 const ENT = {
-  categorias: { t:'Categorías', s:'categoría', f:[{k:'nombre',l:'Nombre',r:1},{k:'descripcion',l:'Descripción'}], ti:r=>r.nombre, su:r=>r.descripcion },
+  categorias: { t:'Categorías', s:'categoría', ti:r=>(r.padre_id ? '↳ ' : '') + r.nombre,
+    su:r=>r.padre_id ? 'Subcategoría de ' + nom('categorias', r.padre_id) : 'Categoría principal' + (r.descripcion ? ' · ' + r.descripcion : ''),
+    f:[{k:'nombre',l:'Nombre',r:1},{k:'padre_id',l:'Es subcategoría de (déjalo vacío si es una categoría principal)',t:'sel',o:principales,v:'Ninguna: es categoría principal'},{k:'descripcion',l:'Descripción'}] },
   unidades: { t:'Unidades', s:'unidad', f:[{k:'codigo',l:'Código (kg, und, m…)',r:1},{k:'nombre',l:'Nombre',r:1}], ti:r=>r.nombre, su:r=>r.codigo },
   proveedores: { t:'Proveedores', s:'proveedor', f:[{k:'nombre',l:'Nombre',r:1},{k:'nit',l:'NIT'},{k:'contacto',l:'Contacto'},{k:'telefono',l:'Teléfono'},{k:'email',l:'Correo'},{k:'direccion',l:'Dirección'}], ti:r=>r.nombre, su:r=>[r.contacto, r.telefono].filter(Boolean).join(' · ') },
   clientes: { t:'Clientes', s:'cliente', f:[{k:'nombre',l:'Nombre',r:1},{k:'nit',l:'NIT / documento'},{k:'contacto',l:'Contacto'},{k:'telefono',l:'Teléfono'},{k:'email',l:'Correo'},{k:'direccion',l:'Dirección'}], ti:r=>r.nombre, su:r=>[r.contacto, r.telefono].filter(Boolean).join(' · ') },
-  productos: { t:'Productos', s:'producto', ti:r=>r.nombre, su:r=>r.sku + ' · ' + nom('categorias', r.categoria_id),
+  productos: { t:'Productos', s:'producto', ti:r=>r.nombre, su:r=>r.sku + ' · ' + nom('categorias', r.categoria_id) + (r.subcategoria_id ? ' › ' + nom('categorias', r.subcategoria_id) : ''),
     f:[{k:'sku',l:'SKU',r:1},{k:'nombre',l:'Nombre',r:1},{k:'tipo',l:'Tipo de producto',t:'sel',o:()=>Object.entries(TIPOS),r:1},
-       {k:'categoria_id',l:'Categoría (obligatoria)',t:'sel',o:refs('categorias'),r:1},{k:'unidad_id',l:'Unidad de medida',t:'sel',o:refs('unidades'),r:1},
+       {k:'categoria_id',l:'Categoría (obligatoria)',t:'sel',o:principales,r:1},{k:'subcategoria_id',l:'Subcategoría (opcional)',t:'sel',o:()=>subsDe(S.catSel),v:'— ninguna —'},{k:'unidad_id',l:'Unidad de medida',t:'sel',o:refs('unidades'),r:1},
        {k:'costo_promedio',l:'Costo',t:'num'},{k:'precio',l:'Precio de venta',t:'num'},{k:'stock_minimo',l:'Stock mínimo',t:'num'},
        {k:'maneja_lote',l:'Maneja lote',t:'chk'},{k:'maneja_vencimiento',l:'Maneja vencimiento',t:'chk'},{k:'maneja_serie',l:'Maneja número de serie',t:'chk'},{k:'codigo_barras',l:'Código de barras'}] }
 };
@@ -120,13 +130,14 @@ const ENT = {
 function campo(f, v) {
   const id = 'f_' + f.k;
   if (f.t === 'chk') return `<label class="chk"><input type="checkbox" id="${id}" ${v ? 'checked' : ''}>${esc(f.l)}</label>`;
-  if (f.t === 'sel') return `<label>${esc(f.l)}<select id="${id}"><option value="">— elige —</option>${opc(f.o(), v)}</select></label>`;
+  if (f.t === 'sel') return `<label>${esc(f.l)}<select id="${id}"><option value="">${f.v || '— elige —'}</option>${opc(f.o(), v)}</select></label>`;
   return `<label>${esc(f.l)}<input id="${id}" ${f.t === 'num' ? 'type="number" inputmode="decimal" min="0" step="any"' : ''} value="${esc(v ?? '')}"></label>`;
 }
 
 function formEnt(ent, id) {
   const E = ENT[ent], r = (S.d[ent] || []).find(x => x.id === id) || {};
-  if (ent === 'productos' && !refs('categorias')().length) return toast('Primero crea una categoría en Maestros.', true);
+  if (ent === 'productos' && !principales().length) return toast('Primero crea una categoría en Maestros.', true);
+  S.catSel = r.categoria_id || '';
   abrir(`<h2>${id ? 'Editar' : 'Nueva'} ${E.s}</h2>${E.f.map(f => campo(f, r[f.k])).join('')}
     <div class="btns"><button class="btn" data-a="x">Cancelar</button><button class="btn pri" data-a="guardar" data-p="${ent}|${id || ''}">Guardar</button></div>
     ${id ? `<button class="link" data-a="estado" data-p="${ent}|${id}|${on(r) ? 0 : 1}">${on(r) ? 'Desactivar' : 'Activar'} ${E.s}</button>` : ''}`);
@@ -142,7 +153,7 @@ async function guardarEnt(ent, id) {
 
 /* ===== Bodegas con categorías permitidas ===== */
 function formBod(id) {
-  const b = (S.d.bodegas || []).find(x => x.id === id) || { categorias: [] }, cats = S.d.categorias.filter(on);
+  const b = (S.d.bodegas || []).find(x => x.id === id) || { categorias: [] }, cats = S.d.categorias.filter(on).filter(c => !c.padre_id);
   if (!cats.length) return toast('Primero crea al menos una categoría en Maestros.', true);
   abrir(`<h2>${id ? 'Editar bodega' : 'Nueva bodega'}</h2>
     <label>Nombre<input id="b_nombre" value="${esc(b.nombre || '')}" placeholder="Ej.: Materias primas"></label>
@@ -209,10 +220,10 @@ function lista(arr, ent, vacio) {
 }
 function listaProd() {
   const q = ($('#q') || {}).value ? $('#q').value.toLowerCase() : '';
-  return lista((S.d.productos || []).filter(p => !q || [p.nombre, p.sku, nom('categorias', p.categoria_id)].join(' ').toLowerCase().includes(q)), 'productos', 'Aún no hay productos. Toca + para crear el primero.');
+  return lista((S.d.productos || []).filter(p => !q || [p.nombre, p.sku, nom('categorias', p.categoria_id), nom('categorias', p.subcategoria_id)].join(' ').toLowerCase().includes(q)), 'productos', 'Aún no hay productos. Toca + para crear el primero.');
 }
 const vProd = () => `<input id="q" type="search" placeholder="Buscar por nombre, SKU o categoría" style="margin-top:10px"><div id="lista">${listaProd()}</div>`;
-const vMae = () => `<div class="chips">${['categorias','unidades','proveedores','clientes'].map(k => `<button class="chip ${S.sub === k ? 'on' : ''}" data-a="sub" data-p="${k}">${ENT[k].t}</button>`).join('')}</div>${lista(S.d[S.sub] || [], S.sub, 'Nada por aquí todavía.')}`;
+const vMae = () => `<div class="chips">${['categorias','unidades','proveedores','clientes'].map(k => `<button class="chip ${S.sub === k ? 'on' : ''}" data-a="sub" data-p="${k}">${ENT[k].t}</button>`).join('')}</div>${lista(ordenCats(S.sub), S.sub, 'Nada por aquí todavía.')}`;
 function vBod() {
   const L = S.d.bodegas || [];
   return L.map(b => `<button class="item ${on(b) ? '' : 'off'}" data-a="editarbod" data-p="${esc(b.id)}"><span><b>${esc(b.nombre)}</b><div><span class="tag f">${esc(FINS[b.finalidad] || b.finalidad)}</span>${on(b) ? '' : '<span class="tag">Inactiva</span>'}</div>
@@ -294,6 +305,11 @@ document.addEventListener('click', e => {
   });
 });
 document.addEventListener('change', e => {
+  if (e.target.id === 'f_categoria_id') { // al cambiar la categoría, se actualizan las subcategorías disponibles
+    S.catSel = e.target.value; const s = $('#f_subcategoria_id');
+    if (s) s.innerHTML = '<option value="">— ninguna —</option>' + opc(subsDe(S.catSel), '');
+    return;
+  }
   const k = e.target.dataset.cfg; if (!k) return;
   run(async () => {
     try { await api('config.guardar', { clave: k, valor: e.target.type === 'checkbox' ? String(e.target.checked) : e.target.value }); S.d.config = await api('config.listar'); toast('Guardado'); }
