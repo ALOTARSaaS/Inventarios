@@ -1,6 +1,6 @@
 /* Service worker: guarda la app para abrirla sin conexión. Las llamadas a la API nunca se cachean. */
-const CACHE = 'inventarios-v1';
-const BASE = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'inventarios-v2';
+const BASE = ['./', 'index.html', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(BASE)));
