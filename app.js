@@ -67,7 +67,7 @@ async function api(accion, datos = {}) {
     throw e instanceof TypeError ? new Error('Sin conexión con el servidor. Revisa tu internet o la URL.') : e;
   } finally { $('#ld').style.display = 'none'; }
 }
-function toast(t, err) { const e = $('#toast'); e.textContent = t; e.className = err ? 'err' : ''; e.style.display = 'block'; clearTimeout(e._t); e._t = setTimeout(() => e.style.display = 'none', 4200); }
+function toast(t, err) { const e = $('#toast'); e.textContent = t; e.className = err ? 'err' : ''; e.style.display = 'block'; clearTimeout(e._t); e._t = setTimeout(() => e.style.display = 'none', Math.max(4200, t.length * 70)); }
 async function run(fn) { try { await fn(); } catch (e) { toast(e.message, true); } }
 const abrir = h => { $('#sheet').innerHTML = h; $('#bg').classList.add('on'); };
 const cerrar = () => $('#bg').classList.remove('on');
@@ -176,7 +176,7 @@ function formEnt(ent, id, tipoPre) {
   abrir(`<h2>${id ? 'Editar' : 'Nueva'} ${E.s}</h2>${iaBox([...E.f, ...defsDe(ent).map(defCampo)], (id ? 'Editar ' : 'Nuevo ') + E.s, EJIA[ent])}${ent === 'productos' && !id ? '<div id="sug"></div>' : ''}${camposForm(ent, E, r, id, tipoPre)}
     ${extraForm(ent)}${defsDe(ent).map(c => campo(defCampo(c), ex[c.clave])).join('')}
     <div class="btns"><button class="btn" data-a="x">Cancelar</button><button class="btn pri" data-a="guardar" data-p="${ent}|${id || ''}">Guardar</button></div>
-    ${id ? `<button class="link" data-a="estado" data-p="${ent}|${id}|${on(r) ? 0 : 1}">${on(r) ? 'Desactivar' : 'Activar'} ${E.s}</button>` : ''}`);
+    ${id ? `<button class="link" data-a="estado" data-p="${ent}|${id}|${on(r) ? 0 : 1}">${on(r) ? 'Desactivar' : 'Activar'} ${E.s}</button><button type="button" class="link peligro" data-a="eliminar" data-p="${ent}|${id}">Eliminar ${E.s}</button>` : ''}`);
 }
 async function guardarEnt(ent, id) {
   const reg = { id: id || undefined }, extra = {};
@@ -205,7 +205,7 @@ function formBod(id) {
     <small class="ej">Ej.: la bodega X guarda Alimentos y Medicamentos; la bodega Y solo Alimentos. El sistema rechazará cualquier ingreso de un producto cuya categoría no esté marcada.</small>
     ${extraForm('bodegas')}${defsDe('bodegas').map(c => campo(defCampo(c), ex[c.clave])).join('')}
     <div class="btns"><button class="btn" data-a="x">Cancelar</button><button class="btn pri" data-a="bguardar" data-p="${id || ''}">Guardar bodega</button></div>
-    ${id ? `<button class="link" data-a="estado" data-p="bodegas|${id}|${on(b) ? 0 : 1}">${on(b) ? 'Desactivar' : 'Activar'} bodega</button>` : ''}`);
+    ${id ? `<button class="link" data-a="estado" data-p="bodegas|${id}|${on(b) ? 0 : 1}">${on(b) ? 'Desactivar' : 'Activar'} bodega</button><button type="button" class="link peligro" data-a="eliminar" data-p="bodegas|${id}">Eliminar bodega</button>` : ''}`);
 }
 async function guardarBod(id) {
   const extra = {};
@@ -222,7 +222,7 @@ function formEq(id) {
   abrir(m ? `<h2>${esc(m.nombre)}</h2><div class="sub">${esc(m.email)}</div>
       ${campo({id:'e_rol',l:'Rol',t:'sel',o:()=>Object.entries(ROLN),ay:'Define qué puede hacer esta persona.'}, m.rol)}
       <div class="btns"><button class="btn" data-a="x">Cancelar</button><button class="btn pri" data-a="eqact" data-p="${id}|">Guardar rol</button></div>
-      <button class="link" data-a="eqact" data-p="${id}|${m.activo ? 0 : 1}">${m.activo ? 'Quitar acceso' : 'Restaurar acceso'}</button>`
+      <button class="link" data-a="eqact" data-p="${id}|${m.activo ? 0 : 1}">${m.activo ? 'Quitar acceso' : 'Restaurar acceso'}</button><button type="button" class="link peligro" data-a="eliminar" data-p="equipo|${id}">Eliminar de la empresa</button>`
     : `<h2>Agregar persona</h2>
       ${campo({id:'e_email',l:'Correo',r:1,ej:'ana@empresa.com',x:'type="email" autocapitalize="none"'})}
       ${campo({id:'e_nombre',l:'Nombre',r:1,ej:'Ana Gómez',ay:'Solo si la persona aún no tiene cuenta.'})}
@@ -247,7 +247,7 @@ function formCampo(id) {
     ${campo({id:'c_ayuda',l:'Explicación (opcional)',ej:'Color principal del empaque'}, c.ayuda)}
     ${campo({id:'c_requerido',l:'Es obligatorio',t:'chk',ay:'No se podrá guardar sin llenarlo.'}, c.requerido)}
     <div class="btns"><button class="btn" data-a="x">Cancelar</button><button class="btn pri" data-a="campoguardar" data-p="${id || ''}">Guardar campo</button></div>
-    ${id ? `<button class="link" data-a="campoestado" data-p="${id}|${c.activo ? 0 : 1}">${c.activo ? 'Desactivar' : 'Activar'} campo</button>` : ''}`);
+    ${id ? `<button class="link" data-a="campoestado" data-p="${id}|${c.activo ? 0 : 1}">${c.activo ? 'Desactivar' : 'Activar'} campo</button><button type="button" class="link peligro" data-a="eliminar" data-p="campos|${id}">Eliminar campo</button>` : ''}`);
 }
 async function guardarCampo(id) {
   falta({l:'Nombre del campo',r:1,ej:'Color'}, val('c_etiqueta'));
@@ -487,6 +487,18 @@ function sugerir() {
   el.innerHTML = out.join('<br>');
 }
 
+/* ===== Eliminar con confirmación ===== */
+const AVISO_ELIM = { productos:'Si tiene foto, también se borra.', bodegas:'Se borran también sus categorías asignadas.', campos:'Se borran también los datos que ya se guardaron en ese campo (y sus imágenes).',
+  equipo:'Se quita de esta empresa; su cuenta de usuario no se borra.', categorias:'Debe estar sin productos ni bodegas asignadas.' };
+function confirmarEliminar(p) {
+  const [k, id] = p.split('|'), fuente = k === 'equipo' ? S.d.equipo : S.d[k], reg = (fuente || []).find(x => x.id === id) || {};
+  abrir(`<h2>¿Eliminar «${esc(reg.nombre || reg.etiqueta || reg.codigo || reg.email || '')}»?</h2>
+    <div class="sub">Se borra de forma definitiva y no se puede deshacer. ${esc(AVISO_ELIM[k] || '')}</div>
+    <div class="sub" style="margin-top:8px">Si solo quieres que deje de aparecer, mejor <b>desactívalo</b>: conserva el historial y se puede reactivar.</div>
+    <div class="btns"><button class="btn" data-a="x">Cancelar</button><button class="btn peligro" data-a="eliminarya" data-p="${esc(p)}">Sí, eliminar</button></div>`);
+}
+async function recargarEnt(ent) { if (ent === 'bodegas') S.d.bodegas = await api('bodegas.listar'); else if (ENT[ent]) S.d[ent] = await api('maestro.listar', { entidad: ent }); }
+
 /* ===== Sesión y flujo ===== */
 function salir() { ['token','usuario','emp'].forEach(LS.del); S.token = ''; S.usuario = null; S.emp = null; S.d = {}; cerrar(); render(); }
 async function iniciar(r) {
@@ -545,6 +557,14 @@ document.addEventListener('click', e => {
     else if (a === 'campoguardar') await guardarCampo(p);
     else if (a === 'campoestado') { await api('campos.estado', { id: p1, activo: p2 === '1' }); S.d.campos = await api('campos.listar'); cerrar(); render(); }
     else if (a === 'quitarimg') { $('#' + p).value = ''; $('#' + p + '_p').hidden = true; }
+    else if (a === 'eliminar') confirmarEliminar(p);
+    else if (a === 'eliminarya') {
+      if (p1 === 'bodegas') { await api('bodegas.eliminar', { id: p2 }); await recargarEnt('bodegas'); }
+      else if (p1 === 'campos') { const c = (S.d.campos || []).find(x => x.id === p2); await api('campos.eliminar', { id: p2 }); S.d.campos = await api('campos.listar'); if (c) await recargarEnt(c.entidad); }
+      else if (p1 === 'equipo') { await api('equipo.eliminar', { id: p2 }); S.d.equipo = await api('equipo.listar'); }
+      else { await api('maestro.eliminar', { entidad: p1, id: p2 }); await recargarEnt(p1); }
+      cerrar(); render(); toast('Eliminado');
+    }
     else if (a === 'tipo') formEnt('productos', null, p);
     else if (a === 'cambiartipo') formTipoProd();
     else if (a === 'catrapida') {
