@@ -5,7 +5,18 @@ const LS = { get: k => localStorage.getItem(k) || '', set: (k, v) => localStorag
 const S = { api: LS.get('api'), token: LS.get('token'), usuario: JSON.parse(LS.get('usuario') || 'null'), emp: JSON.parse(LS.get('emp') || 'null'),
   empresas: [], plantillas: [], d: {}, tab: 'inicio', sub: 'categorias', aj: 'func', modo: 'login', catSel: '' };
 
-const TIPOS = { MATERIA_PRIMA:'Materia prima', PRODUCTO_TERMINADO:'Producto terminado', INSUMO:'Insumo', REVENTA:'Mercancía de reventa' };
+const TIPOS = { MATERIA_PRIMA:'Ingrediente (materia prima)', INSUMO:'Insumo', PRODUCTO_TERMINADO:'Producto terminado', REVENTA:'Mercancía de reventa' };
+/** Explicación de cada tipo de producto, con lenguaje sencillo y ejemplos. */
+const TIPO_INFO = {
+  INSUMO: { q:'¿Es un insumo?', d:'Lo usas para trabajar, empacar o limpiar, pero no queda dentro de lo que vendes.', ej:'bolsas y frascos de empaque, etiquetas, guantes, productos de limpieza.' },
+  MATERIA_PRIMA: { q:'¿Es un ingrediente para producción?', d:'Entra en la receta y queda dentro del producto que fabricas.', ej:'harina, leche y azúcar para hacer pan; tela para hacer camisetas.' },
+  PRODUCTO_TERMINADO: { q:'¿Es un producto terminado?', d:'Lo fabricas tú y lo vendes.', ej:'el pan que horneas, el queso que produces, la camiseta que confeccionas.' },
+  REVENTA: { q:'¿Es mercancía para revender?', d:'Lo compras ya hecho y lo vendes igual, sin transformarlo.', ej:'gaseosas en una tienda, ibuprofeno en una farmacia.' }
+};
+const NOMCAT = { INSUMO:'Insumos', MATERIA_PRIMA:'Ingredientes', PRODUCTO_TERMINADO:'Producto terminado', REVENTA:'Mercancía' };
+const tiposTxt = t => String(t || '').split(',').filter(Boolean).map(x => TIPOS[x]).join(', ') || 'todos los tipos';
+/** Categorías principales que aceptan un tipo de producto (las que no tienen tipos definidos aceptan todos). */
+const catsPara = tipo => (S.d.categorias || []).filter(c => on(c) && !c.padre_id && (!c.tipos || String(c.tipos).split(',').includes(tipo))).map(c => [c.id, c.nombre]);
 const FINS = { MATERIA_PRIMA:'Materias primas', PRODUCTO_TERMINADO:'Producto terminado', MERCANCIA:'Mercancía', MERMA_CUARENTENA:'Merma / cuarentena', TRANSITO:'En tránsito', OTRA:'Otra' };
 const ROLN = { ADMIN:'Administrador', BODEGUERO:'Bodeguero', PRODUCCION:'Producción', VENDEDOR:'Vendedor / Cajero', AUDITOR:'Auditor (solo lectura)' };
 const CFG = {
@@ -76,7 +87,7 @@ function campo(f, v) {
   const ty = { num: 'type="number" inputmode="decimal" min="0" step="any"', date: 'type="date"' }[f.t] || (f.x || '');
   return `<label>${esc(f.l)}${rq}<input id="${id}" ${ty} value="${esc(v ?? '')}">${hint}</label>`;
 }
-const falta = (f, v) => { if (f.r && f.t !== 'chk' && (v === '' || v == null)) throw new Error(`Falta «${f.l}»${f.ej ? '. Ej.: ' + f.ej : ''}.`); };
+const falta = (f, v) => { if (f.r && f.t !== 'chk' && (v === '' || v == null)) throw new Error(`Falta «${f.l}»${f.ej ? '. Ej.: ' + f.ej : ''}${/[.!?]$/.test(f.ej || '.') ? '' : '.'}`); };
 const extraForm = ent => defsDe(ent).length ? `<h2 style="margin-top:20px">Campos propios de tu empresa</h2>` : '';
 
 /** Reduce la foto en el celular antes de subirla (máx. 1024 px, JPEG). */
@@ -97,7 +108,7 @@ function comprimir(file, max = 1024) {
 /* ===== Definición de los catálogos (formularios generados) ===== */
 const ENT = {
   categorias: { t:'Categorías', s:'categoría', ti:r=>(r.padre_id ? '↳ ' : '') + r.nombre,
-    su:r=>r.padre_id ? 'Subcategoría de ' + nom('categorias', r.padre_id) : 'Categoría principal' + (r.descripcion ? ' · ' + r.descripcion : ''),
+    su:r=>r.padre_id ? 'Subcategoría de ' + nom('categorias', r.padre_id) : 'Guarda: ' + tiposTxt(r.tipos) + (r.descripcion ? ' · ' + r.descripcion : ''),
     f:[{k:'nombre',l:'Nombre',r:1,ej:'Lácteos',ay:'Grupo al que pertenecen tus productos.'},
        {k:'padre_id',l:'Es subcategoría de',t:'sel',o:principales,v:'Ninguna: es categoría principal',ay:'Elígela solo si esta categoría va dentro de otra.',ej:'Alimentos'},
        {k:'descripcion',l:'Descripción',ej:'Leche, queso y yogur'}] },
@@ -113,8 +124,8 @@ const ENT = {
     su:r=>r.sku + ' · ' + nom('categorias', r.categoria_id) + (r.subcategoria_id ? ' › ' + nom('categorias', r.subcategoria_id) : ''),
     f:[{k:'sku',l:'SKU (código interno)',r:1,ej:'LEC-001',ay:'No se puede repetir en dos productos.'},
        {k:'nombre',l:'Nombre',r:1,ej:'Leche entera 1 L'},
-       {k:'tipo',l:'Tipo de producto',t:'sel',o:()=>Object.entries(TIPOS),r:1,ej:'Materia prima',ay:'Qué es dentro de tu negocio.'},
-       {k:'categoria_id',l:'Categoría',t:'sel',o:principales,r:1,ej:'Alimentos',ay:'Obligatoria. Define en qué bodegas se puede guardar.'},
+       {k:'tipo',l:'Tipo de producto',t:'sel',o:()=>Object.entries(TIPOS),r:1,ej:'Insumo',ay:'Insumo: apoya el trabajo. Ingrediente: entra en la receta. Producto terminado: lo fabricas. Reventa: lo compras hecho.'},
+       {k:'categoria_id',l:'Categoría',t:'sel',o:()=>catsPara(S.tipoSel),r:1,ej:'Alimentos',ay:'Obligatoria. Solo aparecen las categorías que guardan este tipo de producto. Define en qué bodegas se puede guardar.'},
        {k:'subcategoria_id',l:'Subcategoría',t:'sel',o:()=>subsDe(S.catSel),v:'— ninguna —',ej:'Lácteos',ay:'Opcional.'},
        {k:'unidad_id',l:'Unidad de medida',t:'sel',o:()=>(S.d.unidades || []).filter(on).map(x => [x.id, x.nombre]),r:1,ej:'Litro'},
        {k:'costo_promedio',l:'Costo por unidad',t:'num',ej:'2800',ay:'Lo que te cuesta cada unidad, sin puntos ni comas.'},
@@ -126,11 +137,43 @@ const ENT = {
        {k:'codigo_barras',l:'Código de barras',ej:'7701234567890'}] }
 };
 
-function formEnt(ent, id) {
-  const E = ENT[ent], r = (S.d[ent] || []).find(x => x.id === id) || {}, ex = parseExtra(r);
-  if (ent === 'productos' && !principales().length) return toast('Primero crea una categoría en Catálogos → Categorías.', true);
+/** Paso 1 al crear un producto: ¿qué es? Se explica cada opción con un ejemplo. */
+function formTipoProd() {
+  const prod = (S.d.config || {}).usa_produccion === 'true';
+  const orden = prod ? ['INSUMO', 'MATERIA_PRIMA', 'PRODUCTO_TERMINADO', 'REVENTA'] : ['REVENTA', 'INSUMO', 'MATERIA_PRIMA', 'PRODUCTO_TERMINADO'];
+  abrir(`<h2>¿Qué producto vas a crear?</h2><div class="sub">Elige la opción que mejor lo describe. Según tu respuesta, lo guardaremos en la categoría que corresponde.</div>
+    ${prod ? '' : '<small class="ej">Tu empresa no usa producción, así que lo más común es «Mercancía para revender» o «Insumo».</small>'}
+    ${orden.map(t => `<button type="button" class="opt" data-a="tipo" data-p="${t}"><b>${esc(TIPO_INFO[t].q)}</b><div class="sub">${esc(TIPO_INFO[t].d)}</div><small class="ej">Ej.: ${esc(TIPO_INFO[t].ej)}</small></button>`).join('')}
+    <details><summary>¿Cómo saber cuál es?</summary><ol style="margin:8px 0 0 18px"><li>¿Lo fabricas tú y lo vendes? → <b>Producto terminado</b>.</li>
+      <li>¿Lo compras ya hecho y lo vendes igual? → <b>Mercancía de reventa</b>.</li>
+      <li>¿Entra en la receta y se queda dentro de lo que fabricas? → <b>Ingrediente</b>.</li>
+      <li>¿Lo usas para trabajar, empacar o limpiar, pero no queda dentro de lo que vendes? → <b>Insumo</b>.</li></ol>
+      <small class="ej">Un mismo artículo puede ser de un tipo en un negocio y de otro en otro: el azúcar es un ingrediente en una panadería y mercancía de reventa en una tienda. Más adelante puedes cambiar el tipo editando el producto.</small></details>
+    <div class="btns"><button class="btn" data-a="x">Cancelar</button></div>`);
+}
+const bloqueTipos = r => { const sel = String(r.tipos || '').split(','); return `<label style="margin-top:16px">¿Qué tipos de producto guarda esta categoría?</label>` +
+  Object.keys(TIPO_INFO).map(t => `<label class="chk"><input type="checkbox" class="ct" value="${t}" ${sel.includes(t) ? 'checked' : ''}><span>${esc(TIPOS[t])}<small class="ej">Ej.: ${esc(TIPO_INFO[t].ej)}</small></span></label>`).join('') +
+  `<small class="ej">Ej.: la categoría «Insumos» solo guarda insumos. Si no marcas ninguno, acepta todos los tipos. Aplica a categorías principales.</small>`; };
+function camposForm(ent, E, r, id, tipoPre) {
+  const todos = E.f.map(f => campo(f, r[f.k])).join('');
+  if (ent === 'categorias') return todos + bloqueTipos(r);
+  if (ent !== 'productos' || id || !tipoPre) return todos;
+  const info = TIPO_INFO[r.tipo], sin = !catsPara(r.tipo).length;
+  return `<div class="pill"><span class="tag f">${esc(TIPOS[r.tipo])}</span><small class="ej">${esc(info.d)}</small><button type="button" class="link" data-a="cambiartipo">Cambiar tipo</button></div>
+    <input type="hidden" id="f_tipo" value="${esc(r.tipo)}">` +
+    (sin ? `<div class="ia"><b>No tienes una categoría para «${esc(TIPOS[r.tipo])}»</b><small class="ej">Créala ahora; después podrás editarla en Catálogos.</small>
+      ${campo({id:'cr_nombre',l:'Nombre de la categoría',ej:NOMCAT[r.tipo]}, NOMCAT[r.tipo])}<div class="btns"><button type="button" class="btn mini" data-a="catrapida" data-p="${r.tipo}">Crear categoría</button></div></div>` : '') +
+    E.f.filter(f => f.k !== 'tipo').map(f => campo(f, r[f.k])).join('');
+}
+
+function formEnt(ent, id, tipoPre) {
+  const E = ENT[ent], r = Object.assign({}, (S.d[ent] || []).find(x => x.id === id) || {}, ent === 'productos' && !id && tipoPre ? { tipo: tipoPre } : {}), ex = parseExtra(r);
+  if (ent === 'productos' && !principales().length && !tipoPre) return toast('Primero crea una categoría en Catálogos → Categorías.', true);
+  S.tipoSel = r.tipo || '';
+  if (ent === 'productos' && !id && tipoPre) { const cs = catsPara(tipoPre); if (cs.length === 1) r.categoria_id = cs[0][0]; }
   S.catSel = r.categoria_id || '';
-  abrir(`<h2>${id ? 'Editar' : 'Nueva'} ${E.s}</h2>${E.f.map(f => campo(f, r[f.k])).join('')}
+  S.iaEj = EJIA[ent]; S.iaKey = ent; S.iaId = id || '';
+  abrir(`<h2>${id ? 'Editar' : 'Nueva'} ${E.s}</h2>${iaBox([...E.f, ...defsDe(ent).map(defCampo)], (id ? 'Editar ' : 'Nuevo ') + E.s, EJIA[ent])}${ent === 'productos' && !id ? '<div id="sug"></div>' : ''}${camposForm(ent, E, r, id, tipoPre)}
     ${extraForm(ent)}${defsDe(ent).map(c => campo(defCampo(c), ex[c.clave])).join('')}
     <div class="btns"><button class="btn" data-a="x">Cancelar</button><button class="btn pri" data-a="guardar" data-p="${ent}|${id || ''}">Guardar</button></div>
     ${id ? `<button class="link" data-a="estado" data-p="${ent}|${id}|${on(r) ? 0 : 1}">${on(r) ? 'Desactivar' : 'Activar'} ${E.s}</button>` : ''}`);
@@ -140,6 +183,7 @@ async function guardarEnt(ent, id) {
   ENT[ent].f.forEach(f => { reg[f.k] = val('f_' + f.k); falta(f, reg[f.k]); });
   defsDe(ent).forEach(c => { const f = defCampo(c); extra[c.clave] = val(f.id); falta(f, extra[c.clave]); });
   reg.extra = extra;
+  if (ent === 'categorias') reg.tipos = [...document.querySelectorAll('.ct:checked')].map(c => c.value).join(',');
   await api('maestro.guardar', { entidad: ent, registro: reg });
   S.d[ent] = await api('maestro.listar', { entidad: ent });
   cerrar(); render(); toast('Guardado');
@@ -149,7 +193,10 @@ async function guardarEnt(ent, id) {
 function formBod(id) {
   const b = (S.d.bodegas || []).find(x => x.id === id) || { categorias: [] }, ex = parseExtra(b), cats = S.d.categorias.filter(on).filter(c => !c.padre_id);
   if (!cats.length) return toast('Primero crea al menos una categoría en Catálogos → Categorías.', true);
-  abrir(`<h2>${id ? 'Editar bodega' : 'Nueva bodega'}</h2>
+  S.iaEj = EJIA.bodegas; S.iaKey = 'bodegas'; S.iaId = id || '';
+  abrir(`<h2>${id ? 'Editar bodega' : 'Nueva bodega'}</h2>${iaBox([{id:'b_nombre',l:'Nombre',r:1,ej:'Materias primas'},{id:'b_finalidad',l:'Finalidad',t:'sel',o:()=>Object.entries(FINS),r:1,ej:'Materias primas'},
+      {id:'b_descripcion',l:'Descripción',ej:'Cuarto frío del primer piso'},{id:'b_cats',l:'Categorías que esta bodega puede guardar',t:'multi',o:()=>cats.map(c => [c.id, c.nombre]),r:1},
+      ...defsDe('bodegas').map(defCampo)], id ? 'Editar bodega' : 'Nueva bodega', EJIA.bodegas)}
     ${campo({id:'b_nombre',l:'Nombre',r:1,ej:'Materias primas'}, b.nombre)}
     ${campo({id:'b_finalidad',l:'Finalidad',t:'sel',o:()=>Object.entries(FINS),r:1,ej:'Materias primas',ay:'Para qué se usa esta bodega.'}, b.finalidad)}
     ${campo({id:'b_descripcion',l:'Descripción',ej:'Cuarto frío del primer piso'}, b.descripcion)}
@@ -187,7 +234,10 @@ function formEq(id) {
 /* ===== Campos personalizados ===== */
 function formCampo(id) {
   const c = (S.d.campos || []).find(x => x.id === id) || {};
-  abrir(`<h2>${id ? 'Editar campo' : 'Nuevo campo personalizado'}</h2>
+  S.iaEj = EJIA.campos; S.iaKey = 'campos'; S.iaId = id || '';
+  abrir(`<h2>${id ? 'Editar campo' : 'Nuevo campo personalizado'}</h2>${iaBox([{id:'c_entidad',l:'¿Dónde lo quieres?',t:'sel',o:()=>Object.entries(ENTS_PERS),r:1,ej:'Productos'},{id:'c_etiqueta',l:'Nombre del campo',r:1,ej:'Color'},
+      {id:'c_tipo',l:'Tipo de dato',t:'sel',o:()=>Object.entries(TIPOS_CAMPO),r:1,ay:'Imagen para fotos, Lista para opciones fijas, Sí / No para casillas.'},{id:'c_opciones',l:'Opciones de la lista',t:'area',ej:'Rojo, Azul, Verde',ay:'Solo para listas, separadas por comas.'},
+      {id:'c_ejemplo',l:'Ejemplo para quien lo llene',ej:'Azul'},{id:'c_ayuda',l:'Explicación',ej:'Color principal del empaque'},{id:'c_requerido',l:'Es obligatorio',t:'chk'}], 'Nuevo campo personalizado', EJIA.campos)}
     ${campo({id:'c_entidad',l:'¿Dónde lo quieres?',t:'sel',o:()=>Object.entries(ENTS_PERS),r:1,ej:'Productos',ay:'Aparecerá en el formulario de esa sección.'}, c.entidad || 'productos')}
     ${campo({id:'c_etiqueta',l:'Nombre del campo',r:1,ej:'Color'}, c.etiqueta)}
     <label>Tipo de dato <span class="rq">*</span><select id="c_tipo" ${id ? 'disabled' : ''}>${opc(Object.entries(TIPOS_CAMPO), c.tipo || 'texto')}</select>
@@ -212,7 +262,7 @@ function pasos() {
   return [
     { id:'ajustes', t:'Define cómo trabaja tu empresa', d:'Activa solo lo que necesitas: producción, lotes, vencimientos, puntos de venta. Puedes cambiarlo cuando quieras.', req:1, man:'paso_ajustes', ok:c.paso_ajustes === 'true', go:['ajustes','func'] },
     { id:'unidades', t:'Revisa las unidades de medida', d:'Ya cargamos las más comunes (kg, litro, unidad). Agrega las que falten.', req:1, ok:(D.unidades || []).some(on), go:['catalogos','unidades'] },
-    { id:'categorias', t:'Crea tus categorías', d:'Agrupan tus productos y definen qué guarda cada bodega. Si lo necesitas, agrega subcategorías.', req:1, ok:principales().length > 0, go:['catalogos','categorias'] },
+    { id:'categorias', t:'Crea tus categorías', d:'Agrupan tus productos y definen qué guarda cada bodega. Cada categoría puede aceptar solo ciertos tipos: insumos, ingredientes, productos terminados o mercancía de reventa.', req:1, ok:principales().length > 0, go:['catalogos','categorias'] },
     { id:'bodegas', t:'Crea tus bodegas y elige qué categorías guarda cada una', d:'Ej.: la bodega X guarda Alimentos y Medicamentos; la bodega Y solo Alimentos.', req:1, ok:(D.bodegas || []).some(b => on(b) && b.categorias.length), go:['bodegas'] },
     { id:'campos', t:'Crea campos propios (opcional)', d:'Si necesitas datos que el sistema no trae, como el color de un producto o su foto, créalos aquí.', man:'paso_campos', ok:c.paso_campos === 'true' || (D.campos || []).length > 0, go:['ajustes','campos'] },
     { id:'terceros', t:'Registra proveedores y clientes (opcional)', d:'Los usarás en compras y ventas. Puedes hacerlo más adelante.', man:'paso_terceros', ok:c.paso_terceros === 'true' || (D.proveedores || []).length > 0 || (D.clientes || []).length > 0, go:['catalogos','proveedores'] },
@@ -323,6 +373,120 @@ function render() {
   $('#app').innerHTML = !S.api ? vSetup() : !S.token ? vAuth() : !S.emp ? vEmpresas() : vShell();
 }
 
+/* ===== Asistente inteligente (IA) en los formularios ===== */
+const EJIA = { productos:'Leche entera de 1 litro, categoría lácteos, me cuesta 2800 y la vendo a 3500', categorias:'Una categoría para los medicamentos de venta libre',
+  unidades:'La unidad para medir telas por metros', proveedores:'Distribuidora La Sabana, NIT 900123456-7, contacto María Rodríguez, teléfono 3001234567',
+  clientes:'Supermercado El Ahorro de Medellín, compras@elahorro.com', bodegas:'Un cuarto frío para guardar lácteos y carnes',
+  campos:'Quiero guardar el color del empaque en los productos, con opciones rojo, azul y verde' };
+const subsTodas = () => (S.d.categorias || []).filter(c => on(c) && c.padre_id).map(c => [c.id, nom('categorias', c.padre_id) + ' › ' + c.nombre]);
+const idF = f => f.id || 'f_' + f.k;
+const opsIA = f => f.t === 'sel' ? (f.k === 'subcategoria_id' ? subsTodas() : f.o()) : f.t === 'multi' ? f.o() : null;
+
+/** Dibuja el recuadro del asistente y recuerda los campos del formulario abierto. Solo aparece si la IA está activada en el servidor. */
+function iaBox(campos, titulo, ejemplo) {
+  S.iaCampos = campos; S.iaTit = titulo;
+  if (!S.ia) return `<div class="ia"><b>🔍 Revisión rápida</b><small class="ej">Comprueba el formulario antes de guardar: campos obligatorios, formatos y duplicados.</small>
+    <div class="btns"><button type="button" class="btn mini" data-a="iarev">Revisar</button></div><div id="ia_out" class="sub" style="margin-top:8px"></div></div>`;
+  return `<div class="ia"><b>✨ Asistente</b><small class="ej">Cuéntame con tus palabras o envía una foto y yo lleno el formulario. Tú revisas todo antes de guardar.</small>
+    <textarea id="ia_txt" rows="2" maxlength="800"></textarea><small class="ej">Ej.: ${esc(ejemplo)}</small>
+    <div class="btns"><button type="button" class="btn mini" data-a="iafill">Autocompletar</button><button type="button" class="btn mini" data-a="iafoto">📷 Desde una foto</button><button type="button" class="btn mini" data-a="iarev">Revisar</button></div>
+    <input type="file" accept="image/*" id="ia_file" data-iafoto hidden><div id="ia_out" class="sub" style="margin-top:8px"></div></div>`;
+}
+function esquemaIA() {
+  return S.iaCampos.filter(f => f.t !== 'img').map(f => { const o = opsIA(f); return { id: idF(f), etiqueta: f.l, tipo: f.t || 'text', opciones: o ? o.map(([v, t]) => ({ valor: v, texto: t })) : undefined, ejemplo: f.ej || '', ayuda: f.ay || '', obligatorio: !!f.r }; });
+}
+function valoresIA() {
+  const o = {};
+  S.iaCampos.forEach(f => {
+    if (f.t === 'img') return;
+    if (f.t === 'multi') o[idF(f)] = [...document.querySelectorAll('.bc:checked')].map(c => c.value);
+    else { const v = val(idF(f)); if (v !== '' && v !== false) o[idF(f)] = v; }
+  });
+  return o;
+}
+function aplicarIA(vals) {
+  let n = 0;
+  S.iaCampos.forEach(f => {
+    const id = idF(f); if (!(id in vals) || f.t === 'img') return;
+    const v = vals[id], marca = el => { const l = el && el.closest('label'); if (l) l.classList.add('ia-fill'); };
+    if (f.t === 'multi') { document.querySelectorAll('.bc').forEach(c => { if (Array.isArray(v) && v.includes(c.value)) { c.checked = true; marca(c); n++; } }); return; }
+    const el = $('#' + id); if (!el) return;
+    if (f.t === 'sel') {
+      if (!(opsIA(f) || []).some(x => x[0] === v)) return;
+      if (f.k === 'subcategoria_id') { const sc = (S.d.categorias || []).find(c => c.id === v); if (!sc || sc.padre_id !== S.catSel) return; el.value = v; }
+      else {
+        el.value = v;
+        if (f.k === 'categoria_id') { S.catSel = v; const s = $('#f_subcategoria_id'); if (s) s.innerHTML = '<option value="">— ninguna —</option>' + opc(subsDe(v), ''); }
+      }
+    } else if (f.t === 'chk') el.checked = v === true; else el.value = String(v);
+    marca(el); n++;
+  });
+  const ct = $('#c_tipo'); if (ct) $('#c_opw').style.display = ct.value === 'lista' ? '' : 'none';
+  return n;
+}
+async function iaLlenar(archivo) {
+  const txt = val('ia_txt').trim();
+  if (!txt && !archivo) throw new Error('Escribe qué quieres crear. Ej.: ' + (S.iaEj || 'leche entera de 1 litro'));
+  $('#ia_out').textContent = 'Pensando…';
+  const r = await api('ia.asistir', { modo: 'llenar', titulo: S.iaTit, texto: txt, imagen: archivo ? await comprimir(archivo, 1024) : '', campos: esquemaIA(), valores: valoresIA() });
+  const n = aplicarIA(r.valores || {});
+  $('#ia_out').textContent = (n ? `Sugerí ${n} campo${n > 1 ? 's' : ''} (borde amarillo). Revísalos antes de guardar. ` : 'No pude llenar ningún campo con eso. ') + (r.nota || '');
+}
+async function iaRevisar() {
+  if (!S.ia) { const av = revisarLocal(); $('#ia_out').innerHTML = av.length ? '<b>Revisa esto:</b><ul style="margin:4px 0 0 18px">' + av.map(a => `<li>${esc(a)}</li>`).join('') + '</ul>' : '✓ No encontré problemas.'; return; }
+  $('#ia_out').textContent = 'Revisando…';
+  const r = await api('ia.asistir', { modo: 'revisar', titulo: S.iaTit, campos: esquemaIA(), valores: valoresIA() });
+  $('#ia_out').innerHTML = r.avisos.length ? '<b>Revisa esto:</b><ul style="margin:4px 0 0 18px">' + r.avisos.map(a => `<li>${esc(a)}</li>`).join('') + '</ul>' : '✓ No encontré problemas.';
+}
+
+/* ===== Ayudas inteligentes gratuitas (sin IA externa, sin costo) ===== */
+const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const DUP = { productos:[['f_sku','sku','el SKU'],['f_nombre','nombre','el nombre']], categorias:[['f_nombre','nombre','el nombre']], unidades:[['f_codigo','codigo','el código'],['f_nombre','nombre','el nombre']],
+  proveedores:[['f_nombre','nombre','el nombre']], clientes:[['f_nombre','nombre','el nombre']], bodegas:[['b_nombre','nombre','el nombre']] };
+
+/** Revisión con reglas: obligatorios, formatos (correo, NIT, teléfono), precio contra costo y duplicados. */
+function revisarLocal() {
+  const v = valoresIA(), av = [], k = S.iaKey, lim = x => String(x).replace(/[.\s()-]/g, '');
+  S.iaCampos.forEach(c => {
+    const x = v[idF(c)];
+    if (c.r && c.t !== 'chk' && c.t !== 'img' && (x === undefined || (Array.isArray(x) && !x.length))) av.push(`Falta «${c.l}»${c.ej ? '. Ej.: ' + c.ej : ''}${/[.!?]$/.test(c.ej || '.') ? '' : '.'}`);
+  });
+  if (v.f_email && !/^[^@\s]+@[^@\s]+\.[^@\s]{2,}$/.test(v.f_email)) av.push('El correo no parece válido. Ej.: ventas@empresa.com');
+  if (v.f_nit && !/^\d{5,10}\d?$/.test(lim(v.f_nit))) av.push('El NIT o documento tiene un formato raro. Ej.: 900123456-7');
+  if (v.f_telefono && !/^\+?\d{7,12}$/.test(lim(v.f_telefono))) av.push('El teléfono debe tener entre 7 y 12 números. Ej.: 3001234567');
+  if (k === 'productos') {
+    if (Number(v.f_costo_promedio) > 0 && Number(v.f_precio) > 0 && Number(v.f_precio) < Number(v.f_costo_promedio)) av.push('El precio de venta es menor que el costo: perderías dinero en cada venta.');
+    if (v.f_tipo === 'MATERIA_PRIMA' && Number(v.f_precio) > 0) av.push('Es una materia prima con precio de venta. ¿Seguro que no es mercancía de reventa?');
+  }
+  const lista = k === 'campos' ? (S.d.campos || []).filter(c => c.entidad === v.c_entidad) : (S.d[k] || []);
+  (k === 'campos' ? [['c_etiqueta', 'etiqueta', 'el nombre']] : DUP[k] || []).forEach(([id, col, txt]) => {
+    const x = v[id]; if (!x) return;
+    if (lista.some(r => r.id !== S.iaId && norm(r[col]).trim() === norm(x).trim() && (k !== 'categorias' || (r.padre_id || '') === (v.f_padre_id || ''))))
+      av.push(`Ya existe un registro con ${txt} «${x}».`);
+  });
+  return av;
+}
+
+/** Al crear un producto: sugiere categoría según productos parecidos y un SKU libre. */
+function sugerir() {
+  const el = $('#sug'); if (!el) return;
+  const nombre = val('f_nombre').trim(), out = [];
+  if (nombre.length >= 3) {
+    const pal = norm(nombre).split(/\s+/).filter(w => w.length > 2);
+    if (!val('f_categoria_id')) {
+      const par = (S.d.productos || []).find(p => on(p) && p.categoria_id && norm(p.nombre).split(/\s+/).some(w => pal.includes(w)));
+      if (par) out.push(`<button type="button" class="link" data-a="sugcat" data-p="${esc(par.categoria_id)}|${esc(par.subcategoria_id || '')}">Usar categoría «${esc(nom('categorias', par.categoria_id))}», como «${esc(par.nombre)}»</button>`);
+    }
+    if (!val('f_sku')) {
+      const pre = norm(nombre).replace(/[^a-z0-9]/g, '').slice(0, 3).toUpperCase().padEnd(3, 'X');
+      const n = Math.max(0, ...(S.d.productos || []).map(p => String(p.sku).toUpperCase()).filter(s => s.startsWith(pre + '-')).map(s => parseInt(s.split('-')[1], 10) || 0)) + 1;
+      const sku = pre + '-' + String(n).padStart(3, '0');
+      out.push(`<button type="button" class="link" data-a="sugsku" data-p="${esc(sku)}">Usar el SKU sugerido: ${esc(sku)}</button>`);
+    }
+  }
+  el.innerHTML = out.join('<br>');
+}
+
 /* ===== Sesión y flujo ===== */
 function salir() { ['token','usuario','emp'].forEach(LS.del); S.token = ''; S.usuario = null; S.emp = null; S.d = {}; cerrar(); render(); }
 async function iniciar(r) {
@@ -338,7 +502,9 @@ async function recargarConfig() { [S.d.config, S.d.equipo] = await Promise.all([
 async function entrar(e) {
   S.emp = e; LS.set('emp', JSON.stringify(e));
   const ents = ['categorias','unidades','productos','proveedores','clientes'];
-  const [bod, cfg, eq, campos, ...r] = await Promise.all([api('bodegas.listar'), api('config.listar'), adm() ? api('equipo.listar') : [], api('campos.listar'), ...ents.map(x => api('maestro.listar', { entidad: x }))]);
+  const [bod, cfg, eq, campos, iaE, ...r] = await Promise.all([api('bodegas.listar'), api('config.listar'), adm() ? api('equipo.listar') : [], api('campos.listar'),
+    adm() ? api('ia.estado').catch(() => ({ activa: false })) : { activa: false }, ...ents.map(x => api('maestro.listar', { entidad: x }))]);
+  S.ia = !!iaE.activa;
   S.d = { bodegas: bod, config: cfg, equipo: eq, campos }; ents.forEach((x, i) => S.d[x] = r[i]);
   S.tab = adm() && !basicoOk() ? 'inicio' : 'productos'; S.aj = 'func'; cerrar(); render();
 }
@@ -369,7 +535,8 @@ document.addEventListener('click', e => {
     else if (a === 'nuevo') {
       if (S.tab === 'bodegas') formBod();
       else if (S.tab === 'ajustes') S.aj === 'equipo' ? formEq() : formCampo();
-      else formEnt(S.tab === 'productos' ? 'productos' : S.sub);
+      else if (S.tab === 'productos') formTipoProd();
+      else formEnt(S.sub);
     }
     else if (a === 'editar') { if (adm()) formEnt(p1, p2); }
     else if (a === 'editarbod') { if (adm()) formBod(p); }
@@ -378,6 +545,18 @@ document.addEventListener('click', e => {
     else if (a === 'campoguardar') await guardarCampo(p);
     else if (a === 'campoestado') { await api('campos.estado', { id: p1, activo: p2 === '1' }); S.d.campos = await api('campos.listar'); cerrar(); render(); }
     else if (a === 'quitarimg') { $('#' + p).value = ''; $('#' + p + '_p').hidden = true; }
+    else if (a === 'tipo') formEnt('productos', null, p);
+    else if (a === 'cambiartipo') formTipoProd();
+    else if (a === 'catrapida') {
+      const n = val('cr_nombre').trim(); falta({ l: 'Nombre de la categoría', r: 1, ej: NOMCAT[p] }, n);
+      await api('maestro.guardar', { entidad: 'categorias', registro: { nombre: n, tipos: p, padre_id: '', descripcion: '', extra: {} } });
+      S.d.categorias = await api('maestro.listar', { entidad: 'categorias' }); formEnt('productos', null, p); toast('Categoría creada');
+    }
+    else if (a === 'iafill') await iaLlenar();
+    else if (a === 'iarev') await iaRevisar();
+    else if (a === 'iafoto') $('#ia_file').click();
+    else if (a === 'sugsku') { $('#f_sku').value = p; sugerir(); }
+    else if (a === 'sugcat') { $('#f_categoria_id').value = p1; S.catSel = p1; $('#f_subcategoria_id').innerHTML = '<option value="">— ninguna —</option>' + opc(subsDe(p1), p2); sugerir(); }
     else if (a === 'guardar') await guardarEnt(p1, p2);
     else if (a === 'bguardar') await guardarBod(p);
     else if (a === 'estado') {
@@ -394,9 +573,17 @@ document.addEventListener('change', e => {
   if (t.id === 'f_categoria_id') { // al cambiar la categoría, se actualizan las subcategorías disponibles
     S.catSel = t.value; const s = $('#f_subcategoria_id');
     if (s) s.innerHTML = '<option value="">— ninguna —</option>' + opc(subsDe(S.catSel), '');
+    sugerir();
+    return;
+  }
+  if (t.id === 'f_tipo' && t.tagName === 'SELECT') { // al editar, cambiar el tipo actualiza las categorías que se pueden elegir
+    S.tipoSel = t.value; const c = $('#f_categoria_id'), s = $('#f_subcategoria_id');
+    c.innerHTML = '<option value="">— elige —</option>' + opc(catsPara(t.value), c.value); S.catSel = c.value;
+    if (s) s.innerHTML = '<option value="">— ninguna —</option>' + opc(subsDe(S.catSel), '');
     return;
   }
   if (t.id === 'c_tipo') { $('#c_opw').style.display = t.value === 'lista' ? '' : 'none'; return; }
+  if (t.dataset.iafoto !== undefined) { const f = t.files[0]; t.value = ''; if (f) run(() => iaLlenar(f)); return; }
   if (t.dataset.img) { // subir una imagen: se reduce en el celular y se guarda en Google Drive
     const id = t.dataset.img, file = t.files[0];
     if (file) run(async () => {
@@ -411,7 +598,7 @@ document.addEventListener('change', e => {
     catch (x) { await recargarConfig(); render(); throw x; }
   });
 });
-document.addEventListener('input', e => { if (e.target.id === 'q') $('#lista').innerHTML = listaProd(); });
+document.addEventListener('input', e => { if (e.target.id === 'q') $('#lista').innerHTML = listaProd(); if (e.target.id === 'f_nombre' || e.target.id === 'f_sku') sugerir(); });
 
 const guardada = S.emp;
 if (S.token && S.api) {
