@@ -17,7 +17,7 @@ const NOMCAT = { INSUMO:'Insumos', MATERIA_PRIMA:'Ingredientes', PRODUCTO_TERMIN
 const tiposTxt = t => String(t || '').split(',').filter(Boolean).map(x => TIPOS[x]).join(', ') || 'todos los tipos';
 /** Categorías principales que aceptan un tipo de producto (las que no tienen tipos definidos aceptan todos). */
 const catsPara = tipo => (S.d.categorias || []).filter(c => on(c) && !c.padre_id && (!c.tipos || String(c.tipos).split(',').includes(tipo))).map(c => [c.id, c.nombre]);
-const FINS = { MATERIA_PRIMA:'Materias primas', PRODUCTO_TERMINADO:'Producto terminado', MERCANCIA:'Mercancía', MERMA_CUARENTENA:'Merma / cuarentena', TRANSITO:'En tránsito', OTRA:'Otra' };
+const FINS = { MATERIA_PRIMA:'Materias primas', PRODUCTO_TERMINADO:'Producto terminado', MERCANCIA:'Mercancía', MERMA_CUARENTENA:'Merma / cuarentena', TRANSITO:'En tránsito', OTRA:'Otra', EN_TERCEROS:'En poder de terceros' };
 const ROLN = { ADMIN:'Administrador', BODEGUERO:'Bodeguero', PRODUCCION:'Producción', VENDEDOR:'Vendedor / Cajero', AUDITOR:'Auditor (solo lectura)' };
 const CFG = {
   usa_produccion: ['Usa producción', 'Convierte materias primas en producto terminado. Ej.: una panadería que fabrica pan.'],
@@ -114,9 +114,10 @@ const ENT = {
        {k:'descripcion',l:'Descripción',ej:'Leche, queso y yogur'}] },
   unidades: { t:'Unidades', s:'unidad', ti:r=>r.nombre, su:r=>r.codigo,
     f:[{k:'codigo',l:'Código corto',r:1,ej:'kg'},{k:'nombre',l:'Nombre',r:1,ej:'Kilogramo'}] },
-  proveedores: { t:'Proveedores', s:'proveedor', ti:r=>r.nombre, su:r=>[r.contacto, r.telefono].filter(Boolean).join(' · '),
+  proveedores: { t:'Proveedores', s:'proveedor', ti:r=>r.nombre, su:r=>[r.maquilador ? 'Maquilador' : '', r.contacto, r.telefono].filter(Boolean).join(' · '),
     f:[{k:'nombre',l:'Nombre o razón social',r:1,ej:'Distribuidora La Sabana S.A.S.'},{k:'nit',l:'NIT',ej:'900123456-7'},{k:'contacto',l:'Persona de contacto',ej:'María Rodríguez'},
-       {k:'telefono',l:'Teléfono',ej:'3001234567'},{k:'email',l:'Correo',ej:'ventas@lasabana.com'},{k:'direccion',l:'Dirección',ej:'Cra 15 # 80-20, Bogotá'}] },
+       {k:'telefono',l:'Teléfono',ej:'3001234567'},{k:'email',l:'Correo',ej:'ventas@lasabana.com'},{k:'direccion',l:'Dirección',ej:'Cra 15 # 80-20, Bogotá'},
+       {k:'maquilador',l:'Presta servicio de maquila',t:'chk',ay:'Márcalo si esta empresa fabrica o empaca por ti con los ingredientes e insumos que tú le envías.'}] },
   clientes: { t:'Clientes', s:'cliente', ti:r=>r.nombre, su:r=>[r.contacto, r.telefono].filter(Boolean).join(' · '),
     f:[{k:'nombre',l:'Nombre o razón social',r:1,ej:'Supermercado El Ahorro'},{k:'nit',l:'NIT o documento',ej:'1020304050'},{k:'contacto',l:'Persona de contacto',ej:'Carlos Pérez'},
        {k:'telefono',l:'Teléfono',ej:'3109876543'},{k:'email',l:'Correo',ej:'compras@elahorro.com'},{k:'direccion',l:'Dirección',ej:'Calle 45 # 12-30, Medellín'}] },
@@ -206,11 +207,11 @@ function formBod(id) {
   const b = (S.d.bodegas || []).find(x => x.id === id) || { categorias: [] }, ex = parseExtra(b), cats = S.d.categorias.filter(on).filter(c => !c.padre_id);
   if (!cats.length) return toast('Primero crea al menos una categoría en Catálogos → Categorías.', true);
   S.iaEj = EJIA.bodegas; S.iaKey = 'bodegas'; S.iaId = id || '';
-  abrir(`<h2>${id ? 'Editar bodega' : 'Nueva bodega'}</h2>${iaBox([{id:'b_nombre',l:'Nombre',r:1,ej:'Materias primas'},{id:'b_finalidad',l:'Finalidad',t:'sel',o:()=>Object.entries(FINS),r:1,ej:'Materias primas'},
+  abrir(`<h2>${id ? 'Editar bodega' : 'Nueva bodega'}</h2>${iaBox([{id:'b_nombre',l:'Nombre',r:1,ej:'Materias primas'},{id:'b_finalidad',l:'Finalidad',t:'sel',o:()=>Object.entries(FINS).filter(([k]) => k !== 'EN_TERCEROS'),r:1,ej:'Materias primas'},
       {id:'b_descripcion',l:'Descripción',ej:'Cuarto frío del primer piso'},{id:'b_cats',l:'Categorías que esta bodega puede guardar',t:'multi',o:()=>cats.map(c => [c.id, c.nombre]),r:1},
       ...defsDe('bodegas').map(defCampo)], id ? 'Editar bodega' : 'Nueva bodega', EJIA.bodegas)}
     ${campo({id:'b_nombre',l:'Nombre',r:1,ej:'Materias primas'}, b.nombre)}
-    ${campo({id:'b_finalidad',l:'Finalidad',t:'sel',o:()=>Object.entries(FINS),r:1,ej:'Materias primas',ay:'Para qué se usa esta bodega.'}, b.finalidad)}
+    ${campo({id:'b_finalidad',l:'Finalidad',t:'sel',o:()=>Object.entries(FINS).filter(([k]) => k !== 'EN_TERCEROS'),r:1,ej:'Materias primas',ay:'Para qué se usa esta bodega.'}, b.finalidad)}
     ${campo({id:'b_descripcion',l:'Descripción',ej:'Cuarto frío del primer piso'}, b.descripcion)}
     <label style="margin-top:16px">Categorías que esta bodega puede guardar <span class="rq">*</span></label>
     ${cats.map(c => `<label class="chk"><input type="checkbox" class="bc" value="${esc(c.id)}" ${b.categorias.includes(c.id) ? 'checked' : ''}><span>${esc(c.nombre)}</span></label>`).join('')}
@@ -341,8 +342,8 @@ const vCat = () => `<div class="chips">${['categorias','unidades','proveedores',
   <div class="sub">${esc(SUBDESC[S.sub])}</div>${lista(ordenCats(S.sub), S.sub, 'Nada por aquí todavía. Toca + para agregar.')}`;
 function vBod() {
   const L = S.d.bodegas || [];
-  return L.map(b => `<button class="item ${on(b) ? '' : 'off'}" data-a="editarbod" data-p="${esc(b.id)}"><span><b>${esc(b.nombre)}</b><div><span class="tag f">${esc(FINS[b.finalidad] || b.finalidad)}</span>${on(b) ? '' : '<span class="tag">Inactiva</span>'}</div>
-    <div>${b.categorias.map(c => `<span class="tag">${esc(nom('categorias', c))}</span>`).join('')}</div></span><span class="sub">${adm() ? 'Editar' : ''}</span></button>`).join('') || '<div class="empty">Aún no hay bodegas. Toca + para crear la primera.</div>';
+  return L.map(b => `<button class="item ${on(b) ? '' : 'off'}" data-a="${b.finalidad === 'EN_TERCEROS' ? 'bodinfo' : 'editarbod'}" data-p="${esc(b.id)}"><span><b>${esc(b.nombre)}</b><div><span class="tag f">${esc(FINS[b.finalidad] || b.finalidad)}</span>${on(b) ? '' : '<span class="tag">Inactiva</span>'}</div>
+    <div>${b.categorias.map(c => `<span class="tag">${esc(nom('categorias', c))}</span>`).join('')}</div></span><span class="sub">${adm() && b.finalidad !== 'EN_TERCEROS' ? 'Editar' : ''}</span></button>`).join('') || '<div class="empty">Aún no hay bodegas. Toca + para crear la primera.</div>';
 }
 const vEq = () => (S.d.equipo || []).map(m => `<button class="item ${m.activo ? '' : 'off'}" data-a="eqedit" data-p="${esc(m.id)}"><span><b>${esc(m.nombre)}</b><div class="sub">${esc(m.email)}</div></span><span class="tag f">${esc(ROLN[m.rol])}</span></button>`).join('');
 function vCampos() {
@@ -517,7 +518,7 @@ function sugerir() {
 }
 
 /* ===== Inventario: existencias, movimientos, kardex y stock inicial ===== */
-const TIPO_MOV = { ENTRADA_INICIAL:'Stock inicial', ENTRADA_COMPRA:'Compra', SALIDA_PRODUCCION:'Salida a producción', ENTRADA_PRODUCCION:'Producción terminada', SALIDA_TRASLADO:'Traslado (sale)',
+const TIPO_MOV = { ENVIO_MAQUILA:'Envío a maquilador', DEVOLUCION_MAQUILA:'Devolución del maquilador', ENTRADA_INICIAL:'Stock inicial', ENTRADA_COMPRA:'Compra', SALIDA_PRODUCCION:'Salida a producción', ENTRADA_PRODUCCION:'Producción terminada', SALIDA_TRASLADO:'Traslado (sale)',
   ENTRADA_TRASLADO:'Traslado (entra)', SALIDA_VENTA:'Venta', ENTRADA_DEVOLUCION:'Devolución', AJUSTE_POSITIVO:'Ajuste (+)', AJUSTE_NEGATIVO:'Ajuste (−)', ANULACION:'Anulación' };
 const unidadCod = p => ((S.d.unidades || []).find(x => x.id === p.unidad_id) || {}).codigo || '';
 const bodegasPara = cat => (S.d.bodegas || []).filter(b => on(b) && b.categorias.includes(cat)).map(b => [b.id, b.nombre]);
@@ -541,7 +542,7 @@ function leerFilas(pre) {
   return out;
 }
 async function recargarInv() {
-  [S.d.stock, S.d.movs, S.d.productos, S.d.recetas, S.d.compras, S.d.prod] = await Promise.all([api('stock.listar'), api('movimientos.listar'), api('maestro.listar', { entidad: 'productos' }), api('recetas.listar'), api('compras.listar'), api('produccion.listar')]);
+  [S.d.stock, S.d.movs, S.d.productos, S.d.recetas, S.d.compras, S.d.prod, S.d.bodegas] = await Promise.all([api('stock.listar'), api('movimientos.listar'), api('maestro.listar', { entidad: 'productos' }), api('recetas.listar'), api('compras.listar'), api('produccion.listar'), api('bodegas.listar')]);
 }
 function refrescarBodegasIni() {
   const s = $('#si_bod'); if (!s) return;
@@ -588,8 +589,8 @@ function vInv() {
   const banner = !cerrado && !hayIni && (S.d.productos || []).length && puedeCargar() ? `<div class="ia"><b>Carga tu stock inicial</b>
     <small class="ej">Todo inventario empieza con las existencias que ya tienes hoy. Regístralas por bodega; desde ahí el sistema lleva el control.</small>
     <div class="btns"><button class="btn mini" data-a="nuevo">Cargar stock inicial</button></div></div>` : '';
-  const chips = `<div class="chips">${[['ex', 'Existencias'], ['mov', 'Movimientos']].map(([k, l]) => `<button class="chip ${S.inv === k ? 'on' : ''}" data-a="invsub" data-p="${k}">${l}</button>`).join('')}</div>`;
-  return banner + chips + (S.inv === 'mov' ? vMovs() : `<input id="qi" type="search" placeholder="Buscar producto. Ej.: harina"><div id="lista_i">${listaExist()}</div>`);
+  const chips = `<div class="chips">${[['ex', 'Existencias'], ['mov', 'Movimientos'], ...(usaProd() ? [['ter', 'En terceros']] : [])].map(([k, l]) => `<button class="chip ${S.inv === k ? 'on' : ''}" data-a="invsub" data-p="${k}">${l}</button>`).join('')}</div>`;
+  return banner + chips + (S.inv === 'mov' ? vMovs() : S.inv === 'ter' ? vTer() : `<input id="qi" type="search" placeholder="Buscar producto. Ej.: harina"><div id="lista_i">${listaExist()}</div>`);
 }
 function stockDet(pid) {
   const p = (S.d.productos || []).find(x => x.id === pid), st = ((S.d.stock || {}).stock || []).filter(s => s.producto_id === pid), lotes = (S.d.stock || {}).lotes || [];
@@ -619,7 +620,7 @@ function formStockIni() {
   if (!(S.d.productos || []).some(on)) return toast('Primero crea productos en la pestaña Productos.', true);
   S.fil.ini = [{}];
   abrir(`<h2>Cargar stock inicial</h2><div class="sub">Registra lo que tienes hoy en una bodega. Desde esta carga el sistema lleva el control. Puedes cargar varias bodegas, una a la vez.</div>
-    ${campo({ id:'s2_bod', l:'Bodega', t:'sel', o:() => (S.d.bodegas || []).filter(on).map(b => [b.id, b.nombre]), r:1, ej:'Materias primas', ay:'Solo podrás elegir productos de las categorías que esta bodega guarda.' }, '')}
+    ${campo({ id:'s2_bod', l:'Bodega', t:'sel', o:() => (S.d.bodegas || []).filter(b => on(b) && b.finalidad !== 'EN_TERCEROS').map(b => [b.id, b.nombre]), r:1, ej:'Materias primas', ay:'Solo podrás elegir productos de las categorías que esta bodega guarda.' }, '')}
     <h2 style="margin-top:16px">Productos</h2><div id="fil_ini">${filasHTML('ini')}</div>
     <button type="button" class="btn mini" data-a="filaadd" data-p="ini" style="margin-top:8px">+ Agregar producto</button>
     ${campo({ id:'s2_motivo', l:'Nota (opcional)', ej:'Conteo físico del 1 de enero' }, '')}
@@ -634,7 +635,7 @@ const fechaCorta = f => f ? new Date(f).toLocaleDateString('es-CO') : '';
 const moneda = () => (S.emp && S.emp.moneda) || 'COP';
 const ocOpts = () => { const b = (S.d.bodegas || []).find(x => x.id === val('oc_bod')); return b ? (S.d.productos || []).filter(p => on(p) && p.tipo !== 'PRODUCTO_TERMINADO' && b.categorias.includes(p.categoria_id)).map(p => [p.id, `${p.nombre} (${unidadCod(p)})`]) : []; };
 COLS.oc = [{ k:'producto_id', l:'Producto', t:'sel', o:ocOpts }, { k:'cantidad', l:'Cantidad', t:'num' }, { k:'costo', l:'Costo por unidad', t:'num' }];
-const bodegasActivas = () => (S.d.bodegas || []).filter(on).map(b => [b.id, b.nombre]);
+const bodegasActivas = () => (S.d.bodegas || []).filter(b => on(b) && b.finalidad !== 'EN_TERCEROS').map(b => [b.id, b.nombre]);
 
 function vCompras() {
   const L = S.d.compras || [];
@@ -683,12 +684,13 @@ function formRecepcion(id) {
 }
 
 /* ===== Producción: solicitud de materiales → aprobación → despacho → cierre ===== */
+const estOP = o => o.modalidad === 'MAQUILA' && o.estado === 'DESPACHADA' ? 'En poder del maquilador' : (EST_OP[o.estado] || o.estado);
 const EST_OP = { SOLICITADA:'Por aprobar', APROBADA:'Aprobada · falta despachar', DESPACHADA:'En producción', CERRADA:'Cerrada', ANULADA:'Anulada' };
 function vProduccion() {
   const L = S.d.prod || [];
   return L.length ? L.map(o => { const p = (S.d.productos || []).find(x => x.id === o.producto_id) || {};
     return `<button class="item ${o.estado === 'ANULADA' ? 'off' : ''}" data-a="opdet" data-p="${esc(o.id)}"><span><b>${esc(o.numero)}</b> · ${esc(p.nombre || '')}
-      <div class="sub">${esc(fechaCorta(o.fecha_inicio))} · ${esc(nom('bodegas', o.bodega_pt_id))}</div><div><span class="tag ${['APROBADA', 'DESPACHADA'].includes(o.estado) ? 'f' : ''}">${EST_OP[o.estado] || o.estado}</span></div></span>
+      <div class="sub">${esc(fechaCorta(o.fecha_inicio))} · ${esc(nom('bodegas', o.bodega_pt_id))}</div><div><span class="tag ${['APROBADA', 'DESPACHADA'].includes(o.estado) ? 'f' : ''}">${estOP(o)}</span>${o.modalidad === 'MAQUILA' ? `<span class="tag">Maquila · ${esc(nom('proveedores', o.tercero_id))}</span>` : ''}</div></span>
       <span class="qty">${o.estado === 'CERRADA' ? o.cantidad_producida : o.cantidad_planificada}<small>${esc(unidadCod(p))}</small></span></button>`; }).join('')
     : '<div class="empty">Todavía no hay órdenes de producción. Toca + para fabricar un producto terminado.</div>';
 }
@@ -696,6 +698,9 @@ function formOP() {
   const pts = (S.d.productos || []).filter(p => on(p) && p.tipo === 'PRODUCTO_TERMINADO' && (S.d.recetas || []).some(r => r.producto_id === p.id));
   if (!pts.length) return toast('Primero crea un producto terminado con su composición: Productos → + → Producto terminado → «¿De qué está hecho?».', true);
   abrir(`<h2>Nueva orden de producción</h2><div class="sub">Calculamos los materiales con la composición del producto. Un administrador debe aprobar la solicitud de materiales antes de despachar.</div>
+    ${campo({ id:'pr_mod', l:'¿Quién lo fabrica?', t:'sel', o:() => [['PROPIA', 'Nosotros, en nuestra planta'], ['MAQUILA', 'Una empresa externa (maquila)']], ay:'Con maquila, le enviamos los ingredientes e insumos al maquilador y llevamos el control de lo que usa, devuelve y entrega.' }, 'PROPIA')}
+    <div id="mq" style="display:none">${campo({ id:'pr_ter', l:'Empresa externa (maquilador)', t:'sel', o:() => (S.d.proveedores || []).filter(x => on(x) && x.maquilador).map(x => [x.id, x.nombre]), ej:'Empaques y Maquilas SAS', ay:'Si no aparece, créala en Catálogos → Proveedores y marca «Presta servicio de maquila».' })}
+      ${campo({ id:'pr_cs', l:'Costo del servicio (total)', t:'num', ej:'50000', ay:'Opcional: lo puedes ajustar al recibir el producto. Se suma al costo del producto.' })}</div>
     ${campo({ id:'pr_prod', l:'¿Qué vas a fabricar?', t:'sel', o:() => pts.map(p => [p.id, p.nombre]), r:1, ej:'Pan' })}
     ${campo({ id:'pr_cant', l:'Cantidad a fabricar', t:'num', r:1, ej:'20' })}
     ${campo({ id:'pr_bmp', l:'Bodega de donde salen los materiales', t:'sel', o:bodegasActivas, r:1, ej:'Materias primas' })}
@@ -716,28 +721,50 @@ function previewOP() {
   }).join('');
 }
 function opDet(id) {
-  const o = (S.d.prod || []).find(x => x.id === id), p = (S.d.productos || []).find(x => x.id === o.producto_id) || {}, rol = S.emp.rol;
-  const plan = o.solicitud.detalle || [], cons = o.consumo ? o.consumo.lineas : [], docs = (S.d.movs || []).filter(m => m.origen_id === o.id);
+  const o = (S.d.prod || []).find(x => x.id === id), p = (S.d.productos || []).find(x => x.id === o.producto_id) || {}, rol = S.emp.rol, mq = o.modalidad === 'MAQUILA', ter = mq ? nom('proveedores', o.tercero_id) : '';
+  const plan = o.solicitud.detalle || [], cons = o.consumo ? o.consumo.lineas || [] : [], docs = (S.d.movs || []).filter(m => m.origen_id === o.id), res = o.consumo && o.consumo.resumen;
   const desp = c => cons.filter(x => x.componente_id === c).reduce((a, x) => a + x.cantidad, 0), unidad = esc(unidadCod(p)), pasoAnular = ['SOLICITADA', 'APROBADA'].includes(o.estado);
+  const comps = [...new Set(cons.map(l => l.componente_id))], nombreC = c => (S.d.productos || []).find(x => x.id === c) || {};
+  const costoU = o.consumo && o.cantidad_producida ? ((o.consumo.costo_consumido !== undefined ? o.consumo.costo_consumido + (Number(o.costo_servicio) || 0) : o.consumo.costo_total) / o.cantidad_producida) : 0;
+  const envio = (S.d.movs || []).find(m => m.tipo === 'ENVIO_MAQUILA' && m.origen_id === o.id);
   abrir(`<h2>${esc(o.numero)} · ${esc(p.nombre || '')}</h2>
-    <div class="sub">${EST_OP[o.estado]} · ${o.cantidad_planificada} ${unidad} · materiales de «${esc(nom('bodegas', o.bodega_mp_id))}» → producto en «${esc(nom('bodegas', o.bodega_pt_id))}»${o.notas ? '<br>' + esc(o.notas) : ''}</div>
+    <div class="sub">${esc(estOP(o))} · ${o.cantidad_planificada} ${unidad}${mq ? ` · <b>Maquila: ${esc(ter)}</b>` : ''}<br>Materiales de «${esc(nom('bodegas', o.bodega_mp_id))}» → ${mq ? 'maquilador → ' : ''}producto en «${esc(nom('bodegas', o.bodega_pt_id))}»${o.notas ? '<br>' + esc(o.notas) : ''}</div>
     <h2 style="margin-top:14px">Materiales · solicitud ${esc(o.solicitud.numero || '')}</h2>
-    ${plan.map(c => { const pc = (S.d.productos || []).find(x => x.id === c.componente_id) || {}; return `<div class="bd"><span>${esc(pc.nombre)}</span><span>Solicitado <b>${c.cantidad}</b> ${esc(unidadCod(pc))}${cons.length ? ` · despachado <b>${desp(c.componente_id)}</b>` : ''}</span></div>`; }).join('')}
+    ${plan.map(c => { const pc = nombreC(c.componente_id); return `<div class="bd"><span>${esc(pc.nombre)}</span><span>Solicitado <b>${c.cantidad}</b> ${esc(unidadCod(pc))}${cons.length ? ` · ${mq ? 'enviado' : 'despachado'} <b>${desp(c.componente_id)}</b>` : ''}</span></div>`; }).join('')}
+    ${mq && o.estado === 'DESPACHADA' ? `<div class="sub" style="margin-top:8px">Este material está <b>en poder de ${esc(ter)}</b>${envio ? ' desde el ' + esc(fechaCorta(envio.fecha)) : ''}. Sigue siendo tuyo y con sus lotes: lo ves en Inventario → En terceros.</div>` : ''}
     ${docs.length ? `<div class="sub" style="margin-top:10px">Documentos: ${docs.map(m => esc((TIPO_MOV[m.tipo] || m.tipo) + ' ' + m.numero)).join(' · ')}</div>` : ''}
-    ${o.estado === 'CERRADA' ? `<div class="sub" style="margin-top:10px">Producidas <b>${o.cantidad_producida}</b> ${unidad} · merma ${o.merma_total}${o.consumo && o.cantidad_producida ? ' · costo por unidad ' + fmt(o.consumo.costo_total / o.cantidad_producida) + ' ' + esc(moneda()) : ''}</div>` : ''}
+    ${o.estado === 'CERRADA' ? `<div class="sub" style="margin-top:10px">Producidas <b>${o.cantidad_producida}</b> ${unidad} · merma ${o.merma_total}${costoU ? ' · costo por unidad ' + fmt(costoU) + ' ' + esc(moneda()) : ''}${mq && Number(o.costo_servicio) ? ' (incluye servicio de ' + fmt(o.costo_servicio) + ')' : ''}</div>` : ''}
+    ${o.estado === 'CERRADA' && res ? `<h2 style="margin-top:14px">Control de materiales</h2><small class="ej">Lo consumido se compara con lo que la receta esperaba para lo producido más la merma.</small>
+      ${res.map(r => { const pc = nombreC(r.componente_id), dif = r.consumido - r.esperado, alerta = r.esperado > 0 && Math.abs(dif) > r.esperado * 0.05;
+        return `<div class="bd"><span>${esc(pc.nombre)}<div class="sub">Enviado ${r.enviado} · devuelto ${r.devuelto}</div></span><span class="${alerta ? 'err' : ''}" style="text-align:right">Consumido <b>${r.consumido}</b><div class="sub">esperado ${r.esperado}${alerta ? ' · ' + (dif > 0 ? 'usó ' + fmt(dif) + ' de más' : 'usó ' + fmt(-dif) + ' de menos') : ''}</div></span></div>`; }).join('')}` : ''}
     ${(adm() && o.estado === 'SOLICITADA') || ((adm() || rol === 'PRODUCCION') && pasoAnular) ? campo({ id:'op_motivo', l:'Motivo (para rechazar o anular)', ej:'Falta definir la receta' }) : ''}
     <div class="btns">${adm() && o.estado === 'SOLICITADA' ? `<button class="btn pri" data-a="opaprobar" data-p="${esc(o.id)}|1">Aprobar solicitud</button><button class="btn" data-a="opaprobar" data-p="${esc(o.id)}|0">Rechazar</button>` : ''}
-      ${o.estado === 'APROBADA' && (adm() || rol === 'BODEGUERO') ? `<button class="btn pri" data-a="opdespachar" data-p="${esc(o.id)}">Despachar materiales</button>` : ''}</div>
-    ${o.estado === 'DESPACHADA' && (adm() || rol === 'PRODUCCION') ? `<h2 style="margin-top:14px">Registrar la producción</h2>
-      ${campo({ id:'op_prod', l:'Cantidad producida', t:'num', r:1, ej:'19', ay:'Unidades buenas que ingresan a la bodega.' }, o.cantidad_planificada)}
+      ${o.estado === 'APROBADA' && (adm() || rol === 'BODEGUERO') ? `<button class="btn pri" data-a="opdespachar" data-p="${esc(o.id)}">${mq ? 'Enviar materiales al maquilador' : 'Despachar materiales'}</button>` : ''}</div>
+    ${o.estado === 'DESPACHADA' && (adm() || rol === 'PRODUCCION') ? `<h2 style="margin-top:14px">${mq ? 'Recibir el producto del maquilador' : 'Registrar la producción'}</h2>
+      ${campo({ id:'op_prod', l:'Cantidad producida', t:'num', r:1, ej:'19', ay:mq ? 'Unidades buenas que entrega el maquilador. Escribe 0 si lo devolvió todo.' : 'Unidades buenas que ingresan a la bodega.' }, o.cantidad_planificada)}
       ${campo({ id:'op_merma', l:'Merma (unidades perdidas)', t:'num', ej:'1' })}
+      ${mq ? `<h2 style="margin-top:14px">Material que devolvió el maquilador</h2><small class="ej">Lo que no esté devuelto se toma como consumido. Si no devolvió nada, déjalo en 0.</small>
+        ${comps.map((c, i) => campo({ id:'dv_' + i, l:`${nombreC(c).nombre} devuelto (de ${desp(c)} ${unidadCod(nombreC(c))} enviados)`, t:'num', ej:'1.5' }, 0)).join('')}
+        ${campo({ id:'op_cs', l:'Costo del servicio (total)', t:'num', ej:'50000', ay:'Ajústalo según la factura del maquilador. Se suma al costo del producto.' }, o.costo_servicio || 0)}` : ''}
       ${campo({ id:'op_lote', l:'Lote del producto (opcional)', ej:o.numero, ay:'Si lo dejas vacío usamos el número de la orden.' })}
       ${campo({ id:'op_venc', l:'Vencimiento' + (p.maneja_vencimiento ? '' : ' (si aplica)'), t:'date', r:p.maneja_vencimiento, ej:'2026-12-30' })}
       ${campo({ id:'op_notas', l:'Notas', ej:'Salió un lote pequeño' })}
-      <div class="btns"><button class="btn pri" data-a="opcerrar" data-p="${esc(o.id)}">Registrar producción</button></div>` : ''}
+      <div class="btns"><button class="btn pri" data-a="opcerrar" data-p="${esc(o.id)}">${mq ? 'Registrar recepción' : 'Registrar producción'}</button></div>` : ''}
     ${(adm() || rol === 'PRODUCCION') && pasoAnular ? `<button class="link peligro" data-a="opanular" data-p="${esc(o.id)}">Anular esta orden</button>` : ''}
-    ${o.estado === 'DESPACHADA' ? '<small class="ej">Ya se despacharon materiales: la orden se cierra registrando lo que se produjo.</small>' : ''}
+    ${o.estado === 'DESPACHADA' ? `<small class="ej">${mq ? 'Ya se enviaron materiales: la orden se cierra al recibir lo producido y lo que devuelva el maquilador.' : 'Ya se despacharon materiales: la orden se cierra registrando lo que se produjo.'}</small>` : ''}
     <div class="btns"><button class="btn" data-a="x">Cerrar</button></div>`);
+}
+
+/** Inventario que está en poder de maquiladores, con sus lotes y desde cuándo. */
+function vTer() {
+  const L = (S.d.prod || []).filter(o => o.modalidad === 'MAQUILA' && o.estado === 'DESPACHADA');
+  if (!L.length) return '<div class="empty">No tienes materiales en poder de maquiladores. Cuando envíes una orden de maquila, aquí verás qué tiene cada uno.</div>';
+  return L.map(o => {
+    const p = (S.d.productos || []).find(x => x.id === o.producto_id) || {}, sums = {}, envio = (S.d.movs || []).find(m => m.tipo === 'ENVIO_MAQUILA' && m.origen_id === o.id);
+    (o.consumo.lineas || []).forEach(l => { sums[l.componente_id] = (sums[l.componente_id] || 0) + l.cantidad; });
+    return `<button class="item" data-a="opdet" data-p="${esc(o.id)}"><span><b>${esc(nom('proveedores', o.tercero_id))}</b> · ${esc(o.numero)}<div class="sub">${esc(p.nombre || '')} · ${o.cantidad_planificada} ${esc(unidadCod(p))}</div>
+      <div>${Object.keys(sums).map(c => `<span class="tag">${esc(nom('productos', c))}: ${sums[c]}</span>`).join('')}</div>${envio ? `<div class="sub">Enviado el ${esc(fechaCorta(envio.fecha))}</div>` : ''}</span><span class="sub">›</span></button>`;
+  }).join('');
 }
 
 /* ===== Eliminar con confirmación ===== */
@@ -833,17 +860,20 @@ document.addEventListener('click', e => {
       await api('compras.recibir', { id: p, lineas: L }); await recargarInv(); cerrar(); render(); toast('Mercancía recibida');
     }
     else if (a === 'opdet') opDet(p);
+    else if (a === 'bodinfo') toast('Esta bodega se creó sola: guarda lo que enviaste a un maquilador. No se edita; su inventario lo ves en Inventario → En terceros.');
     else if (a === 'opguardar') {
       falta({ l: '¿Qué vas a fabricar?', r: 1, ej: 'Pan' }, val('pr_prod')); falta({ l: 'Cantidad a fabricar', r: 1, ej: '20' }, val('pr_cant'));
       falta({ l: 'Bodega de materiales', r: 1, ej: 'Materias primas' }, val('pr_bmp')); falta({ l: 'Bodega del producto terminado', r: 1, ej: 'Producto terminado' }, val('pr_bpt'));
-      await api('produccion.guardar', { producto_id: val('pr_prod'), cantidad: val('pr_cant'), bodega_mp_id: val('pr_bmp'), bodega_pt_id: val('pr_bpt'), notas: val('pr_notas') });
+      const mq = val('pr_mod') === 'MAQUILA'; if (mq) falta({ l: 'Empresa externa (maquilador)', r: 1, ej: 'Empaques y Maquilas SAS' }, val('pr_ter'));
+      await api('produccion.guardar', { producto_id: val('pr_prod'), cantidad: val('pr_cant'), bodega_mp_id: val('pr_bmp'), bodega_pt_id: val('pr_bpt'), notas: val('pr_notas'), modalidad: mq ? 'MAQUILA' : 'PROPIA', tercero_id: mq ? val('pr_ter') : '', costo_servicio: mq ? val('pr_cs') : 0 });
       await recargarInv(); cerrar(); render(); toast('Orden creada: falta aprobar la solicitud de materiales');
     }
     else if (a === 'opaprobar') { await api('produccion.aprobar', { id: p1, aprobar: p2 === '1', motivo: val('op_motivo') }); await recargarInv(); cerrar(); render(); toast(p2 === '1' ? 'Solicitud aprobada' : 'Orden rechazada'); }
     else if (a === 'opdespachar') { const r = await api('produccion.despachar', { id: p }); await recargarInv(); cerrar(); render(); toast('Materiales despachados · ' + r.numero); }
     else if (a === 'opcerrar') {
       falta({ l: 'Cantidad producida', r: 1, ej: '19' }, val('op_prod'));
-      const r = await api('produccion.cerrar', { id: p, cantidad_producida: val('op_prod'), merma: val('op_merma'), lote: val('op_lote'), vencimiento: val('op_venc'), notas: val('op_notas') });
+      const oc = (S.d.prod || []).find(x => x.id === p), mq = oc.modalidad === 'MAQUILA', comps = mq ? [...new Set(oc.consumo.lineas.map(l => l.componente_id))] : [];
+      const r = await api('produccion.cerrar', { id: p, costo_servicio: mq ? val('op_cs') : undefined, devueltos: comps.map((c, i) => ({ componente_id: c, cantidad: val('dv_' + i) })), cantidad_producida: val('op_prod'), merma: val('op_merma'), lote: val('op_lote'), vencimiento: val('op_venc'), notas: val('op_notas') });
       await recargarInv(); cerrar(); render(); toast('Producción registrada · ' + r.numero);
     }
     else if (a === 'opanular') { falta({ l: 'Motivo', r: 1, ej: 'Se canceló el pedido' }, val('op_motivo').trim()); await api('produccion.anular', { id: p, motivo: val('op_motivo') }); await recargarInv(); cerrar(); render(); toast('Orden anulada'); }
@@ -903,6 +933,7 @@ document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 's2_bod') { S.fil.ini = leerFilas('ini'); $('#fil_ini').innerHTML = filasHTML('ini'); return; }
   if (t.id === 'oc_bod') { S.fil.oc = leerFilas('oc'); $('#fil_oc').innerHTML = filasHTML('oc'); return; }
+  if (t.id === 'pr_mod') { $('#mq').style.display = t.value === 'MAQUILA' ? '' : 'none'; return; }
   if (t.id === 'pr_prod' || t.id === 'pr_bmp') { previewOP(); return; }
   const mo = /^oc_(\d+)_producto_id$/.exec(t.id); // al elegir un producto se propone su costo promedio
   if (mo) { const c = $('#oc_' + mo[1] + '_costo'), p = (S.d.productos || []).find(x => x.id === t.value); if (c && !c.value && p && Number(p.costo_promedio) > 0) c.value = p.costo_promedio; return; }
