@@ -3,7 +3,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS = { get: k => localStorage.getItem(k) || '', set: (k, v) => localStorage.setItem(k, v), del: k => localStorage.removeItem(k) };
 const S = { api: LS.get('api'), token: LS.get('token'), usuario: JSON.parse(LS.get('usuario') || 'null'), emp: JSON.parse(LS.get('emp') || 'null'),
-  empresas: [], plantillas: [], d: {}, tab: 'inicio', sub: 'categorias', aj: 'func', modo: 'login', catSel: '', inv: 'ex', fil: {} };
+  empresas: [], plantillas: [], d: {}, tab: 'inicio', sub: 'categorias', aj: 'func', modo: 'login', catSel: '', inv: 'res', fil: {}, flt: {}, ult: 0 };
 
 const TIPOS = { MATERIA_PRIMA:'Ingrediente (materia prima)', INSUMO:'Insumo', PRODUCTO_TERMINADO:'Producto terminado', REVENTA:'Mercancía de reventa' };
 /** Explicación de cada tipo de producto, con lenguaje sencillo y ejemplos. */
@@ -24,6 +24,7 @@ const CFG = {
   usa_puntos_venta: ['Usa puntos de venta', 'Vendes desde cajas o tiendas ligadas a una bodega. Ej.: la caja 1 de la tienda.'],
   usa_lotes: ['Controla lotes', 'Sabes de qué lote viene cada unidad. Ej.: lote L-2026-01.'],
   usa_vencimientos: ['Controla vencimientos', 'Registra la fecha de vencimiento y avisa antes. Ej.: un yogur que vence el 30/12.'],
+  exigir_firma: ['Exigir firma digital', 'Al recibir, despachar, ajustar o devolver, cada persona confirma con su contraseña y el documento queda firmado con una huella. Ej.: la recepción de una compra.'],
   usa_series: ['Usa números de serie', 'Cada unidad tiene un serial único. Ej.: un computador.'],
   permite_stock_negativo: ['Permitir stock negativo', 'Deja sacar o vender aunque no haya existencias registradas. Normalmente se deja apagado.'],
   aprobar_ajustes: ['Los ajustes requieren aprobación', 'Un administrador aprueba mermas y conteos antes de que cambien el inventario.'],
@@ -38,6 +39,8 @@ const SUBDESC = { puntos_venta:'Cada caja o tienda donde vendes. Cada venta desc
 const on = r => r.activa !== false && r.activo !== false;
 const nom = (ent, id) => ((S.d[ent] || []).find(x => x.id === id) || {}).nombre || '—';
 const adm = () => S.emp && S.emp.rol === 'ADMIN';
+const dirOpts = () => (S.d.directorio || []).map(u => [u.usuario_id, `${u.nombre} · ${u.email}`]);
+const quien = id => ((S.d.directorio || []).find(u => u.usuario_id === id) || {}).nombre || '';
 const opc = (arr, sel) => arr.map(([v, t]) => `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc(t)}</option>`).join('');
 const principales = () => (S.d.categorias || []).filter(c => on(c) && !c.padre_id).map(c => [c.id, c.nombre]);
 const subsDe = id => (S.d.categorias || []).filter(c => on(c) && c.padre_id === id).map(c => [c.id, c.nombre]);
@@ -60,6 +63,7 @@ async function api(accion, datos = {}) {
     const j = await r.json();
     if (!j.ok) {
       if (j.error === 'SESION') { salir(); throw new Error('Tu sesión expiró. Inicia sesión de nuevo.'); }
+      if (j.error === 'FIRMA' && !datos._firma) { $('#ld').style.display = 'none'; datos._firma = await pedirFirma(); return api(accion, datos); }
       throw new Error(j.error);
     }
     return j.datos;
@@ -69,7 +73,10 @@ async function api(accion, datos = {}) {
 }
 function toast(t, err) { const e = $('#toast'); e.textContent = t; e.className = err ? 'err' : ''; e.style.display = 'block'; clearTimeout(e._t); e._t = setTimeout(() => e.style.display = 'none', Math.max(4200, t.length * 70)); }
 async function run(fn) { try { await fn(); } catch (e) { toast(e.message, true); } }
-const abrir = h => { $('#sheet').innerHTML = h; $('#bg').classList.add('on'); };
+const abrir = h => {
+  const sh = $('#sheet'); sh.innerHTML = '<button class="xbtn" data-a="x" aria-label="Cerrar">✕</button>' + h; $('#bg').classList.add('on'); sh.scrollTop = 0;
+  const f = sh.querySelector('input:not([type=hidden]):not([type=checkbox]):not([type=file]),select,textarea'); if (f && !/Mobi|Android/i.test(navigator.userAgent)) f.focus();
+};
 const cerrar = () => $('#bg').classList.remove('on');
 const val = k => { const e = $('#' + k); return e ? (e.type === 'checkbox' ? e.checked : e.value) : ''; };
 
@@ -114,8 +121,9 @@ const ENT = {
        {k:'descripcion',l:'Descripción',ej:'Leche, queso y yogur'}] },
   unidades: { t:'Unidades', s:'unidad', ti:r=>r.nombre, su:r=>r.codigo,
     f:[{k:'codigo',l:'Código corto',r:1,ej:'kg'},{k:'nombre',l:'Nombre',r:1,ej:'Kilogramo'}] },
-  puntos_venta: { t:'Puntos de venta', s:'punto de venta', ti:r=>r.nombre, su:r=>'Vende desde «' + nom('bodegas', r.bodega_id) + '»',
-    f:[{k:'nombre',l:'Nombre',r:1,ej:'Caja 1 - Tienda centro'},{k:'bodega_id',l:'Bodega de la que descuenta',t:'sel',o:()=>bodegasActivas(),r:1,ej:'Tienda',ay:'Cada venta de este punto descuenta el inventario de esta bodega.'}] },
+  puntos_venta: { t:'Puntos de venta', s:'punto de venta', ti:r=>r.nombre, su:r=>'Vende desde «' + nom('bodegas', r.bodega_id) + '»' + (r.responsable_id ? ' · Responsable: ' + quien(r.responsable_id) : ''),
+    f:[{k:'nombre',l:'Nombre',r:1,ej:'Caja 1 - Tienda centro'},{k:'bodega_id',l:'Bodega de la que descuenta',t:'sel',o:()=>bodegasActivas(),r:1,ej:'Tienda',ay:'Cada venta de este punto descuenta el inventario de esta bodega.'},
+       {k:'responsable_id',l:'Responsable',t:'sel',o:dirOpts,v:'Sin responsable',ej:'ana@empresa.com',ay:'Quien responde por este punto de venta: solo esa persona o un administrador podrá registrar devoluciones.'}] },
   proveedores: { t:'Proveedores', s:'proveedor', ti:r=>r.nombre, su:r=>[r.maquilador ? 'Maquilador' : '', r.contacto, r.telefono].filter(Boolean).join(' · '),
     f:[{k:'nombre',l:'Nombre o razón social',r:1,ej:'Distribuidora La Sabana S.A.S.'},{k:'nit',l:'NIT',ej:'900123456-7'},{k:'contacto',l:'Persona de contacto',ej:'María Rodríguez'},
        {k:'telefono',l:'Teléfono',ej:'3001234567'},{k:'email',l:'Correo',ej:'ventas@lasabana.com'},{k:'direccion',l:'Dirección',ej:'Cra 15 # 80-20, Bogotá'},
@@ -215,6 +223,7 @@ function formBod(id) {
     ${campo({id:'b_nombre',l:'Nombre',r:1,ej:'Materias primas'}, b.nombre)}
     ${campo({id:'b_finalidad',l:'Finalidad',t:'sel',o:()=>Object.entries(FINS).filter(([k]) => !['EN_TERCEROS', 'TRANSITO'].includes(k)),r:1,ej:'Materias primas',ay:'Para qué se usa esta bodega.'}, b.finalidad)}
     ${campo({id:'b_descripcion',l:'Descripción',ej:'Cuarto frío del primer piso'}, b.descripcion)}
+    ${campo({id:'b_resp',l:'Responsable',t:'sel',o:dirOpts,v:'Sin responsable',ej:'ana@empresa.com',ay:'Quien responde por esta bodega: solo esa persona o un administrador podrá despachar, recibir y ajustar en ella.'}, b.responsable_id)}
     <label style="margin-top:16px">Categorías que esta bodega puede guardar <span class="rq">*</span></label>
     ${cats.map(c => `<label class="chk"><input type="checkbox" class="bc" value="${esc(c.id)}" ${b.categorias.includes(c.id) ? 'checked' : ''}><span>${esc(c.nombre)}</span></label>`).join('')}
     <small class="ej">Ej.: la bodega X guarda Alimentos y Medicamentos; la bodega Y solo Alimentos. El sistema rechazará cualquier ingreso de un producto cuya categoría no esté marcada.</small>
@@ -226,7 +235,7 @@ async function guardarBod(id) {
   const extra = {};
   falta({l:'Nombre',r:1,ej:'Materias primas'}, val('b_nombre')); falta({l:'Finalidad',r:1,ej:'Materias primas'}, val('b_finalidad'));
   defsDe('bodegas').forEach(c => { const f = defCampo(c); extra[c.clave] = val(f.id); falta(f, extra[c.clave]); });
-  await api('bodegas.guardar', { id: id || undefined, nombre: val('b_nombre'), finalidad: val('b_finalidad'), descripcion: val('b_descripcion'), extra,
+  await api('bodegas.guardar', { id: id || undefined, nombre: val('b_nombre'), finalidad: val('b_finalidad'), descripcion: val('b_descripcion'), responsable_id: val('b_resp'), extra,
     categorias: [...document.querySelectorAll('.bc:checked')].map(c => c.value) });
   S.d.bodegas = await api('bodegas.listar'); cerrar(); render(); toast('Bodega guardada');
 }
@@ -285,6 +294,7 @@ function pasos() {
     { id:'terceros', t:'Registra proveedores y clientes (opcional)', d:'Los usarás en compras y ventas. Puedes hacerlo más adelante.', man:'paso_terceros', ok:c.paso_terceros === 'true' || (D.proveedores || []).length > 0 || (D.clientes || []).length > 0, go:['catalogos','proveedores'] },
     ...(c.usa_puntos_venta === 'true' ? [{ id:'pv', t:'Crea tus puntos de venta (opcional)', d:'Cada caja o tienda descuenta el inventario de una bodega. Los necesitas para registrar ventas.', ok:(D.puntos_venta || []).length > 0, go:['catalogos','puntos_venta'] }] : []),
     { id:'equipo', t:'Invita a tu equipo (opcional)', d:'Cada persona entra con su cuenta y un rol: bodeguero, producción, vendedor o auditor.', man:'paso_equipo', ok:c.paso_equipo === 'true' || (D.equipo || []).length > 1, go:['ajustes','equipo'] },
+    { id:'resp', t:'Asigna responsables (opcional)', d:'Cada bodega y punto de venta puede tener una persona responsable, identificada por su correo. Solo ella o un administrador podrá despachar, recibir y ajustar allí.', ok:(D.bodegas || []).some(b => b.responsable_id) || (D.puntos_venta || []).some(p => p.responsable_id), go:['bodegas'] },
     { id:'productos', t:'Crea tus primeros productos', d:'Cada producto necesita una categoría, un tipo y una unidad de medida.', req:1, ok:(D.productos || []).length > 0, go:['productos'] },
     { id:'stockini', t:'Carga tu stock inicial', d:'Registra las existencias que tienes hoy en cada bodega. Desde ahí el sistema lleva el control. También puedes hacerlo al crear cada producto.', ok:(D.movs || []).some(m => m.tipo === 'ENTRADA_INICIAL' && m.estado === 'CONFIRMADO') || c.inv_inicial_cerrado === 'true', go:['inventario'] }
   ];
@@ -305,13 +315,13 @@ function vInicio() {
 
 /* ===== Vistas ===== */
 function vSetup() {
-  return `<div class="center"><h1>Conectar con el servidor</h1><p class="sub" style="margin:8px 0">Pega la URL de tu Web App de Apps Script.</p>
+  return `<div class="center"><div class="emblema">I</div><h1>Conectar con el servidor</h1><p class="sub" style="margin:8px 0">Pega la URL de tu Web App de Apps Script.</p>
     ${campo({id:'url',l:'URL del servidor',r:1,ej:'https://script.google.com/macros/s/AKfycb.../exec',x:'inputmode="url" autocapitalize="none"'}, S.api)}
     <div class="btns"><button class="btn pri" data-a="url">Guardar</button></div></div>`;
 }
 function vAuth() {
   const reg = S.modo === 'registro';
-  return `<div class="center"><h1>Inventarios</h1><p class="sub" style="margin:4px 0 8px">${reg ? 'Crea tu cuenta' : 'Inicia sesión'}</p>
+  return `<div class="center"><div class="emblema">I</div><h1>Inventarios</h1><p class="sub" style="margin:4px 0 8px">${reg ? 'Crea tu cuenta' : 'Inicia sesión'}</p>
     ${reg ? campo({id:'a_nombre',l:'Tu nombre',r:1,ej:'Ana Gómez',x:'autocomplete="name"'}) : ''}
     ${campo({id:'a_email',l:'Correo',r:1,ej:'ana@empresa.com',x:'type="email" autocapitalize="none" autocomplete="email"'})}
     ${campo({id:'a_clave',l:'Contraseña',r:1,ej:reg ? 'Mínimo 8 caracteres, por ejemplo: Inventario2026' : '',x:`type="password" autocomplete="${reg ? 'new-password' : 'current-password'}"`})}
@@ -320,7 +330,7 @@ function vAuth() {
     <button class="link" data-a="cambiarurl">Cambiar servidor</button></div>`;
 }
 function vEmpresas() {
-  return `<div class="center"><h1>Tus empresas</h1><p class="sub">Hola, ${esc(S.usuario.nombre)}</p>
+  return `<div class="center"><div class="emblema">I</div><h1>Tus empresas</h1><p class="sub">Hola, ${esc(S.usuario.nombre)}</p>
     ${S.empresas.map(e => `<button class="item" data-a="empresa" data-p="${esc(e.id)}"><span><b>${esc(e.nombre)}</b><div class="sub">${esc(ROLN[e.rol])}</div></span><span class="sub">›</span></button>`).join('') || '<div class="empty">Aún no tienes empresas. Crea la primera.</div>'}
     <div class="btns"><button class="btn pri" data-a="empnueva">Nueva empresa</button></div><button class="link" data-a="salir">Cerrar sesión</button></div>`;
 }
@@ -348,6 +358,7 @@ const vCat = () => `<div class="chips">${['categorias','unidades','proveedores',
 function vBod() {
   const L = S.d.bodegas || [];
   return L.map(b => `<button class="item ${on(b) ? '' : 'off'}" data-a="${['EN_TERCEROS', 'TRANSITO'].includes(b.finalidad) ? 'bodinfo' : 'editarbod'}" data-p="${esc(b.id)}"><span><b>${esc(b.nombre)}</b><div><span class="tag f">${esc(FINS[b.finalidad] || b.finalidad)}</span>${on(b) ? '' : '<span class="tag">Inactiva</span>'}</div>
+    ${b.responsable_id ? `<div class="sub">Responsable: ${esc(quien(b.responsable_id))}</div>` : ''}
     <div>${b.categorias.map(c => `<span class="tag">${esc(nom('categorias', c))}</span>`).join('')}</div></span><span class="sub">${adm() && !['EN_TERCEROS', 'TRANSITO'].includes(b.finalidad) ? 'Editar' : ''}</span></button>`).join('') || '<div class="empty">Aún no hay bodegas. Toca + para crear la primera.</div>';
 }
 const vEq = () => (S.d.equipo || []).map(m => `<button class="item ${m.activo ? '' : 'off'}" data-a="eqedit" data-p="${esc(m.id)}"><span><b>${esc(m.nombre)}</b><div class="sub">${esc(m.email)}</div></span><span class="tag f">${esc(ROLN[m.rol])}</span></button>`).join('');
@@ -371,9 +382,9 @@ function vFunc() {
     <div class="btns"><button class="btn" data-a="cambiaremp">Cambiar de empresa</button><button class="btn" data-a="salir">Cerrar sesión</button></div>`;
 }
 function vAj() {
-  const subs = adm() ? [['func','Funcionamiento'],['equipo','Equipo y roles'],['campos','Campos personalizados']] : [['func','Funcionamiento']];
-  const body = { func: vFunc, equipo: vEq, campos: vCampos }[S.aj]();
-  return (subs.length > 1 ? `<div class="chips">${subs.map(([k, l]) => `<button class="chip ${S.aj === k ? 'on' : ''}" data-a="aj" data-p="${k}">${l}</button>`).join('')}</div>` : '') + body;
+  const subs = [['func','Funcionamiento'], ...(adm() ? [['equipo','Equipo y roles'],['campos','Campos personalizados']] : []), ['cuenta','Mi cuenta']];
+  const body = { func: vFunc, equipo: vEq, campos: vCampos, cuenta: vCuenta }[S.aj]();
+  return `<div class="chips">${subs.map(([k, l]) => `<button class="chip ${S.aj === k ? 'on' : ''}" data-a="aj" data-p="${k}">${l}</button>`).join('')}</div>` + body;
 }
 const TABS = [['inicio','Inicio','Configuración inicial','Los pasos, en orden, para dejar tu empresa lista.'],
   ['inventario','Inventario','Inventario','Lo que tienes en cada bodega y sus movimientos.'],
@@ -402,12 +413,13 @@ function vShell() {
   const body = { inicio: vInicio, inventario: vInv, ventas: vVentas, compras: vCompras, produccion: vProduccion, productos: vProd, bodegas: vBod, catalogos: vCat, ajustes: vAj, mas: vMas }[T[0]]();
   const fab = (adm() && (['productos','bodegas','catalogos'].includes(T[0]) || (T[0] === 'ajustes' && S.aj !== 'func'))) || (T[0] === 'inventario' && fabInv()) || (T[0] === 'ventas' && puedeVender()) || (T[0] === 'compras' && puedeComprar()) || (T[0] === 'produccion' && puedeProducir());
   const activo = k => operativo() && k === 'mas' ? GRUPO_MAS.includes(T[0]) : T[0] === k;
-  return `<div class="app"><header><h1>${esc(T[2])}</h1><div class="sub">${esc(S.emp.nombre)} · ${esc(T[3])}</div></header><main>${body}</main></div>
+  return `<div class="app"><header><div class="top"><div><h1>${esc(T[2])}</h1><div class="sub">${esc(S.emp.nombre)} · ${esc(T[3])}</div></div><button class="rf" data-a="refrescar" aria-label="Actualizar datos" title="Actualizar datos">↻</button></div></header><main>${body}</main></div>
     ${fab ? '<button class="fab" data-a="nuevo" aria-label="Nuevo">+</button>' : ''}
     <nav>${nav.map(([k, l]) => `<button data-a="tab" data-p="${k}" class="${activo(k) ? 'on' : ''}">${l}</button>`).join('')}</nav>`;
 }
 function render() {
   $('#app').innerHTML = !S.api ? vSetup() : !S.token ? vAuth() : !S.emp ? vEmpresas() : vShell();
+  if ($('#fcv')) iniciarFirma();
 }
 
 /* ===== Asistente inteligente (IA) en los formularios ===== */
@@ -584,20 +596,21 @@ function listaExist() {
       <div>${Object.keys(porB).map(b => `<span class="tag">${esc(nom('bodegas', b))}: ${porB[b]}</span>`).join('')}</div></span><span class="qty">${tot}<small>${esc(unidadCod(p))}</small></span></button>`;
   }).join('');
 }
-function vMovs() {
-  const L = S.d.movs || [];
+function listaMovs() {
+  const q = norm(($('#qm') || {}).value || ''), L = (S.d.movs || []).filter(m => !q || norm([m.numero, TIPO_MOV[m.tipo] || m.tipo, m.motivo, m.usuario, ...m.lineas.map(l => nom('productos', l.producto_id))].join(' ')).includes(q));
   return L.length ? L.map(m => `<button class="item ${m.estado === 'ANULADO' ? 'off' : ''}" data-a="movdet" data-p="${esc(m.id)}"><span><b>${esc(TIPO_MOV[m.tipo] || m.tipo)}</b> · ${esc(m.numero)}
     <div class="sub">${esc(new Date(m.fecha).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' }))}${m.usuario ? ' · ' + esc(m.usuario) : ''}${m.estado === 'ANULADO' ? ' · Anulado' : ''}</div>
     <div class="sub">${esc(m.lineas.slice(0, 3).map(l => nom('productos', l.producto_id) + ' ' + (l.signo > 0 ? '+' : '−') + l.cantidad).join(', '))}${m.lineas.length > 3 ? '…' : ''}</div></span><span class="sub">›</span></button>`).join('')
-    : '<div class="empty">Todavía no hay movimientos. Carga tu stock inicial para empezar.</div>';
+    : `<div class="empty">${(S.d.movs || []).length ? 'Ningún movimiento coincide con tu búsqueda.' : 'Todavía no hay movimientos. Carga tu stock inicial para empezar.'}</div>`;
 }
+const vMovs = () => `<input id="qm" type="search" placeholder="Buscar por documento, producto o persona. Ej.: CV-000001"><div id="lista_m">${listaMovs()}</div>`;
 function vInv() {
   const cerrado = (S.d.config || {}).inv_inicial_cerrado === 'true', hayIni = (S.d.movs || []).some(m => m.tipo === 'ENTRADA_INICIAL' && m.estado === 'CONFIRMADO');
   const banner = !cerrado && !hayIni && (S.d.productos || []).length && puedeCargar() ? `<div class="ia"><b>Carga tu stock inicial</b>
     <small class="ej">Todo inventario empieza con las existencias que ya tienes hoy. Regístralas por bodega; desde ahí el sistema lleva el control.</small>
     <div class="btns"><button class="btn mini" data-a="nuevo">Cargar stock inicial</button></div></div>` : '';
-  const chips = `<div class="chips">${[['ex', 'Existencias'], ['mov', 'Movimientos'], ['tr', 'Traslados'], ['aj', 'Ajustes'], ...(usaProd() ? [['ter', 'En terceros']] : [])].map(([k, l]) => `<button class="chip ${S.inv === k ? 'on' : ''}" data-a="invsub" data-p="${k}">${l}</button>`).join('')}</div>`;
-  return banner + chips + (S.inv === 'mov' ? vMovs() : S.inv === 'tr' ? vTraslados() : S.inv === 'aj' ? vAjustes() : S.inv === 'ter' ? vTer() : `<input id="qi" type="search" placeholder="Buscar producto. Ej.: harina"><div id="lista_i">${listaExist()}</div>`);
+  const chips = `<div class="chips">${[['res', 'Resumen'], ['ex', 'Existencias'], ['mov', 'Movimientos'], ['tr', 'Traslados'], ['aj', 'Ajustes'], ...(usaProd() ? [['ter', 'En terceros']] : [])].map(([k, l]) => `<button class="chip ${S.inv === k ? 'on' : ''}" data-a="invsub" data-p="${k}">${l}</button>`).join('')}</div>`;
+  return banner + chips + (S.inv === 'res' ? vResumen() : S.inv === 'mov' ? vMovs() : S.inv === 'tr' ? vTraslados() : S.inv === 'aj' ? vAjustes() : S.inv === 'ter' ? vTer() : `<input id="qi" type="search" placeholder="Buscar producto. Ej.: harina"><div id="lista_i">${listaExist()}</div>`);
 }
 function stockDet(pid) {
   const p = (S.d.productos || []).find(x => x.id === pid), st = ((S.d.stock || {}).stock || []).filter(s => s.producto_id === pid), lotes = (S.d.stock || {}).lotes || [];
@@ -615,7 +628,7 @@ async function verKardex(pid) {
 }
 function movDet(id) {
   const m = (S.d.movs || []).find(x => x.id === id), lotes = (S.d.stock || {}).lotes || [];
-  abrir(`<h2>${esc(TIPO_MOV[m.tipo] || m.tipo)}</h2><div class="sub">${esc(m.numero)} · ${esc(new Date(m.fecha).toLocaleString('es-CO'))}${m.usuario ? ' · ' + esc(m.usuario) : ''}${m.motivo ? '<br>' + esc(m.motivo) : ''}</div>
+  abrir(`<h2>${esc(TIPO_MOV[m.tipo] || m.tipo)}</h2><div class="sub">${esc(m.numero)} · ${esc(new Date(m.fecha).toLocaleString('es-CO'))}${m.usuario ? ' · ' + esc(m.usuario) : ''}${m.motivo ? '<br>' + esc(m.motivo) : ''}${m.firma ? '<br>✍ ' + esc(m.firma) : ''}</div>
     <div style="margin-top:10px">${m.lineas.map(l => { const lo = lotes.find(x => x.id === l.lote_id);
       return `<div class="bd"><span>${esc(nom('productos', l.producto_id))}<div class="sub">${esc(nom('bodegas', l.bodega_id))}${lo ? ' · lote ' + esc(lo.codigo_lote) : ''}</div></span><b>${l.signo > 0 ? '+' : '−'}${l.cantidad}</b></div>`; }).join('')}</div>
     ${m.estado === 'ANULADO' ? '<div class="sub" style="margin-top:10px"><b>Este movimiento está anulado.</b></div>' : adm() && ['ENTRADA_INICIAL', 'ENTRADA_COMPRA', 'SALIDA_VENTA'].includes(m.tipo)
@@ -645,11 +658,11 @@ COLS.oc = [{ k:'producto_id', l:'Producto', t:'sel', o:ocOpts }, { k:'cantidad',
 const bodegasActivas = () => (S.d.bodegas || []).filter(b => on(b) && !['EN_TERCEROS', 'TRANSITO'].includes(b.finalidad)).map(b => [b.id, b.nombre]);
 
 function vCompras() {
-  const L = S.d.compras || [];
-  return L.length ? L.map(o => `<button class="item ${['ANULADA', 'RECHAZADA'].includes(o.estado) ? 'off' : ''}" data-a="ocdet" data-p="${esc(o.id)}"><span><b>${esc(o.numero)}</b> · ${esc(nom('proveedores', o.proveedor_id))}
+  const L0 = S.d.compras || [], L = aplicaFlt('compras', L0);
+  return chipsFlt('compras') + (L.length ? L.map(o => `<button class="item ${['ANULADA', 'RECHAZADA'].includes(o.estado) ? 'off' : ''}" data-a="ocdet" data-p="${esc(o.id)}"><span><b>${esc(o.numero)}</b> · ${esc(nom('proveedores', o.proveedor_id))}
     <div class="sub">${esc(fechaCorta(o.fecha))} · llega a ${esc(nom('bodegas', o.bodega_destino_id))}</div><div><span class="tag ${['APROBADA', 'RECIBIDA_PARCIAL'].includes(o.estado) ? 'f' : ''}">${EST_OC[o.estado] || o.estado}</span></div></span>
     <span class="qty">${fmt(o.total)}<small>${esc(moneda())}</small></span></button>`).join('')
-    : '<div class="empty">Todavía no hay compras. Toca + para pedirle a un proveedor.</div>';
+    : vacio('compras', L0, 'Todavía no hay compras. Toca + para pedirle a un proveedor.'));
 }
 function formCompra() {
   if (!(S.d.proveedores || []).some(on)) return toast('Primero crea un proveedor en Catálogos → Proveedores.', true);
@@ -694,12 +707,12 @@ function formRecepcion(id) {
 const estOP = o => o.modalidad === 'MAQUILA' && o.estado === 'DESPACHADA' ? 'En poder del maquilador' : (EST_OP[o.estado] || o.estado);
 const EST_OP = { SOLICITADA:'Por aprobar', APROBADA:'Aprobada · falta despachar', DESPACHADA:'En producción', CERRADA:'Cerrada', ANULADA:'Anulada' };
 function vProduccion() {
-  const L = S.d.prod || [];
-  return L.length ? L.map(o => { const p = (S.d.productos || []).find(x => x.id === o.producto_id) || {};
+  const L0 = S.d.prod || [], L = aplicaFlt('produccion', L0);
+  return chipsFlt('produccion') + (L.length ? L.map(o => { const p = (S.d.productos || []).find(x => x.id === o.producto_id) || {};
     return `<button class="item ${o.estado === 'ANULADA' ? 'off' : ''}" data-a="opdet" data-p="${esc(o.id)}"><span><b>${esc(o.numero)}</b> · ${esc(p.nombre || '')}
       <div class="sub">${esc(fechaCorta(o.fecha_inicio))} · ${esc(nom('bodegas', o.bodega_pt_id))}</div><div><span class="tag ${['APROBADA', 'DESPACHADA'].includes(o.estado) ? 'f' : ''}">${estOP(o)}</span>${o.modalidad === 'MAQUILA' ? `<span class="tag">Maquila · ${esc(nom('proveedores', o.tercero_id))}</span>` : ''}</div></span>
       <span class="qty">${o.estado === 'CERRADA' ? o.cantidad_producida : o.cantidad_planificada}<small>${esc(unidadCod(p))}</small></span></button>`; }).join('')
-    : '<div class="empty">Todavía no hay órdenes de producción. Toca + para fabricar un producto terminado.</div>';
+    : vacio('produccion', L0, 'Todavía no hay órdenes de producción. Toca + para fabricar un producto terminado.'));
 }
 function formOP() {
   const pts = (S.d.productos || []).filter(p => on(p) && p.tipo === 'PRODUCTO_TERMINADO' && (S.d.recetas || []).some(r => r.producto_id === p.id));
@@ -788,10 +801,10 @@ const trOpts = () => {
 COLS.tr = [{ k:'producto_id', l:'Producto', t:'sel', o:trOpts }, { k:'cantidad', l:'Cantidad', t:'num' }];
 
 function vTraslados() {
-  const L = S.d.traslados || [];
-  return L.length ? L.map(t => `<button class="item ${t.estado === 'ANULADO' ? 'off' : ''}" data-a="trdet" data-p="${esc(t.id)}"><span><b>${esc(t.numero)}</b> · ${esc(nom('bodegas', t.bodega_origen_id))} → ${esc(nom('bodegas', t.bodega_destino_id))}
+  const L0 = S.d.traslados || [], L = aplicaFlt('traslados', L0);
+  return chipsFlt('traslados') + (L.length ? L.map(t => `<button class="item ${t.estado === 'ANULADO' ? 'off' : ''}" data-a="trdet" data-p="${esc(t.id)}"><span><b>${esc(t.numero)}</b> · ${esc(nom('bodegas', t.bodega_origen_id))} → ${esc(nom('bodegas', t.bodega_destino_id))}
     <div class="sub">${esc(fechaCorta(t.fecha))} · ${t.detalle.length} producto${t.detalle.length > 1 ? 's' : ''}</div><div><span class="tag ${t.estado === 'EN_TRANSITO' ? 'f' : ''}">${EST_TR[t.estado] || t.estado}</span></div></span><span class="sub">›</span></button>`).join('')
-    : '<div class="empty">Todavía no hay traslados. Toca + para mover productos de una bodega a otra.</div>';
+    : vacio('traslados', L0, 'Todavía no hay traslados. Toca + para mover productos de una bodega a otra.'));
 }
 function formTraslado() {
   if (bodegasActivas().length < 2) return toast('Necesitas al menos dos bodegas para hacer un traslado.', true);
@@ -835,11 +848,11 @@ const vtOpts = () => {
 COLS.vt = [{ k:'producto_id', l:'Producto', t:'sel', o:vtOpts }, { k:'cantidad', l:'Cantidad', t:'num' }, { k:'precio', l:'Precio por unidad', t:'num' }];
 
 function vVentas() {
-  const L = S.d.ventas || [];
-  return L.length ? L.map(v => `<button class="item ${v.estado === 'ANULADA' ? 'off' : ''}" data-a="vtdet" data-p="${esc(v.id)}"><span><b>${esc(v.numero)}</b> · ${esc(v.cliente_id ? nom('clientes', v.cliente_id) : 'Mostrador')}
+  const L0 = S.d.ventas || [], L = aplicaFlt('ventas', L0);
+  return chipsFlt('ventas') + (L.length ? L.map(v => `<button class="item ${v.estado === 'ANULADA' ? 'off' : ''}" data-a="vtdet" data-p="${esc(v.id)}"><span><b>${esc(v.numero)}</b> · ${esc(v.cliente_id ? nom('clientes', v.cliente_id) : 'Mostrador')}
     <div class="sub">${esc(fechaCorta(v.fecha))} · ${esc(nom('puntos_venta', v.punto_venta_id))} · ${esc(MEDIOS[v.medio_pago] || v.medio_pago)}</div><div><span class="tag ${v.estado === 'CONFIRMADA' ? 'f' : ''}">${EST_VT[v.estado] || v.estado}</span></div></span>
     <span class="qty">${fmt(v.total)}<small>${esc(moneda())}</small></span></button>`).join('')
-    : '<div class="empty">Todavía no hay ventas. Toca + para registrar la primera.</div>';
+    : vacio('ventas', L0, 'Todavía no hay ventas. Toca + para registrar la primera.'));
 }
 function formVenta() {
   if (!pvActivos().length) return toast('Primero crea un punto de venta en Más → Catálogos → Puntos de venta.', true);
@@ -894,10 +907,10 @@ const ajOpts = () => {
 COLS.aj = [{ k:'producto_id', l:'Producto', t:'sel', o:ajOpts }, { k:'cantidad', l:'Cantidad', t:'num' }, { k:'lote', l:'Lote (solo si suma stock)' }, { k:'vencimiento', l:'Vencimiento (solo si suma stock)', t:'date' }];
 
 function vAjustes() {
-  const L = S.d.ajustes || [];
-  return L.length ? L.map(a => `<button class="item ${a.estado === 'RECHAZADO' ? 'off' : ''}" data-a="ajdet" data-p="${esc(a.id)}"><span><b>${esc(a.numero)}</b> · ${esc(TIPO_AJ[a.tipo] || a.tipo)}
+  const L0 = S.d.ajustes || [], L = aplicaFlt('ajustes', L0);
+  return chipsFlt('ajustes') + (L.length ? L.map(a => `<button class="item ${a.estado === 'RECHAZADO' ? 'off' : ''}" data-a="ajdet" data-p="${esc(a.id)}"><span><b>${esc(a.numero)}</b> · ${esc(TIPO_AJ[a.tipo] || a.tipo)}
     <div class="sub">${esc(fechaCorta(a.fecha))} · ${esc(nom('bodegas', a.bodega_id))} · ${esc(a.motivo)}</div><div><span class="tag ${a.estado === 'PENDIENTE' ? 'f' : ''}">${EST_AJ[a.estado] || a.estado}</span></div></span><span class="sub">›</span></button>`).join('')
-    : '<div class="empty">Todavía no hay ajustes. Toca + para registrar una merma, un daño, un sobrante o un conteo físico.</div>';
+    : vacio('ajustes', L0, 'Todavía no hay ajustes. Toca + para registrar una merma, un daño, un sobrante o un conteo físico.'));
 }
 function formAjuste() {
   if (!bodegasActivas().length) return toast('Primero crea una bodega.', true);
@@ -921,6 +934,87 @@ function ajDet(id) {
       <div class="btns"><button class="btn pri" data-a="ajaprobar" data-p="${esc(a.id)}|1">Aprobar y aplicar</button><button class="btn" data-a="ajaprobar" data-p="${esc(a.id)}|0">Rechazar</button></div>` : ''}
     <div class="btns"><button class="btn" data-a="x">Cerrar</button></div>`);
 }
+
+/* ===== Filtros de las listas ===== */
+const FLT = { compras: [['ab', 'Pendientes'], ['todas', 'Todas']], produccion: [['ab', 'En curso'], ['todas', 'Todas']], traslados: [['ab', 'Pendientes'], ['todas', 'Todos']],
+  ajustes: [['ab', 'Por aprobar'], ['todas', 'Todos']], ventas: [['hoy', 'Hoy'], ['todas', 'Todas']] };
+const ABIERTOS = { compras: ['SOLICITADA', 'APROBADA', 'RECIBIDA_PARCIAL'], produccion: ['SOLICITADA', 'APROBADA', 'DESPACHADA'], traslados: ['SOLICITADO', 'EN_TRANSITO'], ajustes: ['PENDIENTE'] };
+const flt = m => S.flt[m] || (m === 'ventas' ? 'hoy' : 'ab');
+const chipsFlt = m => `<div class="chips">${FLT[m].map(([k, l]) => `<button class="chip ${flt(m) === k ? 'on' : ''}" data-a="flt" data-p="${m}|${k}">${l}</button>`).join('')}</div>`;
+const aplicaFlt = (m, arr) => flt(m) === 'todas' ? arr : m === 'ventas' ? arr.filter(v => new Date(v.fecha).toDateString() === new Date().toDateString()) : arr.filter(x => ABIERTOS[m].includes(x.estado));
+const vacio = (m, L0, msg) => `<div class="empty">${L0.length ? 'No hay nada con este filtro. Cambia a «' + FLT[m][1][1] + '» para ver todo el historial.' : msg}</div>`;
+
+/* ===== Resumen: lo que requiere tu atención y las alertas ===== */
+const diasPara = f => Math.ceil((new Date(f + 'T00:00:00') - new Date(new Date().toDateString())) / 86400000);
+function vResumen() {
+  const D = S.d, rol = S.emp.rol, hoy = new Date().toDateString(), n = (arr, ok) => (arr || []).filter(x => ok.includes(x.estado)).length, kp = [];
+  if (usaPV() && puedeVender()) { const vs = (D.ventas || []).filter(v => v.estado !== 'ANULADA' && new Date(v.fecha).toDateString() === hoy); kp.push([fmt(vs.reduce((a, v) => a + Number(v.total), 0)), `Ventas de hoy · ${vs.length}`, 'ventas']); }
+  if (adm()) { kp.push([n(D.compras, ['SOLICITADA']), 'Compras por aprobar', 'compras', n(D.compras, ['SOLICITADA']) > 0]); kp.push([n(D.ajustes, ['PENDIENTE']), 'Ajustes por aprobar', 'inventario|aj', n(D.ajustes, ['PENDIENTE']) > 0]);
+    if (usaProd()) kp.push([n(D.prod, ['SOLICITADA']), 'Órdenes por aprobar', 'produccion', n(D.prod, ['SOLICITADA']) > 0]); }
+  if (puedeMover() && rol !== 'VENDEDOR') { kp.push([n(D.compras, ['APROBADA', 'RECIBIDA_PARCIAL']), 'Compras por recibir', 'compras']); kp.push([n(D.traslados, ['SOLICITADO']), 'Traslados por despachar', 'inventario|tr']); kp.push([n(D.traslados, ['EN_TRANSITO']), 'Traslados en tránsito', 'inventario|tr']); }
+  if (usaProd() && puedeProducir()) kp.push([n(D.prod, ['APROBADA', 'DESPACHADA']), 'Producción en curso', 'produccion']);
+  const st = (D.stock || {}).stock || [], lotes = (D.stock || {}).lotes || [];
+  const bajos = (D.productos || []).filter(p => on(p) && Number(p.stock_minimo) > 0).map(p => ({ p, tot: st.filter(s => s.producto_id === p.id).reduce((a, s) => a + Number(s.cantidad), 0) })).filter(x => x.tot <= Number(x.p.stock_minimo)).sort((a, b) => a.tot - b.tot).slice(0, 6);
+  const venc = st.map(s => ({ s, l: lotes.find(x => x.id === s.lote_id) })).filter(x => x.l && x.l.fecha_vencimiento && Number(x.s.cantidad) > 0).map(x => ({ ...x, dias: diasPara(x.l.fecha_vencimiento) })).filter(x => x.dias <= 30).sort((a, b) => a.dias - b.dias).slice(0, 8);
+  return `<div class="kpis">${kp.map(k => `<button class="kpi ${k[3] ? 'alerta' : ''}" data-a="ir" data-p="${k[2]}"><b>${esc(k[0])}</b><span>${esc(k[1])}</span></button>`).join('')}</div>
+    <h2 style="margin-top:22px">Alertas</h2>
+    ${bajos.length ? `<div class="sub" style="margin-top:6px">Por reponer</div>${bajos.map(x => `<div class="al"><span>${esc(x.p.nombre)}<div class="sub">mínimo ${x.p.stock_minimo} ${esc(unidadCod(x.p))}</div></span><b class="${x.tot <= 0 ? 'err' : ''}" style="color:${x.tot <= 0 ? 'var(--bad)' : 'var(--warn)'}">${x.tot} ${esc(unidadCod(x.p))}</b></div>`).join('')}` : ''}
+    ${venc.length ? `<div class="sub" style="margin-top:12px">Vencimientos</div>${venc.map(x => `<div class="al"><span>${esc(nom('productos', x.s.producto_id))}<div class="sub">Lote ${esc(x.l.codigo_lote)} · ${esc(nom('bodegas', x.s.bodega_id))} · ${x.s.cantidad}</div></span><b style="color:${x.dias < 0 ? 'var(--bad)' : 'var(--warn)'}">${x.dias < 0 ? 'Vencido hace ' + (-x.dias) + ' d' : x.dias === 0 ? 'Vence hoy' : 'Vence en ' + x.dias + ' d'}</b></div>`).join('')}` : ''}
+    ${bajos.length || venc.length ? '' : '<div class="empty">✓ Sin alertas: nada por reponer ni por vencer en los próximos 30 días.</div>'}`;
+}
+
+/* ===== Actualizar datos, sin conexión y apariencia ===== */
+async function recargarTodo(silencioso) {
+  if (!S.emp) return;
+  const ents = ['categorias', 'unidades', 'proveedores', 'clientes', 'puntos_venta'];
+  const [cfg, eq, campos, dir, ...r] = await Promise.all([api('config.listar'), adm() ? api('equipo.listar') : [], api('campos.listar'), api('equipo.directorio'), ...ents.map(x => api('maestro.listar', { entidad: x }))]);
+  S.d.config = cfg; S.d.equipo = eq; S.d.campos = campos; S.d.directorio = dir; ents.forEach((x, i) => { S.d[x] = r[i]; });
+  await recargarInv(); S.ult = Date.now(); render(); if (!silencioso) toast('Datos actualizados');
+}
+function aplicarTema() {
+  const t = LS.get('tema') || 'oscuro'; document.documentElement.dataset.tema = t;
+  const claro = t === 'claro' || (t === 'auto' && window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches), m = document.querySelector('meta[name=theme-color]');
+  if (m) m.content = claro ? '#F7F4EC' : '#0C0D10';
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S.emp && S.token && Date.now() - S.ult > 90000 && !$('#bg').classList.contains('on')) run(() => recargarTodo(true)); });
+window.addEventListener('offline', () => { $('#off').style.display = 'block'; });
+window.addEventListener('online', () => { $('#off').style.display = 'none'; if (S.emp && S.token) run(() => recargarTodo(true)); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape') { if ($('#sig').classList.contains('on')) { $('#sig').classList.remove('on'); S.firmaP && S.firmaP.ko(new Error('Firma cancelada: no se registró nada.')); } else cerrar(); }
+  if (e.key === 'Enter' && e.target.id === 'fm_clave') { e.preventDefault(); run(async () => { const v = val('fm_clave'); if (!v) throw new Error('Escribe tu contraseña para firmar.'); $('#sig').classList.remove('on'); S.firmaP.ok(v); }); }
+});
+
+/* ===== Firma digital (confirmar con contraseña) y firma dibujada ===== */
+function pedirFirma() {
+  return new Promise((ok, ko) => {
+    S.firmaP = { ok, ko };
+    $('#sigc').innerHTML = `<div class="emblema" style="width:52px;height:52px;font-size:22px">✍</div><h2 style="text-align:center">Firma digital</h2>
+      <div class="sub" style="text-align:center;margin-top:6px">Esta acción deja un documento firmado a tu nombre. Confirma que eres tú escribiendo tu contraseña.</div>
+      <label>Tu contraseña<input id="fm_clave" type="password" autocomplete="current-password"></label>
+      <div class="btns"><button class="btn" data-a="firmano">Cancelar</button><button class="btn pri" data-a="firmaok">Firmar</button></div>`;
+    $('#sig').classList.add('on'); setTimeout(() => { const i = $('#fm_clave'); if (i) i.focus(); }, 60);
+  });
+}
+function vCuenta() {
+  const t = LS.get('tema') || 'oscuro';
+  return `<h2 style="margin-top:12px">${esc(S.usuario.nombre)}</h2><div class="sub">${esc(S.usuario.email)} · ${esc(ROLN[S.emp.rol])}</div>
+    <h2 style="margin-top:20px">Mi firma</h2><small class="ej">Tu firma dibujada acompañará los documentos que emitas. Si tu empresa exige firma digital, además confirmarás con tu contraseña.</small>
+    <div style="margin:8px 0">${S.firma ? `<img class="firma-img" alt="Mi firma" src="${esc(S.firma)}"><button class="link peligro" data-a="firmaquitar">Quitar mi firma</button>` : '<div class="sub">Aún no has registrado tu firma.</div>'}</div>
+    <canvas id="fcv" class="fcv" width="360" height="140" aria-label="Dibuja tu firma aquí"></canvas>
+    <div class="btns"><button class="btn" data-a="firmalimpiar">Borrar</button><button class="btn pri" data-a="firmaguardar">Guardar mi firma</button></div>
+    <h2 style="margin-top:24px">Apariencia</h2><div class="tema">${[['oscuro', 'Oscuro elegante'], ['claro', 'Claro perlado'], ['auto', 'Automático']].map(([k, l]) => `<button class="chip ${t === k ? 'on' : ''}" data-a="tema" data-p="${k}">${l}</button>`).join('')}</div>
+    <div class="btns"><button class="btn" data-a="salir">Cerrar sesión</button></div>`;
+}
+function iniciarFirma() {
+  const c = $('#fcv'); if (!c || !c.getContext) return; const g = c.getContext('2d'); if (!g) return;
+  g.lineWidth = 2.6; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = '#111';
+  let dib = false, ult = null; const pos = e => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) * c.width / r.width, (e.clientY - r.top) * c.height / r.height]; };
+  c.onpointerdown = e => { dib = true; ult = pos(e); c.setPointerCapture(e.pointerId); };
+  c.onpointermove = e => { if (!dib) return; const p = pos(e); g.beginPath(); g.moveTo(ult[0], ult[1]); g.lineTo(p[0], p[1]); g.stroke(); ult = p; };
+  c.onpointerup = c.onpointercancel = () => { dib = false; };
+  S.lienzoVacio = c.toDataURL('image/png');
+}
+aplicarTema();
 
 /* ===== Eliminar con confirmación ===== */
 const AVISO_ELIM = { productos:'Si tiene foto, también se borra.', bodegas:'Se borran también sus categorías asignadas.', campos:'Se borran también los datos que ya se guardaron en ese campo (y sus imágenes).',
@@ -951,14 +1045,14 @@ async function entrar(e) {
   const ents = ['categorias','unidades','productos','proveedores','clientes','puntos_venta'];
   S.avisoServ = '';
   const seguro = (p, def) => p.catch(x => { S.avisoServ = x.message; return def; }); // si el servidor está desactualizado, la app igual abre
-  const [bod, cfg, eq, campos, iaE, rec, stk, mov, cmp, prd, trs, vts, ajs, ...r] = await Promise.all([api('bodegas.listar'), api('config.listar'), adm() ? api('equipo.listar') : [], api('campos.listar'),
-    adm() ? api('ia.estado').catch(() => ({ activa: false })) : { activa: false }, seguro(api('recetas.listar'), []), seguro(api('stock.listar'), { stock: [], lotes: [] }), seguro(api('movimientos.listar'), []), seguro(api('compras.listar'), []), seguro(api('produccion.listar'), []), seguro(api('traslados.listar'), []), seguro(api('ventas.listar'), []), seguro(api('ajustes.listar'), []), ...ents.map(x => api('maestro.listar', { entidad: x }))]);
+  const [bod, cfg, eq, campos, iaE, rec, stk, mov, cmp, prd, trs, vts, ajs, dir, ...r] = await Promise.all([api('bodegas.listar'), api('config.listar'), adm() ? api('equipo.listar') : [], api('campos.listar'),
+    adm() ? api('ia.estado').catch(() => ({ activa: false })) : { activa: false }, seguro(api('recetas.listar'), []), seguro(api('stock.listar'), { stock: [], lotes: [] }), seguro(api('movimientos.listar'), []), seguro(api('compras.listar'), []), seguro(api('produccion.listar'), []), seguro(api('traslados.listar'), []), seguro(api('ventas.listar'), []), seguro(api('ajustes.listar'), []), seguro(api('equipo.directorio'), []), ...ents.map(x => api('maestro.listar', { entidad: x }))]);
   S.ia = !!iaE.activa;
-  S.d = { bodegas: bod, config: cfg, equipo: eq, campos, recetas: rec, stock: stk, movs: mov, compras: cmp, prod: prd, traslados: trs, ventas: vts, ajustes: ajs }; ents.forEach((x, i) => S.d[x] = r[i]);
+  S.d = { bodegas: bod, config: cfg, equipo: eq, campos, recetas: rec, stock: stk, movs: mov, compras: cmp, prod: prd, traslados: trs, ventas: vts, ajustes: ajs, directorio: dir }; S.ult = Date.now(); ents.forEach((x, i) => S.d[x] = r[i]);
   S.tab = adm() && !basicoOk() ? 'inicio' : (S.emp.rol === 'VENDEDOR' && usaPV() ? 'ventas' : 'inventario'); S.aj = 'func'; cerrar(); render();
   if (S.avisoServ) toast('El servidor está desactualizado: ' + S.avisoServ, true);
 }
-function ir([tab, sub]) { S.tab = tab; if (tab === 'catalogos' && sub) S.sub = sub; if (tab === 'ajustes') S.aj = sub || 'func'; render(); }
+function ir([tab, sub]) { S.tab = tab; if (tab === 'inventario' && sub) S.inv = sub; if (tab === 'catalogos' && sub) S.sub = sub; if (tab === 'ajustes') S.aj = sub || 'func'; render(); }
 
 /* ===== Eventos ===== */
 document.addEventListener('click', e => {
@@ -979,7 +1073,21 @@ document.addEventListener('click', e => {
     else if (a === 'cambiaremp') await cargarEmpresas();
     else if (a === 'tab') { S.tab = p; render(); }
     else if (a === 'sub') { S.sub = p; render(); }
-    else if (a === 'aj') { S.aj = p; render(); }
+    else if (a === 'aj') { S.aj = p; render(); if (p === 'cuenta' && S.firma === undefined) { S.firma = (await api('firma.mia')).imagen; render(); } }
+    else if (a === 'refrescar') { const b = $('.rf'); if (b) b.classList.add('gira'); try { await recargarTodo(); } finally { const c = $('.rf'); if (c) c.classList.remove('gira'); } }
+    else if (a === 'ir') ir([p1, p2]);
+    else if (a === 'flt') { S.flt[p1] = p2; render(); }
+    else if (a === 'tema') { LS.set('tema', p); aplicarTema(); render(); }
+    else if (a === 'firmalimpiar') { const c = $('#fcv'); c.getContext('2d').clearRect(0, 0, c.width, c.height); }
+    else if (a === 'firmaquitar') { await api('firma.guardar', { imagen: '' }); S.firma = ''; render(); toast('Firma eliminada'); }
+    else if (a === 'firmaguardar') {
+      const c = $('#fcv'); let png = c.toDataURL('image/png');
+      if (png === S.lienzoVacio) throw new Error('Dibuja tu firma en el recuadro antes de guardar.');
+      if (png.length > 14000) { const t = document.createElement('canvas'); t.width = 240; t.height = 94; t.getContext('2d').drawImage(c, 0, 0, 240, 94); png = t.toDataURL('image/png'); }
+      await api('firma.guardar', { imagen: png }); S.firma = png; render(); toast('Firma guardada');
+    }
+    else if (a === 'firmaok') { const v = val('fm_clave'); if (!v) throw new Error('Escribe tu contraseña para firmar.'); $('#sig').classList.remove('on'); S.firmaP.ok(v); }
+    else if (a === 'firmano') { $('#sig').classList.remove('on'); S.firmaP.ko(new Error('Firma cancelada: no se registró nada.')); }
     else if (a === 'paso') { const P = pasos(); ir(P.find(x => x.id === p).go); }
     else if (a === 'marcar') { await api('config.guardar', { clave: p, valor: 'true' }); await recargarConfig(); render(); }
     else if (a === 'nuevo') {
@@ -1170,7 +1278,7 @@ document.addEventListener('change', e => {
     catch (x) { await recargarConfig(); render(); throw x; }
   });
 });
-document.addEventListener('input', e => { if (e.target.id === 'q') $('#lista').innerHTML = listaProd(); if (e.target.id === 'f_nombre' || e.target.id === 'f_sku') sugerir(); if (e.target.id === 'qi') $('#lista_i').innerHTML = listaExist(); if (e.target.id === 'pr_cant') previewOP(); if ((e.target.id || '').startsWith('vt_')) previewVenta(); });
+document.addEventListener('input', e => { if (e.target.id === 'q') $('#lista').innerHTML = listaProd(); if (e.target.id === 'f_nombre' || e.target.id === 'f_sku') sugerir(); if (e.target.id === 'qi') $('#lista_i').innerHTML = listaExist(); if (e.target.id === 'qm') $('#lista_m').innerHTML = listaMovs(); if (e.target.id === 'pr_cant') previewOP(); if ((e.target.id || '').startsWith('vt_')) previewVenta(); });
 
 const guardada = S.emp;
 if (S.token && S.api) {
