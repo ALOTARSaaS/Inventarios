@@ -1054,6 +1054,49 @@ async function entrar(e) {
 }
 function ir([tab, sub]) { S.tab = tab; if (tab === 'inventario' && sub) S.inv = sub; if (tab === 'catalogos' && sub) S.sub = sub; if (tab === 'ajustes') S.aj = sub || 'func'; render(); }
 
+/* ===== Validación de formularios: no avanzar si falta un obligatorio ===== */
+/** Controles obligatorios = los que van dentro de una etiqueta con asterisco (.rq). */
+const reqCtl = box => [...box.querySelectorAll('label')].filter(l => l.querySelector('.rq') && l.offsetParent !== null)
+  .map(l => ({ l, c: l.querySelector('input:not([type=hidden]):not([type=checkbox]):not([type=file]),select,textarea') })).filter(x => x.c);
+function limpiarErr(l) { l.classList.remove('inv'); const m = l.querySelector('.errm'); if (m) m.remove(); }
+/** Devuelve el motivo del error del campo o '' si está bien. */
+function errCampo(c) {
+  const v = (c.value || '').trim();
+  if (v === '') return c.tagName === 'SELECT' ? 'Elige una opción para continuar.' : 'Este dato es obligatorio.';
+  if (c.type === 'email' && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) return 'Revisa el correo: debe verse como ana@empresa.com';
+  if (c.type === 'number' && Number(v) < 0) return 'No puede ser negativo.';
+  return '';
+}
+function marcarErr(x) {
+  const m = errCampo(x.c); limpiarErr(x.l); if (!m) return false;
+  x.l.classList.add('inv'); const s = document.createElement('small'); s.className = 'errm'; s.textContent = '⚠ ' + m; x.l.appendChild(s); return true;
+}
+/** Revisa todos los obligatorios de un contenedor; marca los vacíos y lleva al primero. */
+function validarBox(box) {
+  const xs = reqCtl(box); let primero = null, n = 0;
+  xs.forEach(x => { if (marcarErr(x)) { n++; primero = primero || x; } });
+  if (primero) { primero.c.scrollIntoView({ block: 'center', behavior: 'smooth' }); primero.c.focus({ preventScroll: true }); toast(n === 1 ? 'Falta 1 dato obligatorio. Complétalo para continuar.' : `Faltan ${n} datos obligatorios. Complétalos para continuar.`, true); }
+  return n === 0;
+}
+/* Antes de cualquier botón principal: si falta algo, se detiene y no avanza */
+document.addEventListener('click', e => {
+  const t = e.target.closest('button.pri[data-a]'); if (!t || t.dataset.a === 'x') return;
+  const box = t.closest('#sheet') || t.closest('#app') || document.body;
+  if (!validarBox(box)) { e.stopImmediatePropagation(); e.preventDefault(); }
+}, true);
+/* Al salir de un campo obligatorio se avisa al momento; al corregirlo, el aviso desaparece */
+document.addEventListener('focusout', e => { const l = e.target.closest && e.target.closest('label'); if (l && l.querySelector('.rq') && e.target.matches('input,select,textarea') && e.relatedTarget && !e.relatedTarget.closest('[data-a="x"]')) marcarErr({ l, c: e.target }); });
+['input', 'change'].forEach(ev => document.addEventListener(ev, e => { const l = e.target.closest && e.target.closest('label.inv'); if (l && !errCampo(e.target)) limpiarErr(l); }));
+/* Enter pasa al siguiente campo (no envía a medias); en el último, pulsa el botón principal. Si el actual es obligatorio y está vacío, se queda ahí */
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || !e.target.matches('input:not([type=checkbox]):not([type=file]):not([type=button])')) return;
+  const box = e.target.closest('#sheet') || e.target.closest('#app') || document.body;
+  const l = e.target.closest('label'); if (l && l.querySelector('.rq') && marcarErr({ l, c: e.target })) { e.preventDefault(); return; }
+  const cs = [...box.querySelectorAll('input:not([type=hidden]):not([type=checkbox]):not([type=file]),select,textarea')].filter(c => c.offsetParent !== null && !c.disabled);
+  const i = cs.indexOf(e.target); e.preventDefault();
+  if (i >= 0 && i < cs.length - 1) cs[i + 1].focus(); else { const b = box.querySelector('button.pri[data-a]'); if (b) b.click(); }
+});
+
 /* ===== Eventos ===== */
 document.addEventListener('click', e => {
   if (e.target.id === 'bg') return cerrar();
