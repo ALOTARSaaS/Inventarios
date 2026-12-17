@@ -609,8 +609,8 @@ function vInv() {
   const banner = !cerrado && !hayIni && (S.d.productos || []).length && puedeCargar() ? `<div class="ia"><b>Carga tu stock inicial</b>
     <small class="ej">Todo inventario empieza con las existencias que ya tienes hoy. Regístralas por bodega; desde ahí el sistema lleva el control.</small>
     <div class="btns"><button class="btn mini" data-a="nuevo">Cargar stock inicial</button></div></div>` : '';
-  const chips = `<div class="chips">${[['res', 'Resumen'], ['ex', 'Existencias'], ['mov', 'Movimientos'], ['tr', 'Traslados'], ['aj', 'Ajustes'], ...(usaProd() ? [['ter', 'En terceros']] : [])].map(([k, l]) => `<button class="chip ${S.inv === k ? 'on' : ''}" data-a="invsub" data-p="${k}">${l}</button>`).join('')}</div>`;
-  return banner + chips + (S.inv === 'res' ? vResumen() : S.inv === 'mov' ? vMovs() : S.inv === 'tr' ? vTraslados() : S.inv === 'aj' ? vAjustes() : S.inv === 'ter' ? vTer() : `<input id="qi" type="search" placeholder="Buscar producto. Ej.: harina"><div id="lista_i">${listaExist()}</div>`);
+  const chips = `<div class="chips">${[['res', 'Resumen'], ['ex', 'Existencias'], ['mov', 'Movimientos'], ['tr', 'Traslados'], ['aj', 'Ajustes'], ['doc', 'Documentos'], ['rep', 'Reportes'], ...(usaProd() ? [['ter', 'En terceros']] : [])].map(([k, l]) => `<button class="chip ${S.inv === k ? 'on' : ''}" data-a="invsub" data-p="${k}">${l}</button>`).join('')}</div>`;
+  return banner + chips + (S.inv === 'res' ? vResumen() : S.inv === 'mov' ? vMovs() : S.inv === 'tr' ? vTraslados() : S.inv === 'aj' ? vAjustes() : S.inv === 'doc' ? vDocs() : S.inv === 'rep' ? vRep() : S.inv === 'ter' ? vTer() : `<input id="qi" type="search" placeholder="Buscar producto. Ej.: harina"><div id="lista_i">${listaExist()}</div>`);
 }
 function stockDet(pid) {
   const p = (S.d.productos || []).find(x => x.id === pid), st = ((S.d.stock || {}).stock || []).filter(s => s.producto_id === pid), lotes = (S.d.stock || {}).lotes || [];
@@ -631,6 +631,7 @@ function movDet(id) {
   abrir(`<h2>${esc(TIPO_MOV[m.tipo] || m.tipo)}</h2><div class="sub">${esc(m.numero)} · ${esc(new Date(m.fecha).toLocaleString('es-CO'))}${m.usuario ? ' · ' + esc(m.usuario) : ''}${m.motivo ? '<br>' + esc(m.motivo) : ''}${m.firma ? '<br>✍ ' + esc(m.firma) : ''}</div>
     <div style="margin-top:10px">${m.lineas.map(l => { const lo = lotes.find(x => x.id === l.lote_id);
       return `<div class="bd"><span>${esc(nom('productos', l.producto_id))}<div class="sub">${esc(nom('bodegas', l.bodega_id))}${lo ? ' · lote ' + esc(lo.codigo_lote) : ''}</div></span><b>${l.signo > 0 ? '+' : '−'}${l.cantidad}</b></div>`; }).join('')}</div>
+    <button class="btn" style="margin-top:12px" data-a="docnum" data-p="${esc(m.numero)}">📄 Ver documento / PDF</button>
     ${m.estado === 'ANULADO' ? '<div class="sub" style="margin-top:10px"><b>Este movimiento está anulado.</b></div>' : adm() && ['ENTRADA_INICIAL', 'ENTRADA_COMPRA', 'SALIDA_VENTA'].includes(m.tipo)
       ? `${campo({ id:'an_motivo', l:'Motivo de la anulación', ej:'Cantidad mal digitada', ay:'Se crea un movimiento inverso; el original queda en el historial.' })}<button class="link peligro" data-a="anularya" data-p="${esc(m.id)}">Anular este movimiento</button>` : ''}
     <div class="btns"><button class="btn" data-a="x">Cerrar</button></div>`);
@@ -1054,6 +1055,88 @@ async function entrar(e) {
 }
 function ir([tab, sub]) { S.tab = tab; if (tab === 'inventario' && sub) S.inv = sub; if (tab === 'catalogos' && sub) S.sub = sub; if (tab === 'ajustes') S.aj = sub || 'func'; render(); }
 
+/* ===== Fase 5: documentos (ver, PDF, compartir) y reportes ===== */
+const nf = (n, dec) => Number(n || 0).toLocaleString('es-CO', { maximumFractionDigits: dec === undefined ? 4 : dec });
+const ESTADOS_MAL = ['Vencido', 'Agotado', 'Urgente', 'Bajo el mínimo', 'Baja', 'Sin movimiento'];
+/** Tabla responsiva (se desliza de lado en el celular). cols: [{t, n:numérica, m:dinero}] */
+function tablaHTML(cols, filas, pie) {
+  const c = (v, k) => v === '' || v === null || v === undefined ? '' : cols[k].n ? nf(v, cols[k].m ? 2 : 4) : ESTADOS_MAL.includes(v) ? `<span class="pill mal">${esc(v)}</span>` : esc(v);
+  return `<div class="tw"><table class="tb"><thead><tr>${cols.map(x => `<th${x.n ? ' class="r"' : ''}>${esc(x.t)}</th>`).join('')}</tr></thead><tbody>${
+    filas.length ? filas.map(f => `<tr>${f.map((v, k) => `<td${cols[k].n ? ' class="r"' : ''}>${c(v, k)}</td>`).join('')}</tr>`).join('') : `<tr><td colspan="${cols.length}" class="empty">Sin registros.</td></tr>`}</tbody>${
+    (pie || []).length ? `<tfoot>${pie.map(x => `<tr><td colspan="${cols.length - 1}" class="r"><b>${esc(x[0])}</b></td><td class="r"><b>${x[2] ? nf(x[1], 2) : esc(x[1])}</b></td></tr>`).join('')}</tfoot>` : ''}</table></div>`;
+}
+/** Descarga o comparte un PDF. Si el navegador bloquea compartir tras la espera, el segundo toque comparte al instante. */
+S.pdfs = S.pdfs || {};
+async function bajarPdf(accion, datos, compartir) {
+  const k = accion + JSON.stringify(datos);
+  let file = S.pdfs[k];
+  if (!file) {
+    const r = await api(accion, datos), bytes = Uint8Array.from(atob(r.base64), ch => ch.charCodeAt(0));
+    file = S.pdfs[k] = new File([bytes], r.nombre, { type: 'application/pdf' }); setTimeout(() => delete S.pdfs[k], 120000);
+  }
+  if (compartir && navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file], title: file.name }); return; }
+    catch (e) { if (e.name === 'AbortError') return; if (e.name === 'NotAllowedError') return toast('PDF listo. Pulsa «Compartir» otra vez para enviarlo.'); }
+  }
+  const u = URL.createObjectURL(file), a = document.createElement('a'); a.href = u; a.download = file.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 5000);
+  toast(compartir ? 'Tu navegador no deja compartir archivos: se descargó el PDF.' : 'PDF descargado: búscalo en tus descargas.');
+}
+const botonesPdf = (a, id) => `<div class="btns"><button class="btn" data-a="${a}" data-p="${esc(id)}|d">⬇ Descargar PDF</button><button class="btn pri" data-a="${a}" data-p="${esc(id)}|c">↗ Compartir</button></div>`;
+
+function listaDocs() {
+  const q = norm(($('#qd') || {}).value || ''), L = (S.d.docs || []).filter(x => !q || norm([x.numero, x.etiqueta, x.usuario].join(' ')).includes(q));
+  return L.length ? L.map(x => `<button class="item" data-a="docver" data-p="${esc(x.id)}"><span><b>${esc(x.etiqueta)}</b> · ${esc(x.numero)}
+    <div class="sub">${esc(new Date(x.fecha).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' }))}${x.usuario ? ' · ' + esc(x.usuario) : ''}${x.firmado ? ' · ✍ firmado' : ''}</div></span><span class="sub">›</span></button>`).join('')
+    : `<div class="empty">${(S.d.docs || []).length ? 'Ningún documento coincide con tu búsqueda.' : 'Aún no hay documentos. Se crean solos con cada compra, producción, traslado, venta o ajuste.'}</div>`;
+}
+const vDocs = () => `<input id="qd" type="search" placeholder="Buscar por número o tipo. Ej.: OC-000001 o Comprobante"><div id="lista_d">${listaDocs()}</div>`;
+
+async function verDoc(id) {
+  const v = await api('documentos.ver', { id });
+  abrir(`<h2>${esc(v.titulo)}</h2><div class="sub">${esc(v.numero)} · ${esc(new Date(v.fecha).toLocaleString('es-CO'))}${v.usuario ? ' · ' + esc(v.usuario) : ''}</div>
+    <div style="margin-top:10px">${(v.datos || []).map(x => `<div class="bd"><span class="sub">${esc(x[0])}</span><b style="text-align:right">${esc(x[1])}</b></div>`).join('')}</div>
+    ${(v.tablas || []).map(t => tablaHTML(t.cols, t.filas, t.pie)).join('')}${v.notas ? `<div class="sub">${esc(v.notas)}</div>` : ''}
+    ${v.firma ? `<div class="sub" style="margin-top:10px">✍ ${esc(v.firma)}</div>` : ''}
+    ${botonesPdf('docpdf', v.id)}<div class="btns"><button class="btn" data-a="x">Cerrar</button></div>`);
+}
+
+const REPS = [
+  ['EXISTENCIAS', '📦', 'Existencias', 'Cuánto hay de cada producto en cada bodega y cuánto vale.'],
+  ['MINIMOS', '⚠️', 'Stock mínimo', 'Qué productos se están agotando y hay que reponer.'],
+  ['VENCIMIENTOS', '⏳', 'Vencimientos', 'Lotes vencidos o que vencen pronto, con su valor en riesgo.'],
+  ['ROTACION', '🔄', 'Rotación', 'Qué se vende o consume rápido y qué está quieto.'],
+  ['VALORIZACION', '💰', 'Valorización', 'Cuánto dinero tienes invertido en inventario, por categoría y bodega.'],
+  ['TRAZ_ATRAS', '⏪', 'Trazabilidad hacia atrás', 'De un lote de producto: con qué materiales y de qué proveedor salió.'],
+  ['TRAZ_ADELANTE', '⏩', 'Trazabilidad hacia adelante', 'De un lote de material: en qué productos terminó y a qué clientes llegó.']];
+const vRep = () => `<div class="sub" style="margin:4px 0 8px">Elige un reporte. Todos se pueden descargar o compartir en PDF.</div>` +
+  REPS.map(([k, ic, t, d]) => `<button class="item" data-a="rep" data-p="${k}"><span>${ic} <b>${esc(t)}</b><div class="sub">${esc(d)}</div></span><span class="sub">›</span></button>`).join('');
+
+async function abrirRep(tipo) {
+  S.rep = tipo; S.repDatos = null;
+  const r = REPS.find(x => x[0] === tipo), traza = tipo.indexOf('TRAZ_') === 0;
+  const f = {
+    EXISTENCIAS: () => campo({ id: 'rp_bod', l: 'Bodega', t: 'sel', o: bodegasActivas, v: 'Todas las bodegas' }) + campo({ id: 'rp_cat', l: 'Categoría', t: 'sel', o: principales, v: 'Todas las categorías' }),
+    VALORIZACION: () => campo({ id: 'rp_bod', l: 'Bodega', t: 'sel', o: bodegasActivas, v: 'Todas las bodegas' }),
+    VENCIMIENTOS: () => campo({ id: 'rp_dias', l: 'Mostrar lotes que vencen en…', t: 'sel', o: () => [['7', '7 días'], ['15', '15 días'], ['30', '30 días'], ['60', '60 días'], ['90', '90 días'], ['180', '6 meses']], v: '30 días (recomendado)' }),
+    ROTACION: () => campo({ id: 'rp_dias', l: 'Período a analizar', t: 'sel', o: () => [['30', 'Últimos 30 días'], ['90', 'Últimos 90 días'], ['180', 'Últimos 6 meses'], ['365', 'Último año']], v: 'Últimos 90 días (recomendado)' })
+  }[tipo];
+  let lotes = [];
+  if (traza) lotes = await api('lotes.listar', {});
+  abrir(`<h2>${r[1]} ${esc(r[2])}</h2><div class="sub">${esc(r[3])}</div>${f ? f() : ''}
+    ${traza ? (lotes.length ? campo({ id: 'rp_lote', l: 'Lote a rastrear', t: 'sel', o: () => lotes.map(l => [l.id, l.texto]), r: 1, ej: 'Harina · lote HL1', ay: 'Solo aparecen productos que manejan lote. Actívalo en el producto («Maneja lote») para poder rastrearlo.' }) : '<div class="empty">Aún no hay lotes. Marca «Maneja lote» en tus productos y registra compras o producción con lote.</div>') : ''}
+    <div id="rep_res"></div><div id="rep_pdf" hidden>${botonesPdf('reppdf', 'r')}</div><div class="btns"><button class="btn" data-a="x">Cerrar</button></div>`);
+  if (!traza) await cargarRep();
+}
+async function cargarRep() {
+  const tipo = S.rep, datos = { tipo, bodega_id: val('rp_bod'), categoria_id: val('rp_cat'), dias: val('rp_dias'), lote_id: val('rp_lote') };
+  if (tipo.indexOf('TRAZ_') === 0 && !datos.lote_id) { $('#rep_res').innerHTML = '<div class="empty">Elige un lote para ver su recorrido.</div>'; $('#rep_pdf').hidden = true; return; }
+  const r = await api('reportes.ver', datos); S.repDatos = datos;
+  $('#rep_res').innerHTML = (r.subtitulo ? `<div class="sub" style="margin:10px 0 4px">${esc(r.subtitulo)}</div>` : '') + tablaHTML(r.cols, r.filas, r.pie) + (r.nota ? `<div class="sub">${esc(r.nota)}</div>` : '');
+  $('#rep_pdf').hidden = false;
+}
+document.addEventListener('change', e => { if (e.target.id && e.target.id.indexOf('rp_') === 0) run(cargarRep); });
+document.addEventListener('input', e => { if (e.target.id === 'qd') $('#lista_d').innerHTML = listaDocs(); });
+
 /* ===== Validación de formularios: no avanzar si falta un obligatorio ===== */
 /** Controles obligatorios = los que van dentro de una etiqueta con asterisco (.rq). */
 const reqCtl = box => [...box.querySelectorAll('label')].filter(l => l.querySelector('.rq') && l.offsetParent !== null)
@@ -1227,7 +1310,12 @@ document.addEventListener('click', e => {
       await recargarInv(); cerrar(); render(); toast('Producción registrada · ' + r.numero);
     }
     else if (a === 'opanular') { falta({ l: 'Motivo', r: 1, ej: 'Se canceló el pedido' }, val('op_motivo').trim()); await api('produccion.anular', { id: p, motivo: val('op_motivo') }); await recargarInv(); cerrar(); render(); toast('Orden anulada'); }
-    else if (a === 'invsub') { S.inv = p; render(); }
+    else if (a === 'invsub') { if (p === 'doc') S.d.docs = await api('documentos.listar'); S.inv = p; render(); }
+    else if (a === 'docver') await verDoc(p);
+    else if (a === 'docnum') { S.d.docs = S.d.docs || await api('documentos.listar'); const dc = S.d.docs.find(x => x.numero === p); if (!dc) throw new Error('Este movimiento no tiene un documento registrado.'); await verDoc(dc.id); }
+    else if (a === 'docpdf') { const [id, modo] = p.split('|'); await bajarPdf('documentos.pdf', { id }, modo === 'c'); }
+    else if (a === 'rep') await abrirRep(p);
+    else if (a === 'reppdf') await bajarPdf('reportes.pdf', S.repDatos || { tipo: S.rep }, p === 'c');
     else if (a === 'stockdet') stockDet(p);
     else if (a === 'kardex') await verKardex(p);
     else if (a === 'movdet') movDet(p);
