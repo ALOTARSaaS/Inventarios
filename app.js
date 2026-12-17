@@ -623,7 +623,7 @@ async function verKardex(pid) {
   const p = (S.d.productos || []).find(x => x.id === pid), k = await api('kardex.listar', { producto_id: pid });
   abrir(`<h2>Kardex · ${esc(p.nombre)}</h2><div class="sub">Cada movimiento con su saldo acumulado.</div><div style="margin-top:10px">${k.length ? k.map(x => `<div class="bd ${x.estado === 'ANULADO' ? 'off' : ''}">
     <span><b>${esc(TIPO_MOV[x.tipo] || x.tipo)}</b> · ${esc(x.numero)}<div class="sub">${esc(new Date(x.fecha).toLocaleDateString('es-CO'))} · ${esc(nom('bodegas', x.bodega_id))}${x.estado === 'ANULADO' ? ' · anulado' : ''}</div></span>
-    <span style="text-align:right"><b>${x.signo > 0 ? '+' : '−'}${x.cantidad}</b><div class="sub">saldo ${x.saldo}</div></span></div>`).join('') : '<div class="empty">Sin movimientos.</div>'}</div>
+    <span style="text-align:right"><b>${x.signo > 0 ? '+' : '−'}${x.cantidad} ${esc(unidadCod(p))}</b><div class="sub">saldo ${x.saldo} ${esc(unidadCod(p))}</div></span></div>`).join('') : '<div class="empty">Sin movimientos.</div>'}</div>
     <div class="btns"><button class="btn" data-a="x">Cerrar</button></div>`);
 }
 function movDet(id) {
@@ -707,11 +707,16 @@ function formRecepcion(id) {
 /* ===== Producción: solicitud de materiales → aprobación → despacho → cierre ===== */
 const estOP = o => o.modalidad === 'MAQUILA' && o.estado === 'DESPACHADA' ? 'En poder del maquilador' : (EST_OP[o.estado] || o.estado);
 const EST_OP = { SOLICITADA:'Por aprobar', APROBADA:'Aprobada · falta despachar', DESPACHADA:'En producción', CERRADA:'Cerrada', ANULADA:'Anulada' };
+/** Línea con los materiales de la orden, cada uno con SU unidad (ej.: Ingrediente A 3.000 g), distinta de la unidad del producto fabricado. */
+function matsTxt(o) {
+  const L = ((o.solicitud || {}).detalle || []).map(c => { const q = (S.d.productos || []).find(x => x.id === c.componente_id); return q ? `${esc(q.nombre)} <b>${nf(c.cantidad)} ${esc(unidadCod(q))}</b>` : ''; }).filter(Boolean);
+  return L.length ? `<div class="sub">Materiales: ${L.join(' · ')}</div>` : '';
+}
 function vProduccion() {
   const L0 = S.d.prod || [], L = aplicaFlt('produccion', L0);
   return chipsFlt('produccion') + (L.length ? L.map(o => { const p = (S.d.productos || []).find(x => x.id === o.producto_id) || {};
     return `<button class="item ${o.estado === 'ANULADA' ? 'off' : ''}" data-a="opdet" data-p="${esc(o.id)}"><span><b>${esc(o.numero)}</b> · ${esc(p.nombre || '')}
-      <div class="sub">${esc(fechaCorta(o.fecha_inicio))} · ${esc(nom('bodegas', o.bodega_pt_id))}</div><div><span class="tag ${['APROBADA', 'DESPACHADA'].includes(o.estado) ? 'f' : ''}">${estOP(o)}</span>${o.modalidad === 'MAQUILA' ? `<span class="tag">Maquila · ${esc(nom('proveedores', o.tercero_id))}</span>` : ''}</div></span>
+      <div class="sub">${esc(fechaCorta(o.fecha_inicio))} · ${esc(nom('bodegas', o.bodega_pt_id))}</div>${matsTxt(o)}<div><span class="tag ${['APROBADA', 'DESPACHADA'].includes(o.estado) ? 'f' : ''}">${estOP(o)}</span>${o.modalidad === 'MAQUILA' ? `<span class="tag">Maquila · ${esc(nom('proveedores', o.tercero_id))}</span>` : ''}</div></span>
       <span class="qty">${o.estado === 'CERRADA' ? o.cantidad_producida : o.cantidad_planificada}<small>${esc(unidadCod(p))}</small></span></button>`; }).join('')
     : vacio('produccion', L0, 'Todavía no hay órdenes de producción. Toca + para fabricar un producto terminado.'));
 }
@@ -757,7 +762,7 @@ function opDet(id) {
     ${o.estado === 'CERRADA' ? `<div class="sub" style="margin-top:10px">Producidas <b>${o.cantidad_producida}</b> ${unidad} · merma ${o.merma_total}${costoU ? ' · costo por unidad ' + fmt(costoU) + ' ' + esc(moneda()) : ''}${mq && Number(o.costo_servicio) ? ' (incluye servicio de ' + fmt(o.costo_servicio) + ')' : ''}</div>` : ''}
     ${o.estado === 'CERRADA' && res ? `<h2 style="margin-top:14px">Control de materiales</h2><small class="ej">Lo consumido se compara con lo que la receta esperaba para lo producido más la merma.</small>
       ${res.map(r => { const pc = nombreC(r.componente_id), dif = r.consumido - r.esperado, alerta = r.esperado > 0 && Math.abs(dif) > r.esperado * 0.05;
-        return `<div class="bd"><span>${esc(pc.nombre)}<div class="sub">Enviado ${r.enviado} · devuelto ${r.devuelto}</div></span><span class="${alerta ? 'err' : ''}" style="text-align:right">Consumido <b>${r.consumido}</b><div class="sub">esperado ${r.esperado}${alerta ? ' · ' + (dif > 0 ? 'usó ' + fmt(dif) + ' de más' : 'usó ' + fmt(-dif) + ' de menos') : ''}</div></span></div>`; }).join('')}` : ''}
+        return `<div class="bd"><span>${esc(pc.nombre)}<div class="sub">Enviado ${r.enviado} ${esc(unidadCod(pc))} · devuelto ${r.devuelto} ${esc(unidadCod(pc))}</div></span><span class="${alerta ? 'err' : ''}" style="text-align:right">Consumido <b>${r.consumido} ${esc(unidadCod(pc))}</b><div class="sub">esperado ${r.esperado} ${esc(unidadCod(pc))}${alerta ? ' · ' + (dif > 0 ? 'usó ' + fmt(dif) + ' ' + unidadCod(pc) + ' de más' : 'usó ' + fmt(-dif) + ' ' + unidadCod(pc) + ' de menos') : ''}</div></span></div>`; }).join('')}` : ''}
     ${(adm() && o.estado === 'SOLICITADA') || ((adm() || rol === 'PRODUCCION') && pasoAnular) ? campo({ id:'op_motivo', l:'Motivo (para rechazar o anular)', ej:'Falta definir la receta' }) : ''}
     <div class="btns">${adm() && o.estado === 'SOLICITADA' ? `<button class="btn pri" data-a="opaprobar" data-p="${esc(o.id)}|1">Aprobar solicitud</button><button class="btn" data-a="opaprobar" data-p="${esc(o.id)}|0">Rechazar</button>` : ''}
       ${o.estado === 'APROBADA' && (adm() || rol === 'BODEGUERO') ? `<button class="btn pri" data-a="opdespachar" data-p="${esc(o.id)}">${mq ? 'Enviar materiales al maquilador' : 'Despachar materiales'}</button>` : ''}</div>
@@ -783,7 +788,7 @@ function vTer() {
   return L.map(o => {
     const p = (S.d.productos || []).find(x => x.id === o.producto_id) || {}, sums = {}, envio = (S.d.movs || []).find(m => m.tipo === 'ENVIO_MAQUILA' && m.origen_id === o.id);
     (o.consumo.lineas || []).forEach(l => { sums[l.componente_id] = (sums[l.componente_id] || 0) + l.cantidad; });
-    return `<button class="item" data-a="opdet" data-p="${esc(o.id)}"><span><b>${esc(nom('proveedores', o.tercero_id))}</b> · ${esc(o.numero)}<div class="sub">${esc(p.nombre || '')} · ${o.cantidad_planificada} ${esc(unidadCod(p))}</div>
+    return `<button class="item" data-a="opdet" data-p="${esc(o.id)}"><span><b>${esc(nom('proveedores', o.tercero_id))}</b> · ${esc(o.numero)}<div class="sub">${esc(p.nombre || '')} · ${o.cantidad_planificada} ${esc(unidadCod(p))}</div>${matsTxt(o)}
       <div>${Object.keys(sums).map(c => `<span class="tag">${esc(nom('productos', c))}: ${sums[c]}</span>`).join('')}</div>${envio ? `<div class="sub">Enviado el ${esc(fechaCorta(envio.fecha))}</div>` : ''}</span><span class="sub">›</span></button>`;
   }).join('');
 }
