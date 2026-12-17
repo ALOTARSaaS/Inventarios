@@ -568,14 +568,29 @@ function refrescarBodegasIni() {
   const op = bodegasPara(S.catSel); s.innerHTML = '<option value="">— elige —</option>' + opc(op, op.length === 1 ? op[0][0] : s.value);
 }
 
+/** Explica la composición «por 1 unidad» y avisa si las cantidades parecen mezclar gramos con unidades. */
+function avisoReceta() {
+  const el = $('#cp_aviso'); if (!el) return;
+  const rend = Number(val('cp_rend')), u = (((S.d.unidades || []).find(x => x.id === val('f_unidad_id')) || {}).codigo) || 'und';
+  const fs = leerFilas('comp').filter(f => f.componente_id && Number(f.cantidad) > 0);
+  if (!(rend > 0) || !fs.length) { el.innerHTML = ''; return; }
+  const pr = f => (S.d.productos || []).find(x => x.id === f.componente_id) || {};
+  const txt = fs.map(f => `${esc(pr(f).nombre)} <b>${nf(Number(f.cantidad) / rend)} ${esc(unidadCod(pr(f)))}</b>`).join(' · ');
+  const raro = fs.find(f => /^(und|unidad|unidades)$/i.test(unidadCod(pr(f))) && Number(f.cantidad) / rend < 1);
+  el.innerHTML = `Por cada <b>1 ${esc(u)}</b> de este producto se usa: ${txt}.` + (raro ? `<div class="err" style="margin-top:6px">⚠ Por cada ${esc(u)} saldría solo ${nf(Number(raro.cantidad) / rend)} de «${esc(pr(raro).nombre)}». Si cada ${esc(u)} lleva 1, escribe <b>1</b> arriba en «Con estos materiales se fabrican» y la cantidad por unidad en cada material.</div>` : '');
+}
+['input', 'change'].forEach(ev => document.addEventListener(ev, e => { if (e.target.id && (e.target.id === 'cp_rend' || e.target.id === 'f_unidad_id' || e.target.id.indexOf('comp_') === 0)) avisoReceta(); }));
+
 /** Bloques del formulario de producto: de qué está hecho (composición) y stock inicial. */
 function bloquesProd(r, id) {
   const rec = (S.d.recetas || []).find(x => x.producto_id === id), cerrado = (S.d.config || {}).inv_inicial_cerrado === 'true', op = bodegasPara(r.categoria_id);
   S.fil.comp = rec ? rec.componentes.map(c => ({ componente_id: c.componente_id, cantidad: c.cantidad, merma_pct: c.merma_pct })) : [{}];
+  setTimeout(avisoReceta, 50);
   let h = `<div id="compw" style="display:${r.tipo === 'PRODUCTO_TERMINADO' ? '' : 'none'}"><h2 style="margin-top:20px">¿De qué está hecho?</h2>
     <small class="ej">Lista lo que se gasta para fabricar este producto: ingredientes, insumos u otros productos terminados. Ej.: para 10 panes se usan 5 kg de harina y 10 bolsas.</small>
-    ${campo({ id:'cp_rend', l:'Esta composición produce (cantidad de este producto)', t:'num', ej:'10', ay:'Las cantidades de abajo alcanzan para fabricar esta cantidad.' }, rec ? rec.rendimiento : 1)}
+    ${campo({ id:'cp_rend', l:'Con estos materiales se fabrican (unidades de este producto)', t:'num', ej:'1', ay:'Casi siempre es 1. Ej.: 1 frasco lleva 150 g de ingrediente A + 1 frasco vacío + 1 tapa → escribe 1 aquí y 150 en el ingrediente. No escribas aquí los gramos.' }, rec ? rec.rendimiento : 1)}
     <div id="fil_comp">${filasHTML('comp')}</div><button type="button" class="btn mini" data-a="filaadd" data-p="comp" style="margin-top:8px">+ Agregar componente</button>
+    <div id="cp_aviso" class="sub" style="margin-top:10px"></div>
     <small class="ej">Si aún no ves el ingrediente o el insumo, créalo primero. La merma es el porcentaje que se pierde al fabricar. Ej.: 5.</small></div>`;
   if (!id) h += cerrado ? '<small class="ej">El inventario inicial ya está cerrado: registra existencias con una compra o un ajuste.</small>'
     : `<h2 style="margin-top:20px">Stock inicial (opcional)</h2><small class="ej">Si ya tienes unidades de este producto, regístralas aquí: desde esta cantidad empieza el control.</small>
@@ -740,7 +755,8 @@ function previewOP() {
   const rec = (S.d.recetas || []).find(r => r.producto_id === val('pr_prod')), cant = Number(val('pr_cant')), b = val('pr_bmp');
   if (!rec || !(cant > 0)) { el.innerHTML = ''; return; }
   const f = cant / (Number(rec.rendimiento) || 1), st = (S.d.stock || {}).stock || [];
-  el.innerHTML = '<h2 style="margin-top:14px">Materiales necesarios</h2>' + rec.componentes.map(c => {
+  const pp = (S.d.productos || []).find(x => x.id === val('pr_prod')) || {};
+  el.innerHTML = `<h2 style="margin-top:14px">Materiales necesarios</h2><div class="sub">Para fabricar <b>${nf(cant)} ${esc(unidadCod(pp))}</b> de ${esc(pp.nombre || '')}. Si no es lo que esperas, revisa la composición del producto.</div>` + rec.componentes.map(c => {
     const p = (S.d.productos || []).find(x => x.id === c.componente_id) || {}, need = Math.round(c.cantidad * f * (1 + (Number(c.merma_pct) || 0) / 100) * 10000) / 10000;
     const hay = b ? st.filter(s => s.producto_id === c.componente_id && s.bodega_id === b).reduce((a, s) => a + Number(s.cantidad), 0) : null;
     return `<div class="bd"><span>${esc(p.nombre)}</span><span class="${hay !== null && hay < need ? 'err' : ''}"><b>${need}</b> ${esc(unidadCod(p))}${hay !== null ? ` · hay ${hay}` : ''}</span></div>`;
