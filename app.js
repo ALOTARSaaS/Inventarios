@@ -3,7 +3,7 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const LS = { get: k => localStorage.getItem(k) || '', set: (k, v) => localStorage.setItem(k, v), del: k => localStorage.removeItem(k) };
 const S = { api: LS.get('api'), token: LS.get('token'), usuario: JSON.parse(LS.get('usuario') || 'null'), emp: JSON.parse(LS.get('emp') || 'null'),
-  empresas: [], plantillas: [], d: {}, tab: 'inicio', sub: 'categorias', aj: 'func', modo: 'login', catSel: '', inv: 'res', fil: {}, flt: {}, ult: 0 };
+  empresas: [], plantillas: [], d: {}, tab: 'inicio', sub: 'categorias', aj: 'func', modo: 'login', catSel: '', inv: 'ex', fil: {}, flt: {}, ult: 0 };
 
 const TIPOS = { MATERIA_PRIMA:'Ingrediente (materia prima)', INSUMO:'Insumo', PRODUCTO_TERMINADO:'Producto terminado', REVENTA:'Mercancía de reventa' };
 /** Explicación de cada tipo de producto, con lenguaje sencillo y ejemplos. */
@@ -81,9 +81,12 @@ async function run(fn) { try { await fn(); } catch (e) { toast(e.message, true);
 const abrir = h => {
   const sh = $('#sheet'); sh.innerHTML = '<button class="xbtn" data-a="x" aria-label="Cerrar">✕</button>' + h; $('#bg').classList.add('on'); sh.scrollTop = 0;
   S.sucio = false;
+  sh.querySelectorAll('select[data-auto]').forEach(x => x.dispatchEvent(new Event('change', { bubbles: true }))); // para que lo que depende de esa opción se actualice
   if (sh.querySelector('label .rq')) { const h = sh.querySelector('h2'); if (h) h.insertAdjacentHTML('afterend', '<div class="nota-rq">Los campos con <span class="rq">*</span> son obligatorios.</div>'); }
   const f = sh.querySelector('input:not([type=hidden]):not([type=checkbox]):not([type=file]),select,textarea'); if (f && !/Mobi|Android/i.test(navigator.userAgent)) f.focus();
 };
+/** Tras una acción, deja abierto el documento para que el siguiente paso quede a un toque. */
+async function seguir(det, id, msg) { await recargarInv(); cerrar(); render(); toast(msg); if (id) { try { det(id); } catch (e) { /* si no se puede abrir, basta con la lista */ } } }
 const cerrar = () => { S.sucio = false; $('#bg').classList.remove('on'); };
 /** Cierre pedido por la persona (✕, Esc o tocar fuera): si escribió algo sin guardar, confirma antes de perderlo. */
 const cerrarUsuario = () => { if (S.sucio && !confirm('Tienes datos escritos sin guardar. ¿Salir sin guardarlos?')) return; cerrar(); };
@@ -97,7 +100,10 @@ function campo(f, v) {
   const id = f.id || 'f_' + f.k, rq = f.r ? ' <span class="rq">*</span>' : '';
   const hint = (f.ay ? `<small class="ej">${esc(f.ay)}</small>` : '') + (f.ej ? `<small class="ej">Ej.: ${esc(f.ej)}</small>` : '');
   if (f.t === 'chk') return `<label class="chk"><input type="checkbox" id="${id}" ${v ? 'checked' : ''}><span>${esc(f.l)}${hint}</span></label>`;
-  if (f.t === 'sel') return `<label>${esc(f.l)}${rq}<select id="${id}"><option value="">${esc(f.v || '— elige —')}</option>${opc(f.o(), v)}</select>${hint}</label>`;
+  if (f.t === 'sel') { // en una lista se elige, no se escribe: sin «Ej.»; si solo hay una opción obligatoria, ya viene elegida
+    const ops = f.o(), auto = !v && f.r && !f.v && ops.length === 1, h2 = f.ay ? `<small class="ej">${esc(f.ay)}</small>` : '';
+    return `<label>${esc(f.l)}${rq}<select id="${id}" ${auto ? 'data-auto="1"' : ''}><option value="">${esc(f.v || '— elige —')}</option>${opc(ops, auto ? ops[0][0] : v)}</select>${h2}</label>`;
+  }
   if (f.t === 'area') return `<label>${esc(f.l)}${rq}<textarea id="${id}" rows="3">${esc(v ?? '')}</textarea>${hint}</label>`;
   if (f.t === 'img') return `<label>${esc(f.l)}${rq}</label><div class="imgf"><img id="${id}_p" class="th big" ${v ? `src="${urlImg(v, 300)}"` : 'hidden'} alt="">
     <input type="hidden" id="${id}" value="${esc(v || '')}"><input type="file" accept="image/*" data-img="${id}">
@@ -297,7 +303,7 @@ async function guardarCampo(id) {
 function pasos() {
   const c = S.d.config || {}, D = S.d;
   return [
-    { id:'ajustes', t:'Define cómo trabaja tu empresa', d:'Activa solo lo que necesitas: producción, lotes, vencimientos, puntos de venta. Puedes cambiarlo cuando quieras.', req:1, man:'paso_ajustes', ok:c.paso_ajustes === 'true', go:['ajustes','func'] },
+    { id:'ajustes', t:'Define cómo trabaja tu empresa (recomendado)', d:'Activa solo lo que necesitas: producción, lotes, vencimientos, puntos de venta. Ya viene una configuración sugerida para tu tipo de negocio; puedes cambiarla cuando quieras.', man:'paso_ajustes', ok:c.paso_ajustes === 'true', go:['ajustes','func'] },
     { id:'unidades', t:'Revisa las unidades de medida', d:'Ya cargamos las más comunes (kg, litro, unidad). Agrega las que falten.', req:1, ok:(D.unidades || []).some(on), go:['catalogos','unidades'] },
     { id:'categorias', t:'Crea tus categorías', d:'Agrupan tus productos y definen qué guarda cada bodega. Cada categoría puede aceptar solo ciertos tipos: insumos, ingredientes, productos terminados o mercancía de reventa.', req:1, ok:principales().length > 0, go:['catalogos','categorias'] },
     { id:'bodegas', t:'Crea tus bodegas y elige qué categorías guarda cada una', d:'Ej.: la bodega X guarda Alimentos y Medicamentos; la bodega Y solo Alimentos.', req:1, ok:(D.bodegas || []).some(b => on(b) && b.categorias.length), go:['bodegas'] },
@@ -316,7 +322,7 @@ function vInicio() {
   return `<div class="prog"><div class="bar"><i style="width:${hechos / req.length * 100}%"></i></div>
     <div class="sub" style="margin-top:6px">${hechos} de ${req.length} pasos obligatorios listos${sig ? '' : ' · ¡La configuración básica está completa!'}</div></div>` +
     P.map((p, i) => {
-      const bloq = p.req && P.slice(0, i).some(q => q.req && !q.ok), est = p.ok ? 'Hecho' : bloq ? 'Bloqueado' : p === sig ? 'Siguiente' : p.req ? 'Pendiente' : 'Opcional';
+      const bloq = !p.ok && p.req && P.slice(0, i).some(q => q.req && !q.ok), est = p.ok ? 'Hecho' : bloq ? 'Bloqueado' : p === sig ? 'Siguiente' : p.req ? 'Pendiente' : 'Opcional';
       return `<div class="paso ${p.ok ? 'ok' : ''} ${p === sig ? 'sig' : ''} ${bloq ? 'bloq' : ''}"><div class="num">${p.ok ? '✓' : i + 1}</div><div class="pc"><b>${esc(p.t)}</b>
         <div class="sub">${esc(p.d)}${bloq ? ' Completa primero los pasos anteriores.' : ''}</div>
         <div class="pb"><span class="tag ${p === sig ? 'f' : ''}">${est}</span>${bloq ? '' : `<button class="btn mini" data-a="paso" data-p="${p.id}">${p.ok ? 'Revisar' : 'Ir al paso'}</button>`}
@@ -343,12 +349,39 @@ function vAuth() {
 function vEmpresas() {
   return `<div class="center"><div class="emblema">I</div><h1>Tus empresas</h1><p class="sub">Hola, ${esc(S.usuario.nombre)}</p>
     ${S.empresas.map(e => `<button class="item" data-a="empresa" data-p="${esc(e.id)}"><span><b>${esc(e.nombre)}</b><div class="sub">${esc(ROLN[e.rol])}</div></span><span class="sub">›</span></button>`).join('') || '<div class="empty">Aún no tienes empresas. Crea la primera.</div>'}
-    <div class="btns"><button class="btn pri" data-a="empnueva">Nueva empresa</button></div><button class="link" data-a="salir">Cerrar sesión</button></div>`;
+    <div class="btns"><button class="btn pri" data-a="empnueva">Nueva empresa</button></div>${S.super ? '<div class="btns"><button class="btn" data-a="plat">Panel de la plataforma</button></div>' : ''}<button class="link" data-a="salir">Cerrar sesión</button></div>`;
+}
+/** Pasos para tener los datos en el Google Sheets propio de la empresa. */
+const pasosHoja = () => `<ol class="pasos-h"><li>Entra a Google con la <b>cuenta de tu empresa</b> (la que registrarás aquí).</li>
+  <li>En Google Drive crea una carpeta, por ejemplo «Inventarios», y dentro una <b>hoja de cálculo en blanco</b> (Nuevo → Hojas de cálculo de Google).</li>
+  <li>Comparte esa <b>carpeta</b> con <b>${esc(S.servicioEmail || 'la cuenta del servicio')}</b> como <b>Editor</b>. Así el sistema puede guardar tus datos y tus PDF en tu Drive.</li>
+  <li>Copia el enlace de la hoja y pégalo abajo.</li></ol>`;
+/* ===== Plataforma: todas las empresas (solo para el dueño del servicio) ===== */
+const fechaHora = f => f ? new Date(f).toLocaleDateString('es-CO') : '—';
+function vPlat() {
+  const L = S.plat || [], act = L.filter(e => e.activa).length;
+  abrir(`<h2>Panel de la plataforma</h2><div class="sub">${L.length} empresas · ${act} activas · ${L.reduce((a, e) => a + e.usuarios, 0)} usuarios en total. Cada empresa tiene sus datos separados.</div>
+    <div style="margin-top:10px">${L.map(e => `<button class="item ${e.activa ? '' : 'off'}" data-a="platdet" data-p="${esc(e.id)}"><span><b>${esc(e.nombre)}</b>
+      <div class="sub">${esc(e.dueno || '')} · ${esc(e.dueno_email)}</div><div class="sub">${e.usuarios} usuarios · ${e.productos} productos · ${e.movimientos} movimientos · última actividad ${esc(fechaHora(e.ultima_actividad))}</div>
+      <div><span class="tag ${e.activa ? 'f' : ''}">${e.activa ? 'Activa' : 'Suspendida'}</span><span class="tag">${esc(e.plan)}</span></div></span><span class="sub">›</span></button>`).join('') || '<div class="empty">Aún no hay empresas.</div>'}</div>
+    <div class="btns"><button class="btn" data-a="x">Cerrar</button></div>`);
+}
+function platDet(id) {
+  const e = (S.plat || []).find(x => x.id === id); if (!e) return;
+  abrir(`<h2>${esc(e.nombre)}</h2><div class="sub">${esc(e.dueno)} · ${esc(e.dueno_email)} · creada ${esc(fechaHora(e.creado_en))}</div>
+    <div class="sub">${e.usuarios} usuarios · ${e.productos} productos · ${e.movimientos} movimientos</div>
+    <h2 style="margin-top:16px">Plan y límites</h2>
+    ${campo({ id: 'pl_plan', l: 'Plan', ej: 'Básico', ay: 'Solo es una etiqueta para ti.' }, e.plan)}
+    <div class="dos">${campo({ id: 'pl_lu', l: 'Máximo de usuarios', t: 'num', ay: '0 = sin límite' }, e.limite_usuarios)}${campo({ id: 'pl_lp', l: 'Máximo de productos', t: 'num', ay: '0 = sin límite' }, e.limite_productos)}</div>
+    <div class="btns"><button class="btn" data-a="plat">Volver</button><button class="btn pri" data-a="platplan" data-p="${esc(e.id)}">Guardar plan</button></div>
+    <button class="link ${e.activa ? 'peligro' : ''}" data-a="platestado" data-p="${esc(e.id)}|${e.activa ? 0 : 1}">${e.activa ? 'Suspender esta empresa (nadie podrá entrar, no se borra nada)' : 'Reactivar esta empresa'}</button>`);
 }
 function formEmpresa() {
   abrir(`<h2>Nueva empresa</h2>${campo({id:'m_nombre',l:'Nombre de la empresa',r:1,ej:'Lácteos del Valle S.A.S.'})}
     <div class="row">${campo({id:'m_nit',l:'NIT',ej:'900123456-7'})}${campo({id:'m_moneda',l:'Moneda',ej:'COP',x:'maxlength="3"'}, 'COP')}</div>
     ${campo({id:'m_tipo',l:'Tipo de negocio',t:'sel',o:()=>S.plantillas.map(p => [p.id, p.nombre]),r:1,ej:'Alimentos',ay:'Cargamos categorías, unidades y bodegas sugeridas. Luego puedes editarlo todo.'}, 'manufactura')}
+    <h2 style="margin-top:16px">Tus datos en tu Google Sheets (recomendado)</h2><div class="sub">Tu información se guarda en una hoja de cálculo que es tuya, en la cuenta de Google de tu empresa. Si prefieres hacerlo después, déjalo vacío: lo puedes conectar en Ajustes → Mis datos en Google.</div>
+    ${pasosHoja()}${campo({id:'m_gmail',l:'Correo de Google de la empresa',ej:'contabilidad@miempresa.com'})}${campo({id:'m_hoja',l:'Enlace de tu hoja de Google',ej:'https://docs.google.com/spreadsheets/d/…'})}
     <div class="btns"><button class="btn" data-a="x">Cancelar</button><button class="btn pri" data-a="empcrear">Crear empresa</button></div>`);
 }
 function thumb(ent, r) {
@@ -403,6 +436,20 @@ function quienSoy() {
     || (S.emp.rol === 'BODEGUERO' ? 'Sin bodega asignada' : '');
   return `<button class="yo" data-a="yo" title="${esc(n)} · ${esc(ROLN[S.emp.rol])}${resp ? ' · ' + esc(resp) : ''}" aria-label="Sesión de ${esc(n)}"><span class="av">${esc(ini)}</span><span class="yt"><span><b>${esc(n)}</b><small>&nbsp;· ${esc(ROLN[S.emp.rol])}</small></span>${resp ? `<small class="rs">${esc(resp)}</small>` : ''}</span></button>`;
 }
+/* ===== Mis datos en Google Sheets (solo administrador) ===== */
+function vAlmacen() {
+  const A = S.alm;
+  if (!A) { Promise.all([api('almacen.info'), api('almacen.servicio')]).then(([x, sv]) => { S.alm = x; S.servicioEmail = sv.email; render(); }).catch(e => toast(e.message, true)); return '<div class="empty">Cargando…</div>'; }
+  if (A.modo === 'PROPIA') return `<div class="ia"><b>✓ Tus datos están en tu Google Sheets</b><small class="ej">Cuenta de Google de la empresa: ${esc(A.google_email)}. Todo lo que registras se guarda ahí, y los PDF en esa misma carpeta de tu Drive.</small>
+      <div class="btns"><a class="btn mini" href="${esc(A.hoja_url)}" target="_blank" rel="noopener">Abrir mi Google Sheets</a></div></div>
+    <div class="sub" style="margin-top:12px">Para que todo siga funcionando, mantén la hoja (o su carpeta) compartida como Editor con <b>${esc(A.servicio_email)}</b> y no edites ni borres sus pestañas a mano.</div>`;
+  return `<div class="sub">Hoy tus datos están en la hoja central del servicio. Conéctalos a un Google Sheets tuyo, en la cuenta de Google de tu empresa, para que la información sea tuya y esté siempre en tu Drive.</div>
+    <h2 style="margin-top:14px">Cómo conectarlo</h2>${pasosHoja()}
+    ${campo({ id: 'g_email', l: 'Correo de Google de la empresa', r: 1, ej: 'contabilidad@miempresa.com', ay: 'Debe ser el dueño de la hoja.' })}
+    ${campo({ id: 'g_url', l: 'Enlace de tu hoja de Google', r: 1, ej: 'https://docs.google.com/spreadsheets/d/…', ay: 'La hoja debe estar nueva y en blanco.' })}
+    <div class="sub">Al conectar, copiamos a tu hoja los datos que ya tengas y los quitamos de la hoja central.</div>
+    <div class="btns"><button class="btn pri" data-a="almconectar">Conectar mi Google Sheets</button></div>`;
+}
 /* ===== Permisos por rol (solo administrador) ===== */
 const ROL_DESC = { BODEGUERO: 'Recibe, despacha y cuida el inventario.', PRODUCCION: 'Fabrica y pide materiales.', VENDEDOR: 'Vende en su punto de venta.', AUDITOR: 'Revisa; por defecto solo puede mirar.' };
 function vPermisos() {
@@ -419,11 +466,12 @@ function vPermisos() {
 const ROLES_PERM = ['BODEGUERO', 'PRODUCCION', 'VENDEDOR', 'AUDITOR'];
 function vAj() {
   if (!adm()) { S.aj = 'cuenta'; if (S.firma === undefined) { S.firma = null; api('firma.mia').then(r => { S.firma = r.imagen; render(); }).catch(() => {}); } }
-  const subs = adm() ? [['func','Funcionamiento'], ['equipo','Equipo y roles'], ['permisos','Permisos por rol'], ['campos','Campos personalizados'], ['cuenta','Mi cuenta']] : [['cuenta','Mi cuenta']];
-  const body = { func: vFunc, equipo: vEq, permisos: vPermisos, campos: vCampos, cuenta: vCuenta }[S.aj]();
+  const subs = adm() ? [['func','Funcionamiento'], ['equipo','Equipo y roles'], ['permisos','Permisos por rol'], ['almacen','Mis datos en Google'], ['campos','Campos personalizados'], ['cuenta','Mi cuenta']] : [['cuenta','Mi cuenta']];
+  const body = { func: vFunc, equipo: vEq, permisos: vPermisos, almacen: vAlmacen, campos: vCampos, cuenta: vCuenta }[S.aj]();
   return `<div class="chips">${subs.map(([k, l]) => `<button class="chip ${S.aj === k ? 'on' : ''}" data-a="aj" data-p="${k}">${l}</button>`).join('')}</div>` + body;
 }
-const TABS = [['inicio','Inicio','Configuración inicial','Los pasos, en orden, para dejar tu empresa lista.'],
+const TABS = [['hoy','Inicio','Hoy en tu negocio','Lo que necesita tu atención y accesos rápidos.'],
+  ['inicio','Inicio','Configuración inicial','Los pasos, en orden, para dejar tu empresa lista.'],
   ['inventario','Inventario','Inventario','Lo que tienes en cada bodega y sus movimientos.'],
   ['ventas','Ventas','Ventas','Registra ventas por punto de venta, con devoluciones.'],
   ['compras','Compras','Compras','Pide a tus proveedores y recibe la mercancía en la bodega.'],
@@ -441,7 +489,7 @@ const puedeProducir = () => can('prod_crear');
 const usaPV = () => (S.d.config || {}).usa_puntos_venta === 'true';
 const navTabs = () => {
   if (!operativo()) return [['inicio','Inicio'],['productos','Productos'],['bodegas','Bodegas'],['catalogos','Catálogos'],['ajustes','Ajustes']];
-  const t = [];
+  const t = [['hoy', 'Inicio']];
   if (invChips().length) t.push(['inventario', 'Inventario']);
   if (usaPV() && can('ventas_ver')) t.push(['ventas', 'Ventas']);
   if (can('compras_ver')) t.push(['compras', 'Compras']);
@@ -450,8 +498,8 @@ const navTabs = () => {
   return t;
 };
 /** Secciones de Inventario que este rol puede abrir. */
-const invChips = () => [['res', 'Resumen', 1], ['ex', 'Existencias', can('inv_ver')], ['mov', 'Movimientos', can('mov_ver')], ['tr', 'Traslados', can('tras_ver')], ['aj', 'Ajustes', can('aj_ver')], ['doc', 'Documentos', can('doc_ver')], ['rep', 'Reportes', can('rep_ver')], ['ter', 'En terceros', usaProd() && can('prod_ver')]].filter(c => c[2]).map(c => [c[0], c[1]]);
-const primeraTab = () => adm() && !basicoOk() ? 'inicio' : (S.emp.rol === 'PRODUCCION' && navTabs().some(t => t[0] === 'produccion') ? 'produccion' : (navTabs()[0] || ['mas'])[0]);
+const invChips = () => [['ex', 'Existencias', can('inv_ver')], ['mov', 'Movimientos', can('mov_ver')], ['tr', 'Traslados', can('tras_ver')], ['aj', 'Ajustes', can('aj_ver')], ['doc', 'Documentos', can('doc_ver')], ['rep', 'Reportes', can('rep_ver')], ['ter', 'En terceros', usaProd() && can('prod_ver')]].filter(c => c[2]).map(c => [c[0], c[1]]);
+const primeraTab = () => adm() && !basicoOk() ? 'inicio' : (S.emp.rol === 'PRODUCCION' && navTabs().some(t => t[0] === 'produccion') ? 'produccion' : (S.emp.rol === 'VENDEDOR' && usaPV() && navTabs().some(t => t[0] === 'ventas') ? 'ventas' : 'hoy'));
 const puedeCargar = () => can('inv_inicial') && (S.d.config || {}).inv_inicial_cerrado !== 'true';
 function vMas() {
   const it = [[adm() || canAny('inv_ver', 'productos_editar', 'compras_crear', 'prod_crear', 'ventas_crear', 'aj_crear'), 'productos', 'Productos', 'Lo que compras, fabricas o vendes'],
@@ -463,8 +511,8 @@ function vMas() {
 }
 function vShell() {
   const nav = navTabs(), T = TABS.find(t => t[0] === S.tab) || TABS.find(t => t[0] === nav[0][0]);
-  const body = { inicio: vInicio, inventario: vInv, ventas: vVentas, compras: vCompras, produccion: vProduccion, productos: vProd, bodegas: vBod, catalogos: vCat, ajustes: vAj, mas: vMas }[T[0]]();
-  const fab = (T[0] === 'productos' && can('productos_editar')) || (T[0] === 'catalogos' && puedeEditarEnt(S.sub)) || (adm() && (T[0] === 'bodegas' || (T[0] === 'ajustes' && !['func', 'permisos', 'cuenta'].includes(S.aj)))) || (T[0] === 'inventario' && fabInv()) || (T[0] === 'ventas' && puedeVender()) || (T[0] === 'compras' && puedeComprar()) || (T[0] === 'produccion' && puedeProducir());
+  const body = { inicio: vInicio, hoy: vHoy, inventario: vInv, ventas: vVentas, compras: vCompras, produccion: vProduccion, productos: vProd, bodegas: vBod, catalogos: vCat, ajustes: vAj, mas: vMas }[T[0]]();
+  const fab = (T[0] === 'productos' && can('productos_editar')) || (T[0] === 'catalogos' && puedeEditarEnt(S.sub)) || (adm() && (T[0] === 'bodegas' || (T[0] === 'ajustes' && !['func', 'permisos', 'cuenta', 'almacen'].includes(S.aj)))) || (T[0] === 'inventario' && fabInv()) || (T[0] === 'ventas' && puedeVender()) || (T[0] === 'compras' && puedeComprar()) || (T[0] === 'produccion' && puedeProducir());
   const activo = k => operativo() && k === 'mas' ? GRUPO_MAS.includes(T[0]) : T[0] === k;
   return `<div class="app"><header><div class="top"><div><h1>${esc(T[2])}</h1><div class="sub">${esc(S.emp.nombre)} · ${esc(T[3])}</div></div><button class="rf" data-a="refrescar" aria-label="Actualizar datos" title="Actualizar datos">↻</button></div>${quienSoy()}</header><main>${body}</main></div>
     ${fab ? '<button class="fab" data-a="nuevo" aria-label="Nuevo">+</button>' : ''}
@@ -613,11 +661,28 @@ function leerFilas(pre) {
   for (let i = 0; $('#' + pre + '_' + i + '_' + COLS[pre][0].k); i++) { const f = {}; COLS[pre].forEach(c => { f[c.k] = val(pre + '_' + i + '_' + c.k); }); out.push(f); }
   return out;
 }
+/** Trae todo lo que la app necesita en una sola llamada (si el servidor es antiguo, usa el camino largo). */
+async function traerTodo() {
+  try { return await api('app.todo'); }
+  catch (e) { if (!/desconocida|app\.todo/i.test(e.message)) throw e; return traerClasico(); }
+}
+async function traerClasico() {
+  const ents = ['categorias', 'unidades', 'productos', 'proveedores', 'clientes', 'puntos_venta'];
+  const seguro = (p, def) => p.catch(x => { S.avisoServ = x.message; return def; });
+  const perm = adm() ? [] : await api('permisos.mios').catch(x => { S.avisoServ = x.message; return []; });
+  S.perm = perm;
+  const [bodegas, config, equipo, campos, iaE, recetas, stock, movs, compras, prod, traslados, ventas, ajustes, directorio, ...r] = await Promise.all([api('bodegas.listar'), api('config.listar'), adm() ? api('equipo.listar') : [], api('campos.listar'),
+    adm() ? api('ia.estado').catch(() => ({ activa: false })) : { activa: false }, seguro(pedir(['prod_ver', 'productos_editar'], 'recetas.listar', {}, []), []), seguro(pedir('inv_ver', 'stock.listar', {}, { stock: [], lotes: [] }), { stock: [], lotes: [] }), seguro(pedir('mov_ver', 'movimientos.listar', {}, []), []), seguro(pedir('compras_ver', 'compras.listar', {}, []), []), seguro(pedir('prod_ver', 'produccion.listar', {}, []), []), seguro(pedir('tras_ver', 'traslados.listar', {}, []), []), seguro(pedir('ventas_ver', 'ventas.listar', {}, []), []), seguro(pedir('aj_ver', 'ajustes.listar', {}, []), []), seguro(api('equipo.directorio'), []), ...ents.map(x => api('maestro.listar', { entidad: x }))]);
+  const o = { perm, bodegas, config, equipo, campos, recetas, stock, movs, compras, prod, traslados, ventas, ajustes, directorio, ia: !!iaE.activa };
+  ents.forEach((x, i) => { o[x] = r[i]; });
+  S.d.config = config; S.d.productos = o.productos; // para que usaProd() y can() funcionen al pedir el panel
+  o.panel = usaProd() && can('prod_ver') ? await api('produccion.panel').catch(() => null) : null;
+  return o;
+}
 async function recargarInv() {
   if (S.mv) S.mv.datos = null;
-  S.perm = await api('permisos.mios'); // si el administrador cambió los permisos, se aplican al actualizar
-  [S.d.stock, S.d.movs, S.d.productos, S.d.recetas, S.d.compras, S.d.prod, S.d.bodegas, S.d.traslados, S.d.ventas, S.d.ajustes] = await Promise.all([pedir('inv_ver', 'stock.listar', {}, { stock: [], lotes: [] }), pedir('mov_ver', 'movimientos.listar', {}, []), api('maestro.listar', { entidad: 'productos' }), pedir(['prod_ver', 'productos_editar'], 'recetas.listar', {}, []), pedir('compras_ver', 'compras.listar', {}, []), pedir('prod_ver', 'produccion.listar', {}, []), api('bodegas.listar'), pedir('tras_ver', 'traslados.listar', {}, []), pedir('ventas_ver', 'ventas.listar', {}, []), pedir('aj_ver', 'ajustes.listar', {}, [])]);
-  await cargarPanel();
+  const x = await traerTodo(); S.perm = x.perm; S.ia = !!x.ia;
+  S.d = Object.assign(S.d || {}, x); delete S.d.perm; delete S.d.ia; S.ult = Date.now();
 }
 function refrescarBodegasIni() {
   const s = $('#si_bod'); if (!s) return;
@@ -726,12 +791,19 @@ function mvProd(pid) {
   const id = e.target.id; if (!['mv_d', 'mv_h', 'mv_p', 'mv_b'].includes(id)) return;
   S.mv.desde = val('mv_d'); S.mv.hasta = val('mv_h'); S.mv.prod = val('mv_p'); S.mv.bod = val('mv_b'); S.mv.rango = ''; document.querySelectorAll('[data-a="mvrango"]').forEach(b => b.classList.remove('on')); run(cargarMovs);
 }));
+/** Aviso para cargar el stock inicial (solo si falta y la persona puede hacerlo). */
+function bannerIni(donde) {
+  const cerrado = (S.d.config || {}).inv_inicial_cerrado === 'true', hayIni = (S.d.movs || []).some(m => m.tipo === 'ENTRADA_INICIAL' && m.estado === 'CONFIRMADO');
+  return !cerrado && !hayIni && (S.d.productos || []).length && puedeCargar() ? `<div class="ia"><b>Carga tu stock inicial</b>
+    <small class="ej">Todo inventario empieza con las existencias que ya tienes hoy. Regístralas por bodega; desde ahí el sistema lleva el control.</small>
+    <div class="btns"><button class="btn mini" data-a="${donde === 'hoy' ? 'rapido' : 'nuevo'}" data-p="stockini">Cargar stock inicial</button></div></div>` : '';
+}
+/** Pestaña Inicio: lo que necesita atención hoy y accesos rápidos. */
+function vHoy() { return bannerIni('hoy') + vResumen(); }
 function vInv() {
   const cerrado = (S.d.config || {}).inv_inicial_cerrado === 'true', hayIni = (S.d.movs || []).some(m => m.tipo === 'ENTRADA_INICIAL' && m.estado === 'CONFIRMADO');
-  const banner = !cerrado && !hayIni && (S.d.productos || []).length && puedeCargar() ? `<div class="ia"><b>Carga tu stock inicial</b>
-    <small class="ej">Todo inventario empieza con las existencias que ya tienes hoy. Regístralas por bodega; desde ahí el sistema lleva el control.</small>
-    <div class="btns"><button class="btn mini" data-a="nuevo">Cargar stock inicial</button></div></div>` : '';
-  const IC = invChips(); if (!IC.some(c => c[0] === S.inv)) S.inv = (IC[0] || ['res'])[0];
+  const banner = bannerIni();
+  const IC = invChips(); if (!IC.some(c => c[0] === S.inv)) S.inv = (IC[0] || ['ex'])[0];
   const chips = `<div class="chips">${IC.map(([k, l]) => `<button class="chip ${S.inv === k ? 'on' : ''}" data-a="invsub" data-p="${k}">${l}</button>`).join('')}</div>`;
   return banner + chips + (S.inv === 'res' ? vResumen() : S.inv === 'mov' ? vMovs() : S.inv === 'tr' ? vTraslados() : S.inv === 'aj' ? vAjustes() : S.inv === 'doc' ? vDocs() : S.inv === 'rep' ? vRep() : S.inv === 'ter' ? vTer() : `<input id="qi" type="search" placeholder="Buscar producto. Ej.: harina"><div id="lista_i">${listaExist()}</div>`);
 }
@@ -809,6 +881,7 @@ function formCompra(pidPre, cantPre) {
     <button type="button" class="btn mini" data-a="filaadd" data-p="oc" style="margin-top:8px">+ Agregar producto</button>
     ${campo({ id:'oc_notas', l:'Notas', ej:'Entregar en la mañana' })}
     <div class="btns"><button class="btn" data-a="x">Cancelar</button><button class="btn pri" data-a="ocguardar">Guardar compra</button></div>`);
+  { const sb0 = $('#oc_bod'), mp = (S.d.bodegas || []).filter(x => on(x) && x.finalidad === 'MATERIA_PRIMA'); if (sb0 && !sb0.value && mp.length === 1) { sb0.value = mp[0].id; const fl0 = $('#fil_oc'); if (fl0) fl0.innerHTML = filasHTML('oc'); } }
   if (pidPre) { const p = (S.d.productos || []).find(x => x.id === pidPre), b = (S.d.bodegas || []).filter(x => on(x) && !['EN_TERCEROS', 'TRANSITO'].includes(x.finalidad) && p && x.categorias.includes(p.categoria_id)), sb = $('#oc_bod'); if (sb && b.length) { sb.value = b[0].id; const fl = $('#fil_oc'); if (fl) fl.innerHTML = filasHTML('oc'); } }
 }
 function ocDet(id) {
@@ -886,7 +959,7 @@ function vProduccion() {
 function formOP(pidPre, cantPre) {
   const pts = (S.d.productos || []).filter(p => on(p) && p.tipo === 'PRODUCTO_TERMINADO' && (S.d.recetas || []).some(r => r.producto_id === p.id));
   if (!pts.length) return toast('Primero crea un producto terminado con su composición: Productos → + → Producto terminado → «¿De qué está hecho?».', true);
-  abrir(`<h2>Nueva orden de producción</h2><div class="sub">Calculamos los materiales con la composición del producto. Un administrador debe aprobar la solicitud de materiales antes de despachar.</div>
+  abrir(`<h2>Nueva orden de producción</h2><div class="sub">Calculamos los materiales con la composición del producto. ${can('prod_aprobar') ? 'Después de crearla podrás aprobarla enseguida.' : 'Un administrador debe aprobar la solicitud de materiales antes de despachar.'}</div>
     ${campo({ id:'pr_mod', l:'¿Quién lo fabrica?', t:'sel', o:() => [['PROPIA', 'Nosotros, en nuestra planta'], ['MAQUILA', 'Una empresa externa (maquila)']], ay:'Con maquila, le enviamos los ingredientes e insumos al maquilador y llevamos el control de lo que usa, devuelve y entrega.' }, 'PROPIA')}
     <div id="mq" style="display:none">${campo({ id:'pr_ter', l:'Empresa externa (maquilador)', t:'sel', o:() => (S.d.proveedores || []).filter(x => on(x) && x.maquilador).map(x => [x.id, x.nombre]), ej:'Empaques y Maquilas SAS', ay:'Si no aparece, créala en Catálogos → Proveedores y marca «Presta servicio de maquila».' })}
       ${campo({ id:'pr_cs', l:'Costo del servicio (total)', t:'num', ej:'50000', ay:'Opcional: lo puedes ajustar al recibir el producto. Se suma al costo del producto.' })}</div>
@@ -896,7 +969,11 @@ function formOP(pidPre, cantPre) {
     ${campo({ id:'pr_bpt', l:'Bodega donde entra el producto terminado', t:'sel', o:bodegasActivas, r:1, ej:'Producto terminado' })}
     <div id="pv"></div>${campo({ id:'pr_notas', l:'Notas', ej:'Pedido de la tienda del centro' })}
     <div class="btns"><button class="btn" data-a="x">Cancelar</button><button class="btn pri" data-a="opguardar">Crear orden</button></div>`);
-  if (pidPre) { const a = $('#pr_prod'), c = $('#pr_cant'); if (a) a.value = pidPre; if (c && cantPre) c.value = cantPre; previewOP(); }
+  // bodegas sugeridas según su finalidad (si hay una sola de cada tipo)
+  const porFin = f => (S.d.bodegas || []).filter(b => on(b) && b.finalidad === f);
+  [['pr_bmp', 'MATERIA_PRIMA'], ['pr_bpt', 'PRODUCTO_TERMINADO']].forEach(([id, f]) => { const x = $('#' + id), L = porFin(f); if (x && !x.value && L.length === 1) x.value = L[0].id; });
+  if (pidPre) { const a = $('#pr_prod'), c = $('#pr_cant'); if (a) a.value = pidPre; if (c && cantPre) c.value = cantPre; }
+  previewOP();
 }
 /** Muestra los materiales que se necesitan y si alcanzan en la bodega elegida. */
 function previewOP() {
@@ -1124,7 +1201,7 @@ const vacio = (m, L0, msg) => `<div class="empty">${L0.length ? 'No hay nada con
 const diasPara = f => Math.ceil((new Date(f + 'T00:00:00') - new Date(new Date().toDateString())) / 86400000);
 function vResumen() {
   const D = S.d, rol = S.emp.rol, hoy = new Date().toDateString(), n = (arr, ok) => (arr || []).filter(x => ok.includes(x.estado)).length, kp = [];
-  if (usaPV() && can('ventas_ver')) { const vs = (D.ventas || []).filter(v => v.estado !== 'ANULADA' && new Date(v.fecha).toDateString() === hoy); kp.push([fmt(vs.reduce((a, v) => a + Number(v.total), 0)), `Ventas de hoy · ${vs.length}`, 'ventas']); }
+  if (usaPV() && can('ventas_ver')) { const vs = (D.ventas || []).filter(v => v.estado !== 'ANULADA' && new Date(v.fecha).toDateString() === hoy); kp.push([fmt(vs.reduce((a, v) => a + Number(v.total), 0)), `Ventas de hoy · ${vs.length}`, 'ventas', false, true]); }
   { if (can('compras_aprobar')) kp.push([n(D.compras, ['SOLICITADA']), 'Compras por aprobar', 'compras', n(D.compras, ['SOLICITADA']) > 0]); if (can('aj_aprobar')) kp.push([n(D.ajustes, ['PENDIENTE']), 'Ajustes por aprobar', 'inventario|aj', n(D.ajustes, ['PENDIENTE']) > 0]);
     if (usaProd() && can('prod_aprobar')) kp.push([n(D.prod, ['SOLICITADA']), 'Órdenes por aprobar', 'produccion', n(D.prod, ['SOLICITADA']) > 0]); }
   if (can('compras_recibir')) kp.push([n(D.compras, ['APROBADA', 'RECIBIDA_PARCIAL']), 'Compras por recibir', 'compras']);
@@ -1137,7 +1214,8 @@ function vResumen() {
   const venc = st.map(s => ({ s, l: lotes.find(x => x.id === s.lote_id) })).filter(x => x.l && x.l.fecha_vencimiento && Number(x.s.cantidad) > 0).map(x => ({ ...x, dias: diasPara(x.l.fecha_vencimiento) })).filter(x => x.dias <= 30).sort((a, b) => a.dias - b.dias).slice(0, 8);
   const rap = [usaPV() && puedeVender() ? ['venta', '🛒', 'Vender'] : null, puedeComprar() ? ['compra', '📥', 'Comprar'] : null, usaProd() && puedeProducir() ? ['prod', '🏭', 'Producir'] : null,
     can('tras_crear') ? ['traslado', '🔁', 'Trasladar'] : null, can('aj_crear') ? ['ajuste', '🛠', 'Ajustar'] : null].filter(Boolean);
-  return (rap.length ? `<div class="rapidos">${rap.map(r => `<button class="rap" data-a="rapido" data-p="${r[0]}"><span>${r[1]}</span>${r[2]}</button>`).join('')}</div>` : '') + `<div class="kpis">${kp.map(k => `<button class="kpi ${k[3] ? 'alerta' : ''}" data-a="ir" data-p="${k[2]}"><b>${esc(k[0])}</b><span>${esc(k[1])}</span></button>`).join('')}</div>
+  return (rap.length ? `<div class="rapidos">${rap.map(r => `<button class="rap" data-a="rapido" data-p="${r[0]}"><span>${r[1]}</span>${r[2]}</button>`).join('')}</div>` : '') + `${(() => { const act = kp.filter(k => k[4] || Number(k[0]) > 0); // solo lo que tiene algo pendiente; lo demás no estorba
+      return act.length ? `<h2 style="margin-top:18px">Requiere tu atención</h2><div class="kpis">${act.map(k => `<button class="kpi ${k[3] ? 'alerta' : ''}" data-a="ir" data-p="${k[2]}"><b>${esc(k[0])}</b><span>${esc(k[1])}</span></button>`).join('')}</div>` : '<div class="ia" style="margin-top:14px"><b>✓ Todo al día</b><small class="ej">No hay nada pendiente por aprobar, recibir o despachar.</small></div>'; })()}
     ${can('inv_ver') ? '<h2 style="margin-top:22px">Alertas</h2>' : ''}
     ${bajos.length && (!alcanceBod() || restr()) ? `<div class="sub" style="margin-top:6px">Por reponer</div>${bajos.map(x => `<div class="al"><span>${esc(x.p.nombre)}<div class="sub">mínimo ${x.p.stock_minimo} ${esc(unidadCod(x.p))}</div></span><b class="${x.tot <= 0 ? 'err' : ''}" style="color:${x.tot <= 0 ? 'var(--bad)' : 'var(--warn)'}">${x.tot} ${esc(unidadCod(x.p))}</b></div>`).join('')}` : ''}
     ${venc.length ? `<div class="sub" style="margin-top:12px">Vencimientos</div>${venc.map(x => `<div class="al"><span>${esc(nom('productos', x.s.producto_id))}<div class="sub">Lote ${esc(x.l.codigo_lote)} · ${esc(nom('bodegas', x.s.bodega_id))} · ${x.s.cantidad}</div></span><b style="color:${x.dias < 0 ? 'var(--bad)' : 'var(--warn)'}">${x.dias < 0 ? 'Vencido hace ' + (-x.dias) + ' d' : x.dias === 0 ? 'Vence hoy' : 'Vence en ' + x.dias + ' d'}</b></div>`).join('')}` : ''}
@@ -1147,10 +1225,7 @@ function vResumen() {
 /* ===== Actualizar datos, sin conexión y apariencia ===== */
 async function recargarTodo(silencioso) {
   if (!S.emp) return;
-  const ents = ['categorias', 'unidades', 'proveedores', 'clientes', 'puntos_venta'];
-  const [cfg, eq, campos, dir, ...r] = await Promise.all([api('config.listar'), adm() ? api('equipo.listar') : [], api('campos.listar'), api('equipo.directorio'), ...ents.map(x => api('maestro.listar', { entidad: x }))]);
-  S.d.config = cfg; S.d.equipo = eq; S.d.campos = campos; S.d.directorio = dir; ents.forEach((x, i) => { S.d[x] = r[i]; });
-  await recargarInv(); S.ult = Date.now(); render(); if (!silencioso) toast('Datos actualizados');
+  await recargarInv(); render(); if (!silencioso) toast('Datos actualizados');
 }
 function aplicarTema() {
   const t = LS.get('tema') || 'oscuro'; document.documentElement.dataset.tema = t;
@@ -1222,21 +1297,14 @@ async function iniciar(r) {
 }
 async function cargarEmpresas() {
   [S.empresas, S.plantillas] = await Promise.all([api('empresas.mis'), api('plantillas.listar')]);
+  S.super = !!(await api('plataforma.es').catch(() => ({ super: false }))).super; // dueño de la plataforma
   S.emp = null; LS.del('emp'); render();
   if (!S.empresas.length) formEmpresa();
 }
-async function recargarConfig() { [S.d.config, S.d.equipo] = await Promise.all([api('config.listar'), adm() ? api('equipo.listar') : []]); }
+async function recargarConfig() { [S.d.config, S.d.equipo] = await Promise.all([api('config.listar'), adm() ? api('equipo.listar') : []]); await cargarPanel(); }
 async function entrar(e) {
-  S.emp = e; LS.set('emp', JSON.stringify(e));
-  const ents = ['categorias','unidades','productos','proveedores','clientes','puntos_venta'];
-  S.avisoServ = '';
-  const seguro = (p, def) => p.catch(x => { S.avisoServ = x.message; return def; }); // si el servidor está desactualizado, la app igual abre
-  S.perm = adm() ? [] : await api('permisos.mios').catch(x => { S.avisoServ = x.message; return []; });
-  const [bod, cfg, eq, campos, iaE, rec, stk, mov, cmp, prd, trs, vts, ajs, dir, ...r] = await Promise.all([api('bodegas.listar'), api('config.listar'), adm() ? api('equipo.listar') : [], api('campos.listar'),
-    adm() ? api('ia.estado').catch(() => ({ activa: false })) : { activa: false }, seguro(pedir(['prod_ver', 'productos_editar'], 'recetas.listar', {}, []), []), seguro(pedir('inv_ver', 'stock.listar', {}, { stock: [], lotes: [] }), { stock: [], lotes: [] }), seguro(pedir('mov_ver', 'movimientos.listar', {}, []), []), seguro(pedir('compras_ver', 'compras.listar', {}, []), []), seguro(pedir('prod_ver', 'produccion.listar', {}, []), []), seguro(pedir('tras_ver', 'traslados.listar', {}, []), []), seguro(pedir('ventas_ver', 'ventas.listar', {}, []), []), seguro(pedir('aj_ver', 'ajustes.listar', {}, []), []), seguro(api('equipo.directorio'), []), ...ents.map(x => api('maestro.listar', { entidad: x }))]);
-  S.ia = !!iaE.activa;
-  S.d = { bodegas: bod, config: cfg, equipo: eq, campos, recetas: rec, stock: stk, movs: mov, compras: cmp, prod: prd, traslados: trs, ventas: vts, ajustes: ajs, directorio: dir }; S.ult = Date.now(); ents.forEach((x, i) => S.d[x] = r[i]);
-  await cargarPanel();
+  S.alm = null; S.emp = e; LS.set('emp', JSON.stringify(e)); S.avisoServ = ''; S.d = {};
+  await recargarInv();
   S.tab = primeraTab(); S.aj = 'func'; cerrar(); render();
   if (S.avisoServ) toast('El servidor está desactualizado: ' + S.avisoServ, true);
 }
@@ -1382,12 +1450,24 @@ document.addEventListener('click', e => {
     else if (a === 'registro') { falta({l:'Tu nombre',r:1,ej:'Ana Gómez'}, val('a_nombre')); await iniciar(await api('auth.registro', { nombre: val('a_nombre'), email: val('a_email'), clave: val('a_clave') })); }
     else if (a === 'salir') { try { await api('auth.salir'); } catch (x) {} salir(); }
     else if (a === 'empresa') await entrar(S.empresas.find(x => x.id === p));
-    else if (a === 'empnueva') formEmpresa();
-    else if (a === 'empcrear') { falta({l:'Nombre de la empresa',r:1,ej:'Lácteos del Valle S.A.S.'}, val('m_nombre')); const r = await api('empresas.crear', { nombre: val('m_nombre'), nit: val('m_nit'), moneda: val('m_moneda'), tipo_negocio: val('m_tipo') }); cerrar(); await cargarEmpresas(); await entrar(S.empresas.find(x => x.id === r.id)); }
+    else if (a === 'empnueva') { S.servicioEmail = (await api('almacen.servicio').catch(() => ({}))).email || ''; formEmpresa(); }
+    else if (a === 'empcrear') { falta({l:'Nombre de la empresa',r:1,ej:'Lácteos del Valle S.A.S.'}, val('m_nombre')); const r = await api('empresas.crear', { nombre: val('m_nombre'), nit: val('m_nit'), moneda: val('m_moneda'), tipo_negocio: val('m_tipo') }); const gm = val('m_gmail'), gh = val('m_hoja'); if ((gm && !gh) || (!gm && gh)) { /* se completan ambos o ninguno */ }
+      cerrar(); await cargarEmpresas(); await entrar(S.empresas.find(x => x.id === r.id));
+      if (gm && gh) { try { await api('almacen.conectar', { google_email: gm, hoja_url: gh }); await recargarInv(); render(); toast('Listo: tus datos ahora se guardan en tu Google Sheets'); } catch (e) { toast('La empresa se creó, pero no se pudo conectar tu hoja: ' + e.message, true); } } }
     else if (a === 'cambiaremp') await cargarEmpresas();
     else if (a === 'tab') { S.tab = p; render(); }
     else if (a === 'sub') { S.sub = p; render(); }
     else if (a === 'yo') { S.tab = 'ajustes'; S.aj = 'cuenta'; render(); if (S.firma === undefined) { S.firma = (await api('firma.mia')).imagen; render(); } }
+    else if (a === 'almconectar') {
+      falta({ l: 'Correo de Google de la empresa', r: 1, ej: 'contabilidad@miempresa.com' }, val('g_email')); falta({ l: 'Enlace de tu hoja de Google', r: 1, ej: 'https://docs.google.com/spreadsheets/d/…' }, val('g_url'));
+      if (!confirm('Vamos a copiar los datos de tu empresa a tu Google Sheets y quitarlos de la hoja central. ¿Continuar?')) return;
+      const r = await api('almacen.conectar', { google_email: val('g_email'), hoja_url: val('g_url') }); S.alm = null; await recargarInv(); render();
+      toast('Conectado: ' + r.copiadas + ' registros ahora están en tu Google Sheets' + (r.limpieza ? '' : ' (queda una copia de más en la hoja central)'));
+    }
+    else if (a === 'plat') { S.plat = await api('plataforma.empresas'); vPlat(); }
+    else if (a === 'platdet') platDet(p);
+    else if (a === 'platplan') { await api('plataforma.plan', { id: p, plan: val('pl_plan'), limite_usuarios: val('pl_lu'), limite_productos: val('pl_lp') }); S.plat = await api('plataforma.empresas'); vPlat(); toast('Plan guardado'); }
+    else if (a === 'platestado') { if (p2 === '0' && !confirm('¿Suspender esta empresa? Nadie de la empresa podrá entrar hasta que la reactives.')) return; await api('plataforma.estado', { id: p1, activa: p2 === '1' }); S.plat = await api('plataforma.empresas'); vPlat(); toast(p2 === '1' ? 'Empresa reactivada' : 'Empresa suspendida'); }
     else if (a === 'pvista') { S.prodVista = p; render(); }
     else if (a === 'opdesde') { formOP(p1, p2); }
     else if (a === 'compradesde') { formCompra(p1, p2); }
@@ -1400,7 +1480,7 @@ document.addEventListener('click', e => {
     else if (a === 'aj') { S.aj = p; render(); if (p === 'cuenta' && S.firma === undefined) { S.firma = (await api('firma.mia')).imagen; render(); } }
     else if (a === 'refrescar') { const b = $('.rf'); if (b) b.classList.add('gira'); try { await recargarTodo(); } finally { const c = $('.rf'); if (c) c.classList.remove('gira'); } }
     else if (a === 'ir') ir([p1, p2]);
-    else if (a === 'rapido') { const m = { venta: ['ventas', null, formVenta], compra: ['compras', null, formCompra], prod: ['produccion', null, formOP], traslado: ['inventario', 'tr', formTraslado], ajuste: ['inventario', 'aj', formAjuste] }[p]; ir([m[0], m[1]]); m[2](); }
+    else if (a === 'rapido') { const m = { venta: ['ventas', null, formVenta], compra: ['compras', null, formCompra], prod: ['produccion', null, formOP], traslado: ['inventario', 'tr', formTraslado], ajuste: ['inventario', 'aj', formAjuste], stockini: ['inventario', 'ex', formStockIni] }[p]; ir([m[0], m[1]]); m[2](); }
     else if (a === 'instalar') { if (S.instalar) { S.instalar.prompt(); await S.instalar.userChoice; S.instalar = null; render(); } }
     else if (a === 'flt') { S.flt[p1] = p2; render(); }
     else if (a === 'tema') { LS.set('tema', p); aplicarTema(); render(); }
@@ -1439,10 +1519,10 @@ document.addEventListener('click', e => {
       const L = leerFilas('tr').filter(f => f.producto_id);
       if (!L.length) throw new Error('Agrega al menos un producto con su cantidad.');
       L.forEach(f => falta({ l: 'Cantidad', r: 1, ej: '40' }, f.cantidad));
-      await api('traslados.guardar', { bodega_origen_id: val('tr_o'), bodega_destino_id: val('tr_d'), notas: val('tr_notas'), lineas: L });
-      await recargarInv(); cerrar(); render(); toast('Traslado creado');
+      const nuevoTR = await api('traslados.guardar', { bodega_origen_id: val('tr_o'), bodega_destino_id: val('tr_d'), notas: val('tr_notas'), lineas: L });
+      await seguir(trDet, nuevoTR.id, 'Traslado creado: falta despacharlo');
     }
-    else if (a === 'trdespachar') { const r = await api('traslados.despachar', { id: p }); await recargarInv(); cerrar(); render(); toast('Traslado en camino · ' + r.numero); }
+    else if (a === 'trdespachar') { const r = await api('traslados.despachar', { id: p }); await seguir(trDet, p, 'Traslado en camino · ' + r.numero + '. Falta recibirlo en destino'); }
     else if (a === 'trrecibir') formRecepTr(p);
     else if (a === 'trrecibirya') {
       const t = S.d.traslados.find(x => x.id === p), L = t.detalle.map((l, i) => ({ producto_id: l.producto_id, cantidad: val('tc_' + i) })).filter(x => Number(x.cantidad) > 0);
@@ -1482,10 +1562,10 @@ document.addEventListener('click', e => {
       const L = leerFilas('oc').filter(f => f.producto_id);
       if (!L.length) throw new Error('Agrega al menos un producto con su cantidad y costo.');
       L.forEach(f => { falta({ l: 'Cantidad', r: 1, ej: '100' }, f.cantidad); falta({ l: 'Costo por unidad', r: 1, ej: '2800' }, f.costo); });
-      await api('compras.guardar', { proveedor_id: val('oc_prov'), bodega_destino_id: val('oc_bod'), fecha_esperada: val('oc_fecha'), notas: val('oc_notas'), lineas: L });
-      await recargarInv(); cerrar(); render(); toast('Compra registrada');
+      const nuevaOC = await api('compras.guardar', { proveedor_id: val('oc_prov'), bodega_destino_id: val('oc_bod'), fecha_esperada: val('oc_fecha'), notas: val('oc_notas'), lineas: L });
+      await seguir(ocDet, nuevaOC.id, (S.d.config || {}).aprobar_compras === 'true' ? 'Compra registrada: falta aprobarla' : 'Compra registrada: ya se puede recibir');
     }
-    else if (a === 'ocaprobar') { await api('compras.aprobar', { id: p1, aprobar: p2 === '1', motivo: val('oc_motivo') }); await recargarInv(); cerrar(); render(); toast(p2 === '1' ? 'Compra aprobada' : 'Compra rechazada'); }
+    else if (a === 'ocaprobar') { await api('compras.aprobar', { id: p1, aprobar: p2 === '1', motivo: val('oc_motivo') }); if (p2 === '1') await seguir(ocDet, p1, 'Compra aprobada: ya se puede recibir'); else { await recargarInv(); cerrar(); render(); toast('Compra rechazada'); } }
     else if (a === 'ocanular') { falta({ l: 'Motivo', r: 1, ej: 'Se pidió por error' }, val('oc_motivo').trim()); await api('compras.anular', { id: p, motivo: val('oc_motivo') }); await recargarInv(); cerrar(); render(); toast('Compra anulada'); }
     else if (a === 'ocrecibir') formRecepcion(p);
     else if (a === 'ocrecibirya') {
@@ -1498,11 +1578,11 @@ document.addEventListener('click', e => {
       falta({ l: '¿Qué vas a fabricar?', r: 1, ej: 'Pan' }, val('pr_prod')); falta({ l: 'Cantidad a fabricar', r: 1, ej: '20' }, val('pr_cant'));
       falta({ l: 'Bodega de materiales', r: 1, ej: 'Materias primas' }, val('pr_bmp')); falta({ l: 'Bodega del producto terminado', r: 1, ej: 'Producto terminado' }, val('pr_bpt'));
       const mq = val('pr_mod') === 'MAQUILA'; if (mq) falta({ l: 'Empresa externa (maquilador)', r: 1, ej: 'Empaques y Maquilas SAS' }, val('pr_ter'));
-      await api('produccion.guardar', { producto_id: val('pr_prod'), cantidad: val('pr_cant'), bodega_mp_id: val('pr_bmp'), bodega_pt_id: val('pr_bpt'), notas: val('pr_notas'), modalidad: mq ? 'MAQUILA' : 'PROPIA', tercero_id: mq ? val('pr_ter') : '', costo_servicio: mq ? val('pr_cs') : 0 });
-      await recargarInv(); cerrar(); render(); toast('Orden creada: falta aprobar la solicitud de materiales');
+      const nuevaOP = await api('produccion.guardar', { producto_id: val('pr_prod'), cantidad: val('pr_cant'), bodega_mp_id: val('pr_bmp'), bodega_pt_id: val('pr_bpt'), notas: val('pr_notas'), modalidad: mq ? 'MAQUILA' : 'PROPIA', tercero_id: mq ? val('pr_ter') : '', costo_servicio: mq ? val('pr_cs') : 0 });
+      await seguir(opDet, nuevaOP.id, can('prod_aprobar') ? 'Orden creada: ahora apruébala para poder despachar' : 'Orden creada: falta que la aprueben');
     }
-    else if (a === 'opaprobar') { await api('produccion.aprobar', { id: p1, aprobar: p2 === '1', motivo: val('op_motivo') }); await recargarInv(); cerrar(); render(); toast(p2 === '1' ? 'Solicitud aprobada' : 'Orden rechazada'); }
-    else if (a === 'opdespachar') { const r = await api('produccion.despachar', { id: p }); await recargarInv(); cerrar(); render(); toast('Materiales despachados · ' + r.numero); }
+    else if (a === 'opaprobar') { await api('produccion.aprobar', { id: p1, aprobar: p2 === '1', motivo: val('op_motivo') }); if (p2 === '1') await seguir(opDet, p1, 'Aprobada: ya se pueden despachar los materiales'); else { await recargarInv(); cerrar(); render(); toast('Orden rechazada'); } }
+    else if (a === 'opdespachar') { const r = await api('produccion.despachar', { id: p }); await seguir(opDet, p, 'Materiales despachados · ' + r.numero + '. Falta registrar la producción'); }
     else if (a === 'opcerrar') {
       falta({ l: 'Cantidad producida', r: 1, ej: '19' }, val('op_prod'));
       const oc = (S.d.prod || []).find(x => x.id === p), mq = oc.modalidad === 'MAQUILA', comps = mq ? [...new Set(oc.consumo.lineas.map(l => l.componente_id))] : [];
