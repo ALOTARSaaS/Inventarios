@@ -567,6 +567,7 @@ function leerFilas(pre) {
   return out;
 }
 async function recargarInv() {
+  if (S.mv) S.mv.datos = null;
   [S.d.stock, S.d.movs, S.d.productos, S.d.recetas, S.d.compras, S.d.prod, S.d.bodegas, S.d.traslados, S.d.ventas, S.d.ajustes] = await Promise.all([api('stock.listar'), api('movimientos.listar'), api('maestro.listar', { entidad: 'productos' }), api('recetas.listar'), api('compras.listar'), api('produccion.listar'), api('bodegas.listar'), api('traslados.listar'), api('ventas.listar'), api('ajustes.listar')]);
 }
 function refrescarBodegasIni() {
@@ -618,13 +619,62 @@ function listaExist() {
   }).join('');
 }
 function listaMovs() {
-  const q = norm(($('#qm') || {}).value || ''), L = (S.d.movs || []).filter(m => !q || norm([m.numero, TIPO_MOV[m.tipo] || m.tipo, m.motivo, m.usuario, ...m.lineas.map(l => nom('productos', l.producto_id))].join(' ')).includes(q));
+  const q = norm(($('#qm') || {}).value || ''), L = ((S.mv && S.mv.datos) ? S.mv.datos.movs : (S.d.movs || [])).filter(m => !q || norm([m.numero, TIPO_MOV[m.tipo] || m.tipo, m.motivo, m.usuario, ...m.lineas.map(l => nom('productos', l.producto_id))].join(' ')).includes(q));
   return L.length ? L.map(m => `<button class="item ${m.estado === 'ANULADO' ? 'off' : ''}" data-a="movdet" data-p="${esc(m.id)}"><span><b>${esc(TIPO_MOV[m.tipo] || m.tipo)}</b> · ${esc(m.numero)}
     <div class="sub">${esc(new Date(m.fecha).toLocaleString('es-CO', { dateStyle: 'medium', timeStyle: 'short' }))}${m.usuario ? ' · ' + esc(m.usuario) : ''}${m.estado === 'ANULADO' ? ' · Anulado' : ''}</div>
     <div class="sub">${esc(m.lineas.slice(0, 3).map(l => nom('productos', l.producto_id) + ' ' + (l.signo > 0 ? '+' : '−') + l.cantidad).join(', '))}${m.lineas.length > 3 ? '…' : ''}</div></span><span class="sub">›</span></button>`).join('')
-    : `<div class="empty">${(S.d.movs || []).length ? 'Ningún movimiento coincide con tu búsqueda.' : 'Todavía no hay movimientos. Carga tu stock inicial para empezar.'}</div>`;
+    : `<div class="empty">${(S.d.movs || []).length ? 'Ningún movimiento coincide con tu búsqueda o con las fechas elegidas.' : 'Todavía no hay movimientos. Carga tu stock inicial para empezar.'}</div>`;
 }
-const vMovs = () => `<input id="qm" type="search" placeholder="Buscar por documento, producto o persona. Ej.: CV-000001"><div id="lista_m">${listaMovs()}</div>`;
+/* ===== Movimientos por período: de qué fecha a qué fecha, con lo más relevante de cada producto ===== */
+const isoLocal = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+S.mv = S.mv || (() => { const h = new Date(), d = new Date(); d.setDate(d.getDate() - 29); return { desde: isoLocal(d), hasta: isoLocal(h), prod: '', bod: '', vista: 'prod', datos: null, rango: '30' }; })();
+function rangoMov(k) {
+  const h = new Date(), d = new Date(), M = S.mv;
+  if (k === 'hoy') { /* hoy */ } else if (k === '7') d.setDate(d.getDate() - 6); else if (k === '30') d.setDate(d.getDate() - 29); else if (k === '90') d.setDate(d.getDate() - 89);
+  else if (k === 'mes') d.setDate(1); else if (k === 'mespas') { d.setMonth(d.getMonth() - 1, 1); h.setDate(0); } else if (k === 'todo') { M.desde = ''; M.hasta = isoLocal(h); M.rango = k; return; }
+  M.desde = isoLocal(d); M.hasta = isoLocal(h); M.rango = k;
+}
+const datosMov = () => { const M = S.mv; return { desde: M.desde ? new Date(M.desde + 'T00:00:00').toISOString() : '', hasta: M.hasta ? new Date(M.hasta + 'T23:59:59.999').toISOString() : '', desde_txt: M.desde || 'el inicio', hasta_txt: M.hasta, producto_id: M.prod, bodega_id: M.bod }; };
+async function cargarMovs() {
+  const M = S.mv, r = $('#mv_res'); if (r) r.innerHTML = '<div class="empty">Cargando…</div>';
+  if (M.desde && M.hasta && M.desde > M.hasta) { if (r) r.innerHTML = '<div class="empty err">La fecha «Desde» no puede ser posterior a «Hasta».</div>'; return; }
+  const dm = datosMov(); M.datos = await api('movimientos.resumen', dm); S.repDatos = Object.assign({ tipo: 'MOVIMIENTOS' }, dm);
+  if ($('#mv_res')) $('#mv_res').innerHTML = resMovs();
+}
+function resMovs() {
+  const D = S.mv.datos; if (!D) return '';
+  const kp = `<div class="kpis kpis3"><div class="kpi"><b>${D.totales.n}</b><span>Movimientos</span></div><div class="kpi"><b>${fmt(D.totales.valor_entradas)}</b><span>Valor que entró</span></div><div class="kpi"><b>${fmt(D.totales.valor_salidas)}</b><span>Valor que salió</span></div></div>`;
+  const vista = `<div class="chips"><button class="chip ${S.mv.vista === 'prod' ? 'on' : ''}" data-a="mvvista" data-p="prod">Por producto (${D.productos.length})</button><button class="chip ${S.mv.vista === 'doc' ? 'on' : ''}" data-a="mvvista" data-p="doc">Documentos (${D.movs.length})</button></div>`;
+  const cuerpo = S.mv.vista === 'doc' ? `<input id="qm" type="search" placeholder="Buscar por documento, producto o persona. Ej.: CV-000001"><div id="lista_m">${listaMovs()}</div>`
+    : D.productos.length ? D.productos.map(p => `<button class="item" data-a="mvprod" data-p="${esc(p.producto_id)}"><span><b>${esc(p.nombre)}</b>${p.sku ? ' · ' + esc(p.sku) : ''}
+        <div class="sub">Inició con ${nf(p.saldo_ini)} → terminó con <b>${nf(p.saldo_fin)} ${esc(p.unidad)}</b></div>
+        <div class="sub"><span class="mas">▲ ${nf(p.entradas)}</span> · <span class="menos">▼ ${nf(p.salidas)}</span>${p.internos ? ' · traslados/maquila ' + (p.internos > 0 ? '+' : '') + nf(p.internos) : ''} · ${p.n} mov.</div></span><span class="sub">›</span></button>`).join('')
+      : '<div class="empty">No hubo movimientos en estas fechas con estos filtros.</div>';
+  return kp + vista + cuerpo + (D.productos.length ? botonesPdf('reppdf', 'r') : '');
+}
+function vMovs() {
+  const M = S.mv, R = [['hoy', 'Hoy'], ['7', '7 días'], ['30', '30 días'], ['mes', 'Este mes'], ['mespas', 'Mes pasado'], ['90', '90 días'], ['todo', 'Todo']];
+  if (!M.datos) setTimeout(() => run(cargarMovs), 0);
+  return `<div class="chips">${R.map(([k, l]) => `<button class="chip ${M.rango === k ? 'on' : ''}" data-a="mvrango" data-p="${k}">${l}</button>`).join('')}</div>
+    <div class="dos"><label>Desde<input type="date" id="mv_d" value="${esc(M.desde)}"></label><label>Hasta<input type="date" id="mv_h" value="${esc(M.hasta)}"></label></div>
+    <div class="dos">${campo({ id: 'mv_p', l: 'Producto', t: 'sel', o: () => (S.d.productos || []).filter(on).map(x => [x.id, x.nombre]), v: 'Todos' }, M.prod)}${campo({ id: 'mv_b', l: 'Bodega', t: 'sel', o: bodegasActivas, v: 'Todas' }, M.bod)}</div>
+    <div id="mv_res">${M.datos ? resMovs() : '<div class="empty">Cargando…</div>'}</div>`;
+}
+function mvProd(pid) {
+  const D = S.mv.datos, p = D.productos.find(x => x.producto_id === pid); if (!p) return;
+  const ls = D.movs.filter(m => m.estado !== 'ANULADO' && m.tipo !== 'ANULACION' && m.lineas.some(l => l.producto_id === pid));
+  abrir(`<h2>${esc(p.nombre)}</h2><div class="sub">${esc(p.sku)} · del ${esc(S.mv.desde || 'inicio')} al ${esc(S.mv.hasta)}${S.mv.bod ? ' · ' + esc(nom('bodegas', S.mv.bod)) : ' · todas las bodegas'}</div>
+    <div class="kpis kpis3" style="margin-top:12px"><div class="kpi"><b>${nf(p.saldo_ini)}</b><span>Saldo inicial</span></div><div class="kpi"><b>${nf(p.saldo_fin)}</b><span>Saldo final (${esc(p.unidad)})</span></div><div class="kpi"><b>${p.n}</b><span>Movimientos</span></div></div>
+    <h2 style="margin-top:16px">Qué pasó</h2>${Object.keys(p.tipos).map(t => `<div class="bd"><span>${esc(TIPO_MOV[t] || t)}</span><b class="${p.tipos[t] > 0 ? 'mas' : 'menos'}">${p.tipos[t] > 0 ? '+' : ''}${nf(p.tipos[t])} ${esc(p.unidad)}</b></div>`).join('')}
+    <div class="bd"><span>Valor que entró</span><b>${fmt(p.valor_entradas)} ${esc(moneda())}</b></div><div class="bd"><span>Valor que salió</span><b>${fmt(p.valor_salidas)} ${esc(moneda())}</b></div>
+    <h2 style="margin-top:16px">Documentos del período</h2>${ls.slice(0, 40).map(m => { const l = m.lineas.filter(x => x.producto_id === pid).reduce((a, x) => a + x.signo * x.cantidad, 0);
+      return `<button class="item" data-a="movdet" data-p="${esc(m.id)}"><span><b>${esc(TIPO_MOV[m.tipo] || m.tipo)}</b> · ${esc(m.numero)}<div class="sub">${esc(fechaCorta(m.fecha))}${m.usuario ? ' · ' + esc(m.usuario) : ''}</div></span><b class="${l > 0 ? 'mas' : 'menos'}">${l > 0 ? '+' : ''}${nf(l)}</b></button>`; }).join('') || '<div class="empty">Sin documentos.</div>'}
+    <div class="btns"><button class="btn" data-a="x">Cerrar</button><button class="btn pri" data-a="kardex" data-p="${esc(pid)}">Ver kardex completo</button></div>`);
+}
+['change'].forEach(ev => document.addEventListener(ev, e => {
+  const id = e.target.id; if (!['mv_d', 'mv_h', 'mv_p', 'mv_b'].includes(id)) return;
+  S.mv.desde = val('mv_d'); S.mv.hasta = val('mv_h'); S.mv.prod = val('mv_p'); S.mv.bod = val('mv_b'); S.mv.rango = ''; document.querySelectorAll('[data-a="mvrango"]').forEach(b => b.classList.remove('on')); run(cargarMovs);
+}));
 function vInv() {
   const cerrado = (S.d.config || {}).inv_inicial_cerrado === 'true', hayIni = (S.d.movs || []).some(m => m.tipo === 'ENTRADA_INICIAL' && m.estado === 'CONFIRMADO');
   const banner = !cerrado && !hayIni && (S.d.productos || []).length && puedeCargar() ? `<div class="ia"><b>Carga tu stock inicial</b>
@@ -648,7 +698,7 @@ async function verKardex(pid) {
     <div class="btns"><button class="btn" data-a="x">Cerrar</button></div>`);
 }
 function movDet(id) {
-  const m = (S.d.movs || []).find(x => x.id === id), lotes = (S.d.stock || {}).lotes || [];
+  const m = (S.d.movs || []).find(x => x.id === id) || (((S.mv || {}).datos || {}).movs || []).find(x => x.id === id), lotes = (S.d.stock || {}).lotes || [];
   abrir(`<h2>${esc(TIPO_MOV[m.tipo] || m.tipo)}</h2><div class="sub">${esc(m.numero)} · ${esc(new Date(m.fecha).toLocaleString('es-CO'))}${m.usuario ? ' · ' + esc(m.usuario) : ''}${m.motivo ? '<br>' + esc(m.motivo) : ''}${m.firma ? '<br>✍ ' + esc(m.firma) : ''}</div>
     <div style="margin-top:10px">${m.lineas.map(l => { const lo = lotes.find(x => x.id === l.lote_id);
       return `<div class="bd"><span>${esc(nom('productos', l.producto_id))}<div class="sub">${esc(nom('bodegas', l.bodega_id))}${lo ? ' · lote ' + esc(lo.codigo_lote) : ''}</div></span><b>${l.signo > 0 ? '+' : '−'}${l.cantidad}</b></div>`; }).join('')}</div>
@@ -1355,6 +1405,9 @@ document.addEventListener('click', e => {
     else if (a === 'stockdet') stockDet(p);
     else if (a === 'kardex') await verKardex(p);
     else if (a === 'movdet') movDet(p);
+    else if (a === 'mvrango') { rangoMov(p); S.mv.datos = null; render(); }
+    else if (a === 'mvvista') { S.mv.vista = p; $('#mv_res').innerHTML = resMovs(); }
+    else if (a === 'mvprod') mvProd(p);
     else if (a === 'anularya') {
       falta({ l: 'Motivo de la anulación', r: 1, ej: 'Cantidad mal digitada' }, val('an_motivo').trim());
       await api('inventario.anular', { id: p, motivo: val('an_motivo') }); await recargarInv(); cerrar(); render(); toast('Movimiento anulado');
