@@ -436,6 +436,17 @@ function quienSoy() {
     || (S.emp.rol === 'BODEGUERO' ? 'Sin bodega asignada' : '');
   return `<button class="yo" data-a="yo" title="${esc(n)} · ${esc(ROLN[S.emp.rol])}${resp ? ' · ' + esc(resp) : ''}" aria-label="Sesión de ${esc(n)}"><span class="av">${esc(ini)}</span><span class="yt"><span><b>${esc(n)}</b><small>&nbsp;· ${esc(ROLN[S.emp.rol])}</small></span>${resp ? `<small class="rs">${esc(resp)}</small>` : ''}</span></button>`;
 }
+/* ===== Vocabulario del negocio (solo administrador) ===== */
+function vVocab() {
+  const V = S.voc; if (!V) return '<div class="empty">Cargando…</div>';
+  const fila = t => { const x = V.vocab[t.k] || { s: t.k, p: t.p, g: t.g };
+    return `<div class="voc" data-k="${esc(t.k)}"><small class="ej">Estándar: ${esc(t.k)}</small>
+      <div class="row2"><input data-vs value="${esc(x.s)}" maxlength="40" aria-label="Singular"><input data-vp value="${esc(x.p)}" maxlength="40" aria-label="Plural">
+      <select data-vg aria-label="Género"><option value="m" ${x.g === 'm' ? 'selected' : ''}>el / un</option><option value="f" ${x.g === 'f' ? 'selected' : ''}>la / una</option></select></div></div>`; };
+  return `<div data-nv><div class="sub">Cada negocio usa sus propias palabras. Aquí defines cómo se llama cada cosa en <b>todas</b> las pantallas, reportes y documentos de tu empresa. Ya cargamos el vocabulario sugerido para tu tipo de negocio; cámbialo si quieres.</div>
+    <div class="row2 cab"><b>Singular</b><b>Plural</b><b>Género</b></div>${V.terminos.map(fila).join('')}
+    <div class="btns"><button class="btn pri" data-a="vocguardar">Guardar vocabulario</button><button class="btn" data-a="vocreset">Volver al sugerido</button></div></div>`;
+}
 /* ===== Mis datos en Google Sheets (solo administrador) ===== */
 function vAlmacen() {
   const A = S.alm;
@@ -466,8 +477,8 @@ function vPermisos() {
 const ROLES_PERM = ['BODEGUERO', 'PRODUCCION', 'VENDEDOR', 'AUDITOR'];
 function vAj() {
   if (!adm()) { S.aj = 'cuenta'; if (S.firma === undefined) { S.firma = null; api('firma.mia').then(r => { S.firma = r.imagen; render(); }).catch(() => {}); } }
-  const subs = adm() ? [['func','Funcionamiento'], ['equipo','Equipo y roles'], ['permisos','Permisos por rol'], ['almacen','Mis datos en Google'], ['campos','Campos personalizados'], ['cuenta','Mi cuenta']] : [['cuenta','Mi cuenta']];
-  const body = { func: vFunc, equipo: vEq, permisos: vPermisos, almacen: vAlmacen, campos: vCampos, cuenta: vCuenta }[S.aj]();
+  const subs = adm() ? [['func','Funcionamiento'], ['equipo','Equipo y roles'], ['permisos','Permisos por rol'], ['almacen','Mis datos en Google'], ['vocab','Vocabulario'], ['campos','Campos personalizados'], ['cuenta','Mi cuenta']] : [['cuenta','Mi cuenta']];
+  const body = { func: vFunc, equipo: vEq, permisos: vPermisos, almacen: vAlmacen, vocab: vVocab, campos: vCampos, cuenta: vCuenta }[S.aj]();
   return `<div class="chips">${subs.map(([k, l]) => `<button class="chip ${S.aj === k ? 'on' : ''}" data-a="aj" data-p="${k}">${l}</button>`).join('')}</div>` + body;
 }
 const TABS = [['hoy','Inicio','Hoy en tu negocio','Lo que necesita tu atención y accesos rápidos.'],
@@ -512,12 +523,71 @@ function vMas() {
 function vShell() {
   const nav = navTabs(), T = TABS.find(t => t[0] === S.tab) || TABS.find(t => t[0] === nav[0][0]);
   const body = { inicio: vInicio, hoy: vHoy, inventario: vInv, ventas: vVentas, compras: vCompras, produccion: vProduccion, productos: vProd, bodegas: vBod, catalogos: vCat, ajustes: vAj, mas: vMas }[T[0]]();
-  const fab = (T[0] === 'productos' && can('productos_editar')) || (T[0] === 'catalogos' && puedeEditarEnt(S.sub)) || (adm() && (T[0] === 'bodegas' || (T[0] === 'ajustes' && !['func', 'permisos', 'cuenta', 'almacen'].includes(S.aj)))) || (T[0] === 'inventario' && fabInv()) || (T[0] === 'ventas' && puedeVender()) || (T[0] === 'compras' && puedeComprar()) || (T[0] === 'produccion' && puedeProducir());
+  const fab = (T[0] === 'productos' && can('productos_editar')) || (T[0] === 'catalogos' && puedeEditarEnt(S.sub)) || (adm() && (T[0] === 'bodegas' || (T[0] === 'ajustes' && !['func', 'permisos', 'cuenta', 'almacen', 'vocab'].includes(S.aj)))) || (T[0] === 'inventario' && fabInv()) || (T[0] === 'ventas' && puedeVender()) || (T[0] === 'compras' && puedeComprar()) || (T[0] === 'produccion' && puedeProducir());
   const activo = k => operativo() && k === 'mas' ? GRUPO_MAS.includes(T[0]) : T[0] === k;
   return `<div class="app"><header><div class="top"><div><h1>${esc(T[2])}</h1><div class="sub">${esc(S.emp.nombre)} · ${esc(T[3])}</div></div><button class="rf" data-a="refrescar" aria-label="Actualizar datos" title="Actualizar datos">↻</button></div>${quienSoy()}</header><main>${body}</main></div>
     ${fab ? '<button class="fab" data-a="nuevo" aria-label="Nuevo">+</button>' : ''}
     <nav>${nav.map(([k, l]) => `<button data-a="tab" data-p="${k}" class="${activo(k) ? 'on' : ''}">${l}</button>`).join('')}</nav>`;
 }
+
+/* ===== Vocabulario por tipo de negocio (se aplica a etiquetas, títulos, botones y ayudas; no a tus datos) ===== */
+/** Crea la función que reemplaza los términos estándar por los de la empresa, cuidando artículos y género
+ *  ("el producto" → "la receta", "del producto" → "de la despensa"). vocab: término → {s,p,g}. MISMO código en el frontend. */
+function vocabCrear(terminos, vocab) {
+  const mapa = {}, formas = [];
+  terminos.forEach(t => {
+    const v = vocab[t.k]; if (!v) return;
+    [[t.k, v.s], [t.p, v.p]].forEach(([f, dest]) => {
+      if (!dest || (f.toLowerCase() === dest.toLowerCase() && v.g === t.g)) return;
+      mapa[f.toLowerCase()] = { d: dest, g: v.g, gc: t.g }; formas.push(f);
+    });
+  });
+  if (!formas.length) return x => x;
+  formas.sort((a, b) => b.length - a.length);
+  const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const DET = 'de la|del|a la|al|la|el|los|las|unos|unas|una|un|estos|estas|este|esta|esos|esas|ese|esa|nuevos|nuevas|nuevo|nueva|ningún|ninguna|algún|alguna|otros|otras|otro|otra|todos|todas|cada';
+  const re = new RegExp('(?<![\\p{L}\\d])(?:(' + DET + ')\\s+)?(' + formas.map(esc).join('|') + ')(?![\\p{L}\\d])', 'giu');
+  const aF = { 'el':'la','del':'de la','al':'a la','los':'las','un':'una','unos':'unas','este':'esta','estos':'estas','ese':'esa','esos':'esas',
+    'nuevo':'nueva','nuevos':'nuevas','ningún':'ninguna','algún':'alguna','otro':'otra','otros':'otras','todos':'todas' };
+  const aM = {}; Object.keys(aF).forEach(k => { aM[aF[k]] = k; });
+  const may = (orig, s) => /^\p{Lu}/u.test(orig) ? s.charAt(0).toUpperCase() + s.slice(1) : s;
+  return texto => String(texto).replace(re, (m, det, nombre) => {
+    const x = mapa[nombre.toLowerCase()]; if (!x) return m;
+    let d = x.d;
+    if (nombre.length > 1 && nombre === nombre.toUpperCase() && /\p{L}/u.test(nombre)) d = d.toUpperCase(); else d = may(nombre, d);
+    if (!det) return d;
+    let dt = det;
+    if (x.g !== x.gc) { const l = det.toLowerCase(), n = x.g === 'f' ? aF[l] : aM[l]; if (n) dt = may(det, n); }
+    return dt + ' ' + d;
+  });
+}
+
+let VT = x => x, VOCAB_ON = false;
+/** Elementos donde hay textos de la interfaz (no datos escritos por el usuario como nombres de productos). */
+const VOC_TAGS = /^(LABEL|BUTTON|H[1-4]|TH|LEGEND|SMALL|SUMMARY|A|OPTION)$/;
+const VOC_SEL = '.sub,.ej,.empty,.ay,.chip,nav,header .top,.btns,.sw,.pasos-h,#toast,.ia,.tit,.kpi,.lbl';
+function vocabNodo(n) {
+  if (!VOCAB_ON || !n) return;
+  if (n.nodeType === 3) { // texto
+    const p = n.parentElement; if (!p || /^(SCRIPT|STYLE|TEXTAREA|INPUT|SELECT)$/.test(p.tagName) || p.closest('[data-nv]')) return;
+    if (p.tagName === 'OPTION' ? p.value !== '' : !(VOC_TAGS.test(p.tagName) || p.closest(VOC_SEL))) return;
+    const v = VT(n.nodeValue); if (v !== n.nodeValue) n.nodeValue = v; return;
+  }
+  if (n.nodeType !== 1 || n.closest('[data-nv]')) return;
+  if (n.matches('[placeholder],[title],[aria-label]')) vocabAttr(n);
+  n.querySelectorAll('[placeholder],[title],[aria-label]').forEach(vocabAttr);
+  const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT); const ts = []; while (w.nextNode()) ts.push(w.currentNode); ts.forEach(vocabNodo);
+}
+function vocabAttr(e) { if (e.closest('[data-nv]')) return; ['placeholder', 'title', 'aria-label'].forEach(a => { const v = e.getAttribute(a); if (v) { const t = VT(v); if (t !== v) e.setAttribute(a, t); } }); }
+/** Carga el vocabulario de la empresa y vuelve a traducir la pantalla. */
+function vocabIniciar(x) {
+  VT = x && x.terminos ? vocabCrear(x.terminos, x.vocab || {}) : (y => y); VOCAB_ON = !!(x && x.terminos);
+  if (!vocabIniciar.obs) { vocabIniciar.obs = new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(vocabNodo))); vocabIniciar.obs.observe(document.body, { childList: true, subtree: true }); }
+  vocabNodo(document.body);
+}
+/** Traduce un texto suelto (mensajes, confirmaciones). */
+const vt = t => VT(t);
+
 function render() {
   $('#app').innerHTML = !S.api ? vSetup() : !S.token ? vAuth() : !S.emp ? vEmpresas() : vShell();
   if ($('#fcv')) iniciarFirma();
@@ -675,6 +745,7 @@ async function traerClasico() {
     adm() ? api('ia.estado').catch(() => ({ activa: false })) : { activa: false }, seguro(pedir(['prod_ver', 'productos_editar'], 'recetas.listar', {}, []), []), seguro(pedir('inv_ver', 'stock.listar', {}, { stock: [], lotes: [] }), { stock: [], lotes: [] }), seguro(pedir('mov_ver', 'movimientos.listar', {}, []), []), seguro(pedir('compras_ver', 'compras.listar', {}, []), []), seguro(pedir('prod_ver', 'produccion.listar', {}, []), []), seguro(pedir('tras_ver', 'traslados.listar', {}, []), []), seguro(pedir('ventas_ver', 'ventas.listar', {}, []), []), seguro(pedir('aj_ver', 'ajustes.listar', {}, []), []), seguro(api('equipo.directorio'), []), ...ents.map(x => api('maestro.listar', { entidad: x }))]);
   const o = { perm, bodegas, config, equipo, campos, recetas, stock, movs, compras, prod, traslados, ventas, ajustes, directorio, ia: !!iaE.activa };
   ents.forEach((x, i) => { o[x] = r[i]; });
+  o.vocab = await api('vocab.obtener').catch(() => null);
   S.d.config = config; S.d.productos = o.productos; // para que usaProd() y can() funcionen al pedir el panel
   o.panel = usaProd() && can('prod_ver') ? await api('produccion.panel').catch(() => null) : null;
   return o;
@@ -683,6 +754,7 @@ async function recargarInv() {
   if (S.mv) S.mv.datos = null;
   const x = await traerTodo(); S.perm = x.perm; S.ia = !!x.ia;
   S.d = Object.assign(S.d || {}, x); delete S.d.perm; delete S.d.ia; S.ult = Date.now();
+  S.voc = x.vocab || S.voc; vocabIniciar(S.voc); // la pantalla usa el vocabulario del tipo de negocio
 }
 function refrescarBodegasIni() {
   const s = $('#si_bod'); if (!s) return;
@@ -1290,7 +1362,7 @@ function confirmarEliminar(p) {
 async function recargarEnt(ent) { if (ent === 'productos') return recargarInv(); if (ent === 'bodegas') S.d.bodegas = await api('bodegas.listar'); else if (ENT[ent]) S.d[ent] = await api('maestro.listar', { entidad: ent }); }
 
 /* ===== Sesión y flujo ===== */
-function salir() { ['token','usuario','emp'].forEach(LS.del); S.token = ''; S.usuario = null; S.emp = null; S.d = {}; cerrar(); render(); }
+function salir() { ['token','usuario','emp'].forEach(LS.del); S.token = ''; S.usuario = null; S.emp = null; S.d = {}; S.voc = null; vocabIniciar(null); cerrar(); render(); }
 async function iniciar(r) {
   S.token = r.token; S.usuario = r.usuario; LS.set('token', r.token); LS.set('usuario', JSON.stringify(r.usuario));
   await cargarEmpresas();
@@ -1303,7 +1375,7 @@ async function cargarEmpresas() {
 }
 async function recargarConfig() { [S.d.config, S.d.equipo] = await Promise.all([api('config.listar'), adm() ? api('equipo.listar') : []]); await cargarPanel(); }
 async function entrar(e) {
-  S.alm = null; S.emp = e; LS.set('emp', JSON.stringify(e)); S.avisoServ = ''; S.d = {};
+  S.alm = null; S.voc = null; vocabIniciar(null); S.emp = e; LS.set('emp', JSON.stringify(e)); S.avisoServ = ''; S.d = {};
   await recargarInv();
   S.tab = primeraTab(); S.aj = 'func'; cerrar(); render();
   if (S.avisoServ) toast('El servidor está desactualizado: ' + S.avisoServ, true);
@@ -1458,6 +1530,11 @@ document.addEventListener('click', e => {
     else if (a === 'tab') { S.tab = p; render(); }
     else if (a === 'sub') { S.sub = p; render(); }
     else if (a === 'yo') { S.tab = 'ajustes'; S.aj = 'cuenta'; render(); if (S.firma === undefined) { S.firma = (await api('firma.mia')).imagen; render(); } }
+    else if (a === 'vocguardar') {
+      const vocab = {}; document.querySelectorAll('.voc').forEach(f => { vocab[f.dataset.k] = { s: f.querySelector('[data-vs]').value, p: f.querySelector('[data-vp]').value, g: f.querySelector('[data-vg]').value }; });
+      S.voc = await api('vocab.guardar', { vocab }); vocabIniciar(S.voc); render(); toast('Vocabulario guardado');
+    }
+    else if (a === 'vocreset') { if (!confirm('¿Volver al vocabulario sugerido para tu tipo de negocio?')) return; S.voc = await api('vocab.guardar', { restablecer: true }); vocabIniciar(S.voc); render(); toast('Vocabulario restablecido'); }
     else if (a === 'almconectar') {
       falta({ l: 'Correo de Google de la empresa', r: 1, ej: 'contabilidad@miempresa.com' }, val('g_email')); falta({ l: 'Enlace de tu hoja de Google', r: 1, ej: 'https://docs.google.com/spreadsheets/d/…' }, val('g_url'));
       if (!confirm('Vamos a copiar los datos de tu empresa a tu Google Sheets y quitarlos de la hoja central. ¿Continuar?')) return;
