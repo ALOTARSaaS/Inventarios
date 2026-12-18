@@ -39,6 +39,11 @@ const SUBDESC = { puntos_venta:'Cada caja o tienda donde vendes. Cada venta desc
 const on = r => r.activa !== false && r.activo !== false;
 const nom = (ent, id) => ((S.d[ent] || []).find(x => x.id === id) || {}).nombre || '—';
 const adm = () => S.emp && S.emp.rol === 'ADMIN';
+/** Permisos del rol en esta empresa (los define el administrador). El administrador siempre puede todo. */
+const can = p => adm() || (S.perm || []).includes(p);
+const canAny = (...L) => L.some(can);
+/** Pide al servidor solo lo que el rol puede ver; si no tiene permiso devuelve el valor vacío sin llamar. */
+const pedir = (perm, accion, datos, vacio) => (perm === null || canAny(...[].concat(perm))) ? api(accion, datos) : Promise.resolve(vacio);
 const dirOpts = () => (S.d.directorio || []).map(u => [u.usuario_id, `${u.nombre} · ${u.email}`]);
 const quien = id => ((S.d.directorio || []).find(u => u.usuario_id === id) || {}).nombre || '';
 const opc = (arr, sel) => arr.map(([v, t]) => `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc(t)}</option>`).join('');
@@ -184,7 +189,7 @@ function camposForm(ent, E, r, id, tipoPre) {
 }
 
 function formEnt(ent, id, tipoPre) {
-  const E = ENT[ent], r = Object.assign({}, (S.d[ent] || []).find(x => x.id === id) || {}, ent === 'productos' && !id && tipoPre ? { tipo: tipoPre } : {}), ex = parseExtra(r);
+  const E0 = ENT[ent], E = ent === 'productos' && !can('costos_ver') ? Object.assign({}, E0, { f: E0.f.filter(c => c.k !== 'costo_promedio') }) : E0, r = Object.assign({}, (S.d[ent] || []).find(x => x.id === id) || {}, ent === 'productos' && !id && tipoPre ? { tipo: tipoPre } : {}), ex = parseExtra(r);
   if (ent === 'productos' && !principales().length && !tipoPre) return toast('Primero crea una categoría en Catálogos → Categorías.', true);
   S.tipoSel = r.tipo || ''; S.editId = id || '';
   if (ent === 'productos' && !id && tipoPre) { const cs = catsPara(tipoPre); if (cs.length === 1) r.categoria_id = cs[0][0]; }
@@ -350,9 +355,11 @@ function thumb(ent, r) {
   const ex = parseExtra(r), d = defsDe(ent).find(c => c.tipo === 'imagen' && ex[c.clave]);
   return d ? `<img class="th" loading="lazy" alt="" src="${urlImg(ex[d.clave], 120)}">` : '';
 }
+/** Quién puede crear o editar cada catálogo. */
+const puedeEditarEnt = ent => ent === 'productos' ? can('productos_editar') : (ent === 'proveedores' || ent === 'clientes') ? can('terceros_editar') : adm();
 function lista(arr, ent, vacio) {
   return arr.length ? arr.map(r => `<button class="item ${on(r) ? '' : 'off'}" data-a="editar" data-p="${ent}|${r.id}"><span class="fl">${thumb(ent, r)}<span><b>${esc(ENT[ent].ti(r))}</b>
-    <div class="sub">${esc(ENT[ent].su(r))}${on(r) ? '' : ' · Inactivo'}</div></span></span><span class="sub">${adm() ? 'Editar' : ''}</span></button>`).join('') : `<div class="empty">${vacio}</div>`;
+    <div class="sub">${esc(ENT[ent].su(r))}${on(r) ? '' : ' · Inactivo'}</div></span></span><span class="sub">${puedeEditarEnt(ent) ? 'Editar' : ''}</span></button>`).join('') : `<div class="empty">${vacio}</div>`;
 }
 function listaProd() {
   const q = ($('#q') || {}).value ? $('#q').value.toLowerCase() : '';
@@ -387,9 +394,23 @@ function vFunc() {
     <select data-cfg="metodo_salida" style="width:auto" ${adm() ? '' : 'disabled'}>${opc([['FIFO','FIFO'],['FEFO','FEFO']], c.metodo_salida)}</select></div>
     <div class="btns"><button class="btn" data-a="cambiaremp">Cambiar de empresa</button><button class="btn" data-a="salir">Cerrar sesión</button></div>`;
 }
+/* ===== Permisos por rol (solo administrador) ===== */
+const ROL_DESC = { BODEGUERO: 'Recibe, despacha y cuida el inventario.', PRODUCCION: 'Fabrica y pide materiales.', VENDEDOR: 'Vende en su punto de venta.', AUDITOR: 'Revisa; por defecto solo puede mirar.' };
+function vPermisos() {
+  const P = S.permisos;
+  if (!P) { api('permisos.listar').then(x => { S.permisos = x; S.permRol = S.permRol || 'BODEGUERO'; render(); }).catch(e => toast(e.message, true)); return '<div class="empty">Cargando permisos…</div>'; }
+  const rol = S.permRol || 'BODEGUERO', act = new Set(S.permEdit || P.roles[rol]), grupos = [...new Set(P.catalogo.map(c => c.grupo))];
+  return `<div class="sub">Tú decides qué ve y qué puede hacer cada rol. El Administrador siempre puede todo. Los cambios se aplican a toda la empresa, la próxima vez que cada persona abra o actualice la app.</div>
+    <div class="chips" style="margin-top:10px">${ROLES_PERM.map(r => `<button class="chip ${rol === r ? 'on' : ''}" data-a="permrol" data-p="${r}">${ROLN[r]}</button>`).join('')}</div>
+    <div class="sub" style="margin:6px 0 4px"><b>${esc(ROLN[rol])}</b>: ${esc(ROL_DESC[rol])} ${P.personalizado[rol] ? '<span class="tag f">Personalizado</span>' : '<span class="tag">Valores sugeridos</span>'}</div>
+    ${grupos.map(g => `<h2 style="margin-top:16px">${esc(g)}</h2>${P.catalogo.filter(c => c.grupo === g).map(c => `<div class="sw"><span><b>${esc(c.etiqueta)}</b>${c.ayuda ? `<small class="ej">${esc(c.ayuda)}</small>` : ''}</span><input type="checkbox" data-perm="${c.id}" ${act.has(c.id) ? 'checked' : ''}></div>`).join('')}`).join('')}
+    <div class="sub" style="margin-top:14px">Si activas una acción (por ejemplo «Registrar ventas»), también se activa poder verla.</div>
+    <div class="btns"><button class="btn" data-a="permreset">Volver a valores sugeridos</button><button class="btn pri" data-a="permguardar">Guardar permisos de ${esc(ROLN[rol])}</button></div>`;
+}
+const ROLES_PERM = ['BODEGUERO', 'PRODUCCION', 'VENDEDOR', 'AUDITOR'];
 function vAj() {
-  const subs = [['func','Funcionamiento'], ...(adm() ? [['equipo','Equipo y roles'],['campos','Campos personalizados']] : []), ['cuenta','Mi cuenta']];
-  const body = { func: vFunc, equipo: vEq, campos: vCampos, cuenta: vCuenta }[S.aj]();
+  const subs = [['func','Funcionamiento'], ...(adm() ? [['equipo','Equipo y roles'],['permisos','Permisos por rol'],['campos','Campos personalizados']] : []), ['cuenta','Mi cuenta']];
+  const body = { func: vFunc, equipo: vEq, permisos: vPermisos, campos: vCampos, cuenta: vCuenta }[S.aj]();
   return `<div class="chips">${subs.map(([k, l]) => `<button class="chip ${S.aj === k ? 'on' : ''}" data-a="aj" data-p="${k}">${l}</button>`).join('')}</div>` + body;
 }
 const TABS = [['inicio','Inicio','Configuración inicial','Los pasos, en orden, para dejar tu empresa lista.'],
@@ -405,19 +426,31 @@ const TABS = [['inicio','Inicio','Configuración inicial','Los pasos, en orden, 
 const GRUPO_MAS = ['mas','productos','bodegas','catalogos','ajustes','inicio'];
 const operativo = () => !adm() || basicoOk();
 const usaProd = () => (S.d.config || {}).usa_produccion === 'true';
-const puedeComprar = () => ['ADMIN', 'BODEGUERO', 'PRODUCCION'].includes(S.emp.rol);
-const puedeProducir = () => ['ADMIN', 'PRODUCCION'].includes(S.emp.rol);
+const puedeComprar = () => can('compras_crear');
+const puedeProducir = () => can('prod_crear');
 const usaPV = () => (S.d.config || {}).usa_puntos_venta === 'true';
-const navTabs = () => operativo() ? (S.emp.rol === 'VENDEDOR' ? [...(usaPV() ? [['ventas','Ventas']] : []), ['inventario','Inventario'], ['mas','Más']] : [['inventario','Inventario'], ...(usaPV() ? [['ventas','Ventas']] : []), ['compras','Compras'], ...(usaProd() ? [['produccion','Producción']] : []), ['mas','Más']]) : [['inicio','Inicio'],['productos','Productos'],['bodegas','Bodegas'],['catalogos','Catálogos'],['ajustes','Ajustes']];
-const puedeCargar = () => (adm() || S.emp.rol === 'BODEGUERO') && (S.d.config || {}).inv_inicial_cerrado !== 'true';
+const navTabs = () => {
+  if (!operativo()) return [['inicio','Inicio'],['productos','Productos'],['bodegas','Bodegas'],['catalogos','Catálogos'],['ajustes','Ajustes']];
+  const t = [];
+  if (invChips().length) t.push(['inventario', 'Inventario']);
+  if (usaPV() && can('ventas_ver')) t.push(['ventas', 'Ventas']);
+  if (can('compras_ver')) t.push(['compras', 'Compras']);
+  if (usaProd() && can('prod_ver')) t.push(['produccion', 'Producción']);
+  t.push(['mas', 'Más']);
+  return t;
+};
+/** Secciones de Inventario que este rol puede abrir. */
+const invChips = () => [['res', 'Resumen', 1], ['ex', 'Existencias', can('inv_ver')], ['mov', 'Movimientos', can('mov_ver')], ['tr', 'Traslados', can('tras_ver')], ['aj', 'Ajustes', can('aj_ver')], ['doc', 'Documentos', can('doc_ver')], ['rep', 'Reportes', can('rep_ver')], ['ter', 'En terceros', usaProd() && can('prod_ver')]].filter(c => c[2]).map(c => [c[0], c[1]]);
+const primeraTab = () => adm() && !basicoOk() ? 'inicio' : (navTabs()[0] || ['mas'])[0];
+const puedeCargar = () => can('inv_inicial') && (S.d.config || {}).inv_inicial_cerrado !== 'true';
 function vMas() {
-  const it = [['productos','Productos','Lo que compras, fabricas o vendes'],['bodegas','Bodegas','Dónde guardas el inventario'],['catalogos','Catálogos','Categorías, unidades, proveedores y clientes'],['ajustes','Ajustes','Funcionamiento, equipo y campos propios'], ...(adm() ? [['inicio','Configuración inicial','Guía paso a paso']] : [])];
+  const it = [['productos','Productos','Lo que compras, fabricas o vendes'],['bodegas','Bodegas','Dónde guardas el inventario'],['catalogos','Catálogos','Categorías, unidades, proveedores y clientes'],['ajustes','Ajustes','Funcionamiento, equipo, permisos y campos propios'], ...(adm() ? [['inicio','Configuración inicial','Guía paso a paso']] : [])];
   return it.map(([k, t, d]) => `<button class="item" data-a="tab" data-p="${k}"><span><b>${t}</b><div class="sub">${d}</div></span><span class="sub">›</span></button>`).join('') + '<div class="btns"><button class="btn" data-a="salir">Cerrar sesión</button></div>';
 }
 function vShell() {
   const nav = navTabs(), T = TABS.find(t => t[0] === S.tab) || TABS.find(t => t[0] === nav[0][0]);
   const body = { inicio: vInicio, inventario: vInv, ventas: vVentas, compras: vCompras, produccion: vProduccion, productos: vProd, bodegas: vBod, catalogos: vCat, ajustes: vAj, mas: vMas }[T[0]]();
-  const fab = (adm() && (['productos','bodegas','catalogos'].includes(T[0]) || (T[0] === 'ajustes' && S.aj !== 'func'))) || (T[0] === 'inventario' && fabInv()) || (T[0] === 'ventas' && puedeVender()) || (T[0] === 'compras' && puedeComprar()) || (T[0] === 'produccion' && puedeProducir());
+  const fab = (T[0] === 'productos' && can('productos_editar')) || (T[0] === 'catalogos' && puedeEditarEnt(S.sub)) || (adm() && (T[0] === 'bodegas' || (T[0] === 'ajustes' && !['func', 'permisos', 'cuenta'].includes(S.aj)))) || (T[0] === 'inventario' && fabInv()) || (T[0] === 'ventas' && puedeVender()) || (T[0] === 'compras' && puedeComprar()) || (T[0] === 'produccion' && puedeProducir());
   const activo = k => operativo() && k === 'mas' ? GRUPO_MAS.includes(T[0]) : T[0] === k;
   return `<div class="app"><header><div class="top"><div><h1>${esc(T[2])}</h1><div class="sub">${esc(S.emp.nombre)} · ${esc(T[3])}</div></div><button class="rf" data-a="refrescar" aria-label="Actualizar datos" title="Actualizar datos">↻</button></div></header><main>${body}</main></div>
     ${fab ? '<button class="fab" data-a="nuevo" aria-label="Nuevo">+</button>' : ''}
@@ -568,7 +601,8 @@ function leerFilas(pre) {
 }
 async function recargarInv() {
   if (S.mv) S.mv.datos = null;
-  [S.d.stock, S.d.movs, S.d.productos, S.d.recetas, S.d.compras, S.d.prod, S.d.bodegas, S.d.traslados, S.d.ventas, S.d.ajustes] = await Promise.all([api('stock.listar'), api('movimientos.listar'), api('maestro.listar', { entidad: 'productos' }), api('recetas.listar'), api('compras.listar'), api('produccion.listar'), api('bodegas.listar'), api('traslados.listar'), api('ventas.listar'), api('ajustes.listar')]);
+  S.perm = await api('permisos.mios'); // si el administrador cambió los permisos, se aplican al actualizar
+  [S.d.stock, S.d.movs, S.d.productos, S.d.recetas, S.d.compras, S.d.prod, S.d.bodegas, S.d.traslados, S.d.ventas, S.d.ajustes] = await Promise.all([pedir('inv_ver', 'stock.listar', {}, { stock: [], lotes: [] }), pedir('mov_ver', 'movimientos.listar', {}, []), api('maestro.listar', { entidad: 'productos' }), pedir(['prod_ver', 'productos_editar'], 'recetas.listar', {}, []), pedir('compras_ver', 'compras.listar', {}, []), pedir('prod_ver', 'produccion.listar', {}, []), api('bodegas.listar'), pedir('tras_ver', 'traslados.listar', {}, []), pedir('ventas_ver', 'ventas.listar', {}, []), pedir('aj_ver', 'ajustes.listar', {}, [])]);
 }
 function refrescarBodegasIni() {
   const s = $('#si_bod'); if (!s) return;
@@ -643,7 +677,7 @@ async function cargarMovs() {
 }
 function resMovs() {
   const D = S.mv.datos; if (!D) return '';
-  const kp = `<div class="kpis kpis3"><div class="kpi"><b>${D.totales.n}</b><span>Movimientos</span></div><div class="kpi"><b>${fmt(D.totales.valor_entradas)}</b><span>Valor que entró</span></div><div class="kpi"><b>${fmt(D.totales.valor_salidas)}</b><span>Valor que salió</span></div></div>`;
+  const kp = `<div class="kpis kpis3"><div class="kpi"><b>${D.totales.n}</b><span>Movimientos</span></div>${can('costos_ver') ? `<div class="kpi"><b>${fmt(D.totales.valor_entradas)}</b><span>Valor que entró</span></div><div class="kpi"><b>${fmt(D.totales.valor_salidas)}</b><span>Valor que salió</span></div>` : ''}</div>`;
   const vista = `<div class="chips"><button class="chip ${S.mv.vista === 'prod' ? 'on' : ''}" data-a="mvvista" data-p="prod">Por producto (${D.productos.length})</button><button class="chip ${S.mv.vista === 'doc' ? 'on' : ''}" data-a="mvvista" data-p="doc">Documentos (${D.movs.length})</button></div>`;
   const cuerpo = S.mv.vista === 'doc' ? `<input id="qm" type="search" placeholder="Buscar por documento, producto o persona. Ej.: CV-000001"><div id="lista_m">${listaMovs()}</div>`
     : D.productos.length ? D.productos.map(p => `<button class="item" data-a="mvprod" data-p="${esc(p.producto_id)}"><span><b>${esc(p.nombre)}</b>${p.sku ? ' · ' + esc(p.sku) : ''}
@@ -666,7 +700,7 @@ function mvProd(pid) {
   abrir(`<h2>${esc(p.nombre)}</h2><div class="sub">${esc(p.sku)} · del ${esc(S.mv.desde || 'inicio')} al ${esc(S.mv.hasta)}${S.mv.bod ? ' · ' + esc(nom('bodegas', S.mv.bod)) : ' · todas las bodegas'}</div>
     <div class="kpis kpis3" style="margin-top:12px"><div class="kpi"><b>${nf(p.saldo_ini)}</b><span>Saldo inicial</span></div><div class="kpi"><b>${nf(p.saldo_fin)}</b><span>Saldo final (${esc(p.unidad)})</span></div><div class="kpi"><b>${p.n}</b><span>Movimientos</span></div></div>
     <h2 style="margin-top:16px">Qué pasó</h2>${Object.keys(p.tipos).map(t => `<div class="bd"><span>${esc(TIPO_MOV[t] || t)}</span><b class="${p.tipos[t] > 0 ? 'mas' : 'menos'}">${p.tipos[t] > 0 ? '+' : ''}${nf(p.tipos[t])} ${esc(p.unidad)}</b></div>`).join('')}
-    <div class="bd"><span>Valor que entró</span><b>${fmt(p.valor_entradas)} ${esc(moneda())}</b></div><div class="bd"><span>Valor que salió</span><b>${fmt(p.valor_salidas)} ${esc(moneda())}</b></div>
+    ${can('costos_ver') ? `<div class="bd"><span>Valor que entró</span><b>${fmt(p.valor_entradas)} ${esc(moneda())}</b></div><div class="bd"><span>Valor que salió</span><b>${fmt(p.valor_salidas)} ${esc(moneda())}</b></div>` : ''}
     <h2 style="margin-top:16px">Documentos del período</h2>${ls.slice(0, 40).map(m => { const l = m.lineas.filter(x => x.producto_id === pid).reduce((a, x) => a + x.signo * x.cantidad, 0);
       return `<button class="item" data-a="movdet" data-p="${esc(m.id)}"><span><b>${esc(TIPO_MOV[m.tipo] || m.tipo)}</b> · ${esc(m.numero)}<div class="sub">${esc(fechaCorta(m.fecha))}${m.usuario ? ' · ' + esc(m.usuario) : ''}</div></span><b class="${l > 0 ? 'mas' : 'menos'}">${l > 0 ? '+' : ''}${nf(l)}</b></button>`; }).join('') || '<div class="empty">Sin documentos.</div>'}
     <div class="btns"><button class="btn" data-a="x">Cerrar</button><button class="btn pri" data-a="kardex" data-p="${esc(pid)}">Ver kardex completo</button></div>`);
@@ -680,12 +714,13 @@ function vInv() {
   const banner = !cerrado && !hayIni && (S.d.productos || []).length && puedeCargar() ? `<div class="ia"><b>Carga tu stock inicial</b>
     <small class="ej">Todo inventario empieza con las existencias que ya tienes hoy. Regístralas por bodega; desde ahí el sistema lleva el control.</small>
     <div class="btns"><button class="btn mini" data-a="nuevo">Cargar stock inicial</button></div></div>` : '';
-  const chips = `<div class="chips">${[['res', 'Resumen'], ['ex', 'Existencias'], ['mov', 'Movimientos'], ['tr', 'Traslados'], ['aj', 'Ajustes'], ['doc', 'Documentos'], ['rep', 'Reportes'], ...(usaProd() ? [['ter', 'En terceros']] : [])].map(([k, l]) => `<button class="chip ${S.inv === k ? 'on' : ''}" data-a="invsub" data-p="${k}">${l}</button>`).join('')}</div>`;
+  const IC = invChips(); if (!IC.some(c => c[0] === S.inv)) S.inv = (IC[0] || ['res'])[0];
+  const chips = `<div class="chips">${IC.map(([k, l]) => `<button class="chip ${S.inv === k ? 'on' : ''}" data-a="invsub" data-p="${k}">${l}</button>`).join('')}</div>`;
   return banner + chips + (S.inv === 'res' ? vResumen() : S.inv === 'mov' ? vMovs() : S.inv === 'tr' ? vTraslados() : S.inv === 'aj' ? vAjustes() : S.inv === 'doc' ? vDocs() : S.inv === 'rep' ? vRep() : S.inv === 'ter' ? vTer() : `<input id="qi" type="search" placeholder="Buscar producto. Ej.: harina"><div id="lista_i">${listaExist()}</div>`);
 }
 function stockDet(pid) {
   const p = (S.d.productos || []).find(x => x.id === pid), st = ((S.d.stock || {}).stock || []).filter(s => s.producto_id === pid), lotes = (S.d.stock || {}).lotes || [];
-  abrir(`<h2>${esc(p.nombre)}</h2><div class="sub">${esc(p.sku)} · costo promedio ${p.costo_promedio || 0}</div>
+  abrir(`<h2>${esc(p.nombre)}</h2><div class="sub">${esc(p.sku)}${can('costos_ver') ? ' · costo promedio ' + (p.costo_promedio || 0) : ''}</div>
     <div style="margin-top:10px">${st.length ? st.map(s => { const l = lotes.find(x => x.id === s.lote_id);
       return `<div class="bd"><span>${esc(nom('bodegas', s.bodega_id))}${l ? `<div class="sub">Lote ${esc(l.codigo_lote)}${l.fecha_vencimiento ? ' · vence ' + esc(l.fecha_vencimiento) : ''}</div>` : ''}</span><b>${s.cantidad} ${esc(unidadCod(p))}</b></div>`; }).join('') : '<div class="empty">Sin existencias todavía.</div>'}</div>
     <div class="btns"><button class="btn" data-a="x">Cerrar</button><button class="btn pri" data-a="kardex" data-p="${esc(pid)}">Ver kardex</button></div>`);
@@ -703,7 +738,7 @@ function movDet(id) {
     <div style="margin-top:10px">${m.lineas.map(l => { const lo = lotes.find(x => x.id === l.lote_id);
       return `<div class="bd"><span>${esc(nom('productos', l.producto_id))}<div class="sub">${esc(nom('bodegas', l.bodega_id))}${lo ? ' · lote ' + esc(lo.codigo_lote) : ''}</div></span><b>${l.signo > 0 ? '+' : '−'}${l.cantidad}</b></div>`; }).join('')}</div>
     <button class="btn" style="margin-top:12px" data-a="docnum" data-p="${esc(m.numero)}">📄 Ver documento / PDF</button>
-    ${m.estado === 'ANULADO' ? '<div class="sub" style="margin-top:10px"><b>Este movimiento está anulado.</b></div>' : adm() && ['ENTRADA_INICIAL', 'ENTRADA_COMPRA', 'SALIDA_VENTA'].includes(m.tipo)
+    ${m.estado === 'ANULADO' ? '<div class="sub" style="margin-top:10px"><b>Este movimiento está anulado.</b></div>' : can('inv_anular') && ['ENTRADA_INICIAL', 'ENTRADA_COMPRA', 'SALIDA_VENTA'].includes(m.tipo)
       ? `${campo({ id:'an_motivo', l:'Motivo de la anulación', ej:'Cantidad mal digitada', ay:'Se crea un movimiento inverso; el original queda en el historial.' })}<button class="link peligro" data-a="anularya" data-p="${esc(m.id)}">Anular este movimiento</button>` : ''}
     <div class="btns"><button class="btn" data-a="x">Cerrar</button></div>`);
 }
@@ -758,10 +793,10 @@ function ocDet(id) {
     <div style="margin-top:10px">${o.detalle.map(l => `<div class="bd"><span>${esc(nom('productos', l.producto_id))}<div class="sub">Pedido ${l.cantidad} · recibido ${l.recibido} · ${fmt(l.costo)} c/u</div></span><b>${fmt(l.cantidad * l.costo)}</b></div>`).join('')}
       <div class="bd"><span><b>Total</b></span><b>${fmt(o.total)} ${esc(moneda())}</b></div></div>
     ${recs.length ? `<div class="sub" style="margin-top:10px">Recepciones: ${recs.map(m => esc(m.numero) + (m.estado === 'ANULADO' ? ' (anulada)' : '')).join(', ')}</div>` : ''}
-    ${adm() && sinRecibir ? campo({ id:'oc_motivo', l:'Motivo (para rechazar o anular)', ej:'Proveedor sin existencias' }) : ''}
-    <div class="btns">${adm() && o.estado === 'SOLICITADA' ? `<button class="btn pri" data-a="ocaprobar" data-p="${esc(o.id)}|1">Aprobar</button><button class="btn" data-a="ocaprobar" data-p="${esc(o.id)}|0">Rechazar</button>` : ''}
-      ${abierta && (adm() || S.emp.rol === 'BODEGUERO') ? `<button class="btn pri" data-a="ocrecibir" data-p="${esc(o.id)}">Recibir mercancía</button>` : ''}</div>
-    ${adm() && sinRecibir ? `<button class="link peligro" data-a="ocanular" data-p="${esc(o.id)}">Anular esta compra</button>` : ''}
+    ${(can('compras_anular') || can('compras_aprobar')) && sinRecibir ? campo({ id:'oc_motivo', l:'Motivo (para rechazar o anular)', ej:'Proveedor sin existencias' }) : ''}
+    <div class="btns">${can('compras_aprobar') && o.estado === 'SOLICITADA' ? `<button class="btn pri" data-a="ocaprobar" data-p="${esc(o.id)}|1">Aprobar</button><button class="btn" data-a="ocaprobar" data-p="${esc(o.id)}|0">Rechazar</button>` : ''}
+      ${abierta && can('compras_recibir') ? `<button class="btn pri" data-a="ocrecibir" data-p="${esc(o.id)}">Recibir mercancía</button>` : ''}</div>
+    ${can('compras_anular') && sinRecibir ? `<button class="link peligro" data-a="ocanular" data-p="${esc(o.id)}">Anular esta compra</button>` : ''}
     ${abierta || o.estado === 'RECIBIDA' ? '<small class="ej">Si una recepción se registró mal, anúlala en Inventario → Movimientos y vuelve a recibir.</small>' : ''}
     <div class="btns"><button class="btn" data-a="x">Cerrar</button></div>`);
 }
@@ -835,10 +870,10 @@ function opDet(id) {
     ${o.estado === 'CERRADA' && res ? `<h2 style="margin-top:14px">Control de materiales</h2><small class="ej">Lo consumido se compara con lo que la receta esperaba para lo producido más la merma.</small>
       ${res.map(r => { const pc = nombreC(r.componente_id), dif = r.consumido - r.esperado, alerta = r.esperado > 0 && Math.abs(dif) > r.esperado * 0.05;
         return `<div class="bd"><span>${esc(pc.nombre)}<div class="sub">Enviado ${r.enviado} ${esc(unidadCod(pc))} · devuelto ${r.devuelto} ${esc(unidadCod(pc))}</div></span><span class="${alerta ? 'err' : ''}" style="text-align:right">Consumido <b>${r.consumido} ${esc(unidadCod(pc))}</b><div class="sub">esperado ${r.esperado} ${esc(unidadCod(pc))}${alerta ? ' · ' + (dif > 0 ? 'usó ' + fmt(dif) + ' ' + unidadCod(pc) + ' de más' : 'usó ' + fmt(-dif) + ' ' + unidadCod(pc) + ' de menos') : ''}</div></span></div>`; }).join('')}` : ''}
-    ${(adm() && o.estado === 'SOLICITADA') || ((adm() || rol === 'PRODUCCION') && pasoAnular) ? campo({ id:'op_motivo', l:'Motivo (para rechazar o anular)', ej:'Falta definir la receta' }) : ''}
-    <div class="btns">${adm() && o.estado === 'SOLICITADA' ? `<button class="btn pri" data-a="opaprobar" data-p="${esc(o.id)}|1">Aprobar solicitud</button><button class="btn" data-a="opaprobar" data-p="${esc(o.id)}|0">Rechazar</button>` : ''}
-      ${o.estado === 'APROBADA' && (adm() || rol === 'BODEGUERO') ? `<button class="btn pri" data-a="opdespachar" data-p="${esc(o.id)}">${mq ? 'Enviar materiales al maquilador' : 'Despachar materiales'}</button>` : ''}</div>
-    ${o.estado === 'DESPACHADA' && (adm() || rol === 'PRODUCCION') ? `<h2 style="margin-top:14px">${mq ? 'Recibir el producto del maquilador' : 'Registrar la producción'}</h2>
+    ${(can('prod_aprobar') && o.estado === 'SOLICITADA') || (can('prod_anular') && pasoAnular) ? campo({ id:'op_motivo', l:'Motivo (para rechazar o anular)', ej:'Falta definir la receta' }) : ''}
+    <div class="btns">${can('prod_aprobar') && o.estado === 'SOLICITADA' ? `<button class="btn pri" data-a="opaprobar" data-p="${esc(o.id)}|1">Aprobar solicitud</button><button class="btn" data-a="opaprobar" data-p="${esc(o.id)}|0">Rechazar</button>` : ''}
+      ${o.estado === 'APROBADA' && can('prod_despachar') ? `<button class="btn pri" data-a="opdespachar" data-p="${esc(o.id)}">${mq ? 'Enviar materiales al maquilador' : 'Despachar materiales'}</button>` : ''}</div>
+    ${o.estado === 'DESPACHADA' && can('prod_cerrar') ? `<h2 style="margin-top:14px">${mq ? 'Recibir el producto del maquilador' : 'Registrar la producción'}</h2>
       ${campo({ id:'op_prod', l:'Cantidad producida', t:'num', r:1, ej:'19', ay:mq ? 'Unidades buenas que entrega el maquilador. Escribe 0 si lo devolvió todo.' : 'Unidades buenas que ingresan a la bodega.' }, o.cantidad_planificada)}
       ${campo({ id:'op_merma', l:'Merma (unidades perdidas)', t:'num', ej:'1' })}
       ${mq ? `<h2 style="margin-top:14px">Material que devolvió el maquilador</h2><small class="ej">Lo que no esté devuelto se toma como consumido. Si no devolvió nada, déjalo en 0.</small>
@@ -848,7 +883,7 @@ function opDet(id) {
       ${campo({ id:'op_venc', l:'Vencimiento' + (p.maneja_vencimiento ? '' : ' (si aplica)'), t:'date', r:p.maneja_vencimiento, ej:'2026-12-30' })}
       ${campo({ id:'op_notas', l:'Notas', ej:'Salió un lote pequeño' })}
       <div class="btns"><button class="btn pri" data-a="opcerrar" data-p="${esc(o.id)}">${mq ? 'Registrar recepción' : 'Registrar producción'}</button></div>` : ''}
-    ${(adm() || rol === 'PRODUCCION') && pasoAnular ? `<button class="link peligro" data-a="opanular" data-p="${esc(o.id)}">Anular esta orden</button>` : ''}
+    ${can('prod_anular') && pasoAnular ? `<button class="link peligro" data-a="opanular" data-p="${esc(o.id)}">Anular esta orden</button>` : ''}
     ${o.estado === 'DESPACHADA' ? `<small class="ej">${mq ? 'Ya se enviaron materiales: la orden se cierra al recibir lo producido y lo que devuelva el maquilador.' : 'Ya se despacharon materiales: la orden se cierra registrando lo que se produjo.'}</small>` : ''}
     <div class="btns"><button class="btn" data-a="x">Cerrar</button></div>`);
 }
@@ -867,9 +902,9 @@ function vTer() {
 
 /* ===== Traslados entre bodegas: solicitado → en tránsito → recibido ===== */
 const EST_TR = { SOLICITADO:'Solicitado', EN_TRANSITO:'En tránsito', RECIBIDO:'Recibido', ANULADO:'Anulado' };
-const puedeMover = () => ['ADMIN', 'BODEGUERO'].includes(S.emp.rol);
-const puedeVender = () => ['ADMIN', 'VENDEDOR'].includes(S.emp.rol);
-const fabInv = () => S.inv === 'ex' ? puedeCargar() : ['tr', 'aj'].includes(S.inv) ? puedeMover() : false;
+const puedeMover = () => canAny('tras_crear', 'aj_crear');
+const puedeVender = () => can('ventas_crear');
+const fabInv = () => S.inv === 'ex' ? puedeCargar() : S.inv === 'tr' ? can('tras_crear') : S.inv === 'aj' ? can('aj_crear') : false;
 const stockEn = (pid, bid) => ((S.d.stock || {}).stock || []).filter(s => s.producto_id === pid && s.bodega_id === bid).reduce((a, s) => a + Number(s.cantidad), 0);
 const pvActivos = () => (S.d.puntos_venta || []).filter(on);
 const trOpts = () => {
@@ -902,10 +937,10 @@ function trDet(id) {
       return `<div class="bd"><span>${esc(p.nombre)}</span><span>Pedido <b>${l.cantidad}</b> ${esc(unidadCod(p))}${t.estado !== 'SOLICITADO' ? ` · recibido <b>${l.recibido}</b>` : ''}</span></div>`; }).join('')}</div>
     ${docs.length ? `<div class="sub" style="margin-top:10px">Documentos: ${docs.map(m => esc((TIPO_MOV[m.tipo] || m.tipo) + ' ' + m.numero)).join(' · ')}</div>` : ''}
     ${t.estado === 'EN_TRANSITO' ? '<div class="sub" style="margin-top:8px">La mercancía está <b>en tránsito</b>: ya salió del origen y todavía no está en el destino. Puedes recibirla en partes.</div>' : ''}
-    ${puedeMover() && abierto ? campo({ id:'tr_motivo', l:'Motivo (para anular)', ej:'Se pidió por error', ay: t.estado === 'EN_TRANSITO' ? 'Si anulas, lo que no se haya recibido regresa a la bodega de origen.' : '' }) : ''}
-    <div class="btns">${puedeMover() && t.estado === 'SOLICITADO' ? `<button class="btn pri" data-a="trdespachar" data-p="${esc(t.id)}">Despachar (guía de remisión)</button>` : ''}
-      ${puedeMover() && t.estado === 'EN_TRANSITO' ? `<button class="btn pri" data-a="trrecibir" data-p="${esc(t.id)}">Recibir en la bodega</button>` : ''}</div>
-    ${puedeMover() && abierto ? `<button class="link peligro" data-a="tranular" data-p="${esc(t.id)}">Anular este traslado</button>` : ''}
+    ${can('tras_crear') && abierto ? campo({ id:'tr_motivo', l:'Motivo (para anular)', ej:'Se pidió por error', ay: t.estado === 'EN_TRANSITO' ? 'Si anulas, lo que no se haya recibido regresa a la bodega de origen.' : '' }) : ''}
+    <div class="btns">${can('tras_despachar') && t.estado === 'SOLICITADO' ? `<button class="btn pri" data-a="trdespachar" data-p="${esc(t.id)}">Despachar (guía de remisión)</button>` : ''}
+      ${can('tras_recibir') && t.estado === 'EN_TRANSITO' ? `<button class="btn pri" data-a="trrecibir" data-p="${esc(t.id)}">Recibir en la bodega</button>` : ''}</div>
+    ${can('tras_crear') && abierto ? `<button class="link peligro" data-a="tranular" data-p="${esc(t.id)}">Anular este traslado</button>` : ''}
     <div class="btns"><button class="btn" data-a="x">Cerrar</button></div>`);
 }
 function formRecepTr(id) {
@@ -958,9 +993,9 @@ function vtDet(id) {
     <div style="margin-top:10px">${v.detalle.map(l => `<div class="bd"><span>${esc(nom('productos', l.producto_id))}<div class="sub">${l.cantidad} × ${fmt(l.precio)}${l.devuelto ? ' · devueltos ' + l.devuelto : ''}</div></span><b>${fmt(l.cantidad * l.precio)}</b></div>`).join('')}
       ${Number(v.descuento) ? `<div class="bd"><span>Descuento</span><b>−${fmt(v.descuento)}</b></div>` : ''}<div class="bd"><span><b>Total</b></span><b>${fmt(v.total)} ${esc(moneda())}</b></div></div>
     ${docs.length ? `<div class="sub" style="margin-top:10px">Documentos: ${docs.map(m => esc((TIPO_MOV[m.tipo] || m.tipo) + ' ' + m.numero)).join(' · ')}</div>` : ''}
-    ${adm() && v.estado === 'CONFIRMADA' && !hayDev ? campo({ id:'vt_motivo', l:'Motivo (para anular la venta)', ej:'Error de digitación' }) : ''}
-    <div class="btns">${puedeVender() && ['CONFIRMADA', 'DEVUELTA_PARCIAL'].includes(v.estado) ? `<button class="btn pri" data-a="vtdevolver" data-p="${esc(v.id)}">Registrar devolución</button>` : ''}</div>
-    ${adm() && v.estado === 'CONFIRMADA' && !hayDev ? `<button class="link peligro" data-a="vtanular" data-p="${esc(v.id)}">Anular esta venta</button>` : ''}
+    ${can('ventas_anular') && v.estado === 'CONFIRMADA' && !hayDev ? campo({ id:'vt_motivo', l:'Motivo (para anular la venta)', ej:'Error de digitación' }) : ''}
+    <div class="btns">${can('ventas_devolver') && ['CONFIRMADA', 'DEVUELTA_PARCIAL'].includes(v.estado) ? `<button class="btn pri" data-a="vtdevolver" data-p="${esc(v.id)}">Registrar devolución</button>` : ''}</div>
+    ${can('ventas_anular') && v.estado === 'CONFIRMADA' && !hayDev ? `<button class="link peligro" data-a="vtanular" data-p="${esc(v.id)}">Anular esta venta</button>` : ''}
     <div class="btns"><button class="btn" data-a="x">Cerrar</button></div>`);
 }
 function formDevolucion(id) {
@@ -1008,7 +1043,7 @@ function ajDet(id) {
     <div class="sub">${EST_AJ[a.estado]} · ${esc(nom('bodegas', a.bodega_id))} · ${esc(fechaCorta(a.fecha))}<br>${esc(a.motivo)}</div>
     <div style="margin-top:10px">${a.detalle.map(l => `<div class="bd"><span>${esc(nom('productos', l.producto_id))}${l.sistema !== undefined && l.sistema !== null ? `<div class="sub">Sistema ${l.sistema} · contado ${l.conteo}</div>` : ''}</span><b>${l.signo > 0 ? '+' : '−'}${l.cantidad}</b></div>`).join('')}</div>
     ${res.neg || res.pos ? `<div class="sub" style="margin-top:10px">Actas: ${[res.neg, res.pos].filter(Boolean).map(esc).join(' · ')}</div>` : ''}${res.rechazo ? `<div class="sub" style="margin-top:10px">Motivo del rechazo: ${esc(res.rechazo)}</div>` : ''}
-    ${adm() && a.estado === 'PENDIENTE' ? `${campo({ id:'aj_motivo2', l:'Motivo (para rechazar)', ej:'Hay que volver a contar' })}
+    ${can('aj_aprobar') && a.estado === 'PENDIENTE' ? `${campo({ id:'aj_motivo2', l:'Motivo (para rechazar)', ej:'Hay que volver a contar' })}
       <div class="btns"><button class="btn pri" data-a="ajaprobar" data-p="${esc(a.id)}|1">Aprobar y aplicar</button><button class="btn" data-a="ajaprobar" data-p="${esc(a.id)}|0">Rechazar</button></div>` : ''}
     <div class="btns"><button class="btn" data-a="x">Cerrar</button></div>`);
 }
@@ -1026,21 +1061,23 @@ const vacio = (m, L0, msg) => `<div class="empty">${L0.length ? 'No hay nada con
 const diasPara = f => Math.ceil((new Date(f + 'T00:00:00') - new Date(new Date().toDateString())) / 86400000);
 function vResumen() {
   const D = S.d, rol = S.emp.rol, hoy = new Date().toDateString(), n = (arr, ok) => (arr || []).filter(x => ok.includes(x.estado)).length, kp = [];
-  if (usaPV() && puedeVender()) { const vs = (D.ventas || []).filter(v => v.estado !== 'ANULADA' && new Date(v.fecha).toDateString() === hoy); kp.push([fmt(vs.reduce((a, v) => a + Number(v.total), 0)), `Ventas de hoy · ${vs.length}`, 'ventas']); }
-  if (adm()) { kp.push([n(D.compras, ['SOLICITADA']), 'Compras por aprobar', 'compras', n(D.compras, ['SOLICITADA']) > 0]); kp.push([n(D.ajustes, ['PENDIENTE']), 'Ajustes por aprobar', 'inventario|aj', n(D.ajustes, ['PENDIENTE']) > 0]);
-    if (usaProd()) kp.push([n(D.prod, ['SOLICITADA']), 'Órdenes por aprobar', 'produccion', n(D.prod, ['SOLICITADA']) > 0]); }
-  if (puedeMover() && rol !== 'VENDEDOR') { kp.push([n(D.compras, ['APROBADA', 'RECIBIDA_PARCIAL']), 'Compras por recibir', 'compras']); kp.push([n(D.traslados, ['SOLICITADO']), 'Traslados por despachar', 'inventario|tr']); kp.push([n(D.traslados, ['EN_TRANSITO']), 'Traslados en tránsito', 'inventario|tr']); }
-  if (usaProd() && puedeProducir()) kp.push([n(D.prod, ['APROBADA', 'DESPACHADA']), 'Producción en curso', 'produccion']);
+  if (usaPV() && can('ventas_ver')) { const vs = (D.ventas || []).filter(v => v.estado !== 'ANULADA' && new Date(v.fecha).toDateString() === hoy); kp.push([fmt(vs.reduce((a, v) => a + Number(v.total), 0)), `Ventas de hoy · ${vs.length}`, 'ventas']); }
+  { if (can('compras_aprobar')) kp.push([n(D.compras, ['SOLICITADA']), 'Compras por aprobar', 'compras', n(D.compras, ['SOLICITADA']) > 0]); if (can('aj_aprobar')) kp.push([n(D.ajustes, ['PENDIENTE']), 'Ajustes por aprobar', 'inventario|aj', n(D.ajustes, ['PENDIENTE']) > 0]);
+    if (usaProd() && can('prod_aprobar')) kp.push([n(D.prod, ['SOLICITADA']), 'Órdenes por aprobar', 'produccion', n(D.prod, ['SOLICITADA']) > 0]); }
+  if (can('compras_recibir')) kp.push([n(D.compras, ['APROBADA', 'RECIBIDA_PARCIAL']), 'Compras por recibir', 'compras']);
+  if (can('tras_despachar')) kp.push([n(D.traslados, ['SOLICITADO']), 'Traslados por despachar', 'inventario|tr']);
+  if (can('tras_recibir')) kp.push([n(D.traslados, ['EN_TRANSITO']), 'Traslados en tránsito', 'inventario|tr']);
+  if (usaProd() && canAny('prod_cerrar', 'prod_despachar')) kp.push([n(D.prod, ['APROBADA', 'DESPACHADA']), 'Producción en curso', 'produccion']);
   const st = (D.stock || {}).stock || [], lotes = (D.stock || {}).lotes || [];
   const bajos = (D.productos || []).filter(p => on(p) && Number(p.stock_minimo) > 0).map(p => ({ p, tot: st.filter(s => s.producto_id === p.id).reduce((a, s) => a + Number(s.cantidad), 0) })).filter(x => x.tot <= Number(x.p.stock_minimo)).sort((a, b) => a.tot - b.tot).slice(0, 6);
   const venc = st.map(s => ({ s, l: lotes.find(x => x.id === s.lote_id) })).filter(x => x.l && x.l.fecha_vencimiento && Number(x.s.cantidad) > 0).map(x => ({ ...x, dias: diasPara(x.l.fecha_vencimiento) })).filter(x => x.dias <= 30).sort((a, b) => a.dias - b.dias).slice(0, 8);
   const rap = [usaPV() && puedeVender() ? ['venta', '🛒', 'Vender'] : null, puedeComprar() ? ['compra', '📥', 'Comprar'] : null, usaProd() && puedeProducir() ? ['prod', '🏭', 'Producir'] : null,
-    puedeMover() ? ['traslado', '🔁', 'Trasladar'] : null, (puedeMover() || adm()) ? ['ajuste', '🛠', 'Ajustar'] : null].filter(Boolean);
+    can('tras_crear') ? ['traslado', '🔁', 'Trasladar'] : null, can('aj_crear') ? ['ajuste', '🛠', 'Ajustar'] : null].filter(Boolean);
   return (rap.length ? `<div class="rapidos">${rap.map(r => `<button class="rap" data-a="rapido" data-p="${r[0]}"><span>${r[1]}</span>${r[2]}</button>`).join('')}</div>` : '') + `<div class="kpis">${kp.map(k => `<button class="kpi ${k[3] ? 'alerta' : ''}" data-a="ir" data-p="${k[2]}"><b>${esc(k[0])}</b><span>${esc(k[1])}</span></button>`).join('')}</div>
-    <h2 style="margin-top:22px">Alertas</h2>
+    ${can('inv_ver') ? '<h2 style="margin-top:22px">Alertas</h2>' : ''}
     ${bajos.length ? `<div class="sub" style="margin-top:6px">Por reponer</div>${bajos.map(x => `<div class="al"><span>${esc(x.p.nombre)}<div class="sub">mínimo ${x.p.stock_minimo} ${esc(unidadCod(x.p))}</div></span><b class="${x.tot <= 0 ? 'err' : ''}" style="color:${x.tot <= 0 ? 'var(--bad)' : 'var(--warn)'}">${x.tot} ${esc(unidadCod(x.p))}</b></div>`).join('')}` : ''}
     ${venc.length ? `<div class="sub" style="margin-top:12px">Vencimientos</div>${venc.map(x => `<div class="al"><span>${esc(nom('productos', x.s.producto_id))}<div class="sub">Lote ${esc(x.l.codigo_lote)} · ${esc(nom('bodegas', x.s.bodega_id))} · ${x.s.cantidad}</div></span><b style="color:${x.dias < 0 ? 'var(--bad)' : 'var(--warn)'}">${x.dias < 0 ? 'Vencido hace ' + (-x.dias) + ' d' : x.dias === 0 ? 'Vence hoy' : 'Vence en ' + x.dias + ' d'}</b></div>`).join('')}` : ''}
-    ${bajos.length || venc.length ? '' : '<div class="empty">✓ Sin alertas: nada por reponer ni por vencer en los próximos 30 días.</div>'}`;
+    ${!can('inv_ver') || bajos.length || venc.length ? '' : '<div class="empty">✓ Sin alertas: nada por reponer ni por vencer en los próximos 30 días.</div>'}`;
 }
 
 /* ===== Actualizar datos, sin conexión y apariencia ===== */
@@ -1130,11 +1167,12 @@ async function entrar(e) {
   const ents = ['categorias','unidades','productos','proveedores','clientes','puntos_venta'];
   S.avisoServ = '';
   const seguro = (p, def) => p.catch(x => { S.avisoServ = x.message; return def; }); // si el servidor está desactualizado, la app igual abre
+  S.perm = adm() ? [] : await api('permisos.mios').catch(x => { S.avisoServ = x.message; return []; });
   const [bod, cfg, eq, campos, iaE, rec, stk, mov, cmp, prd, trs, vts, ajs, dir, ...r] = await Promise.all([api('bodegas.listar'), api('config.listar'), adm() ? api('equipo.listar') : [], api('campos.listar'),
-    adm() ? api('ia.estado').catch(() => ({ activa: false })) : { activa: false }, seguro(api('recetas.listar'), []), seguro(api('stock.listar'), { stock: [], lotes: [] }), seguro(api('movimientos.listar'), []), seguro(api('compras.listar'), []), seguro(api('produccion.listar'), []), seguro(api('traslados.listar'), []), seguro(api('ventas.listar'), []), seguro(api('ajustes.listar'), []), seguro(api('equipo.directorio'), []), ...ents.map(x => api('maestro.listar', { entidad: x }))]);
+    adm() ? api('ia.estado').catch(() => ({ activa: false })) : { activa: false }, seguro(pedir(['prod_ver', 'productos_editar'], 'recetas.listar', {}, []), []), seguro(pedir('inv_ver', 'stock.listar', {}, { stock: [], lotes: [] }), { stock: [], lotes: [] }), seguro(pedir('mov_ver', 'movimientos.listar', {}, []), []), seguro(pedir('compras_ver', 'compras.listar', {}, []), []), seguro(pedir('prod_ver', 'produccion.listar', {}, []), []), seguro(pedir('tras_ver', 'traslados.listar', {}, []), []), seguro(pedir('ventas_ver', 'ventas.listar', {}, []), []), seguro(pedir('aj_ver', 'ajustes.listar', {}, []), []), seguro(api('equipo.directorio'), []), ...ents.map(x => api('maestro.listar', { entidad: x }))]);
   S.ia = !!iaE.activa;
   S.d = { bodegas: bod, config: cfg, equipo: eq, campos, recetas: rec, stock: stk, movs: mov, compras: cmp, prod: prd, traslados: trs, ventas: vts, ajustes: ajs, directorio: dir }; S.ult = Date.now(); ents.forEach((x, i) => S.d[x] = r[i]);
-  S.tab = adm() && !basicoOk() ? 'inicio' : (S.emp.rol === 'VENDEDOR' && usaPV() ? 'ventas' : 'inventario'); S.aj = 'func'; cerrar(); render();
+  S.tab = primeraTab(); S.aj = 'func'; cerrar(); render();
   if (S.avisoServ) toast('El servidor está desactualizado: ' + S.avisoServ, true);
 }
 function ir([tab, sub]) { S.tab = tab; if (tab === 'inventario' && sub) S.inv = sub; if (tab === 'catalogos' && sub) S.sub = sub; if (tab === 'ajustes') S.aj = sub || 'func'; render(); }
@@ -1193,7 +1231,7 @@ const REPS = [
   ['TRAZ_ATRAS', '⏪', 'Trazabilidad hacia atrás', 'De un lote de producto: con qué materiales y de qué proveedor salió.'],
   ['TRAZ_ADELANTE', '⏩', 'Trazabilidad hacia adelante', 'De un lote de material: en qué productos terminó y a qué clientes llegó.']];
 const vRep = () => `<div class="sub" style="margin:4px 0 8px">Elige un reporte. Todos se pueden descargar o compartir en PDF.</div>` +
-  REPS.map(([k, ic, t, d]) => `<button class="item" data-a="rep" data-p="${k}"><span>${ic} <b>${esc(t)}</b><div class="sub">${esc(d)}</div></span><span class="sub">›</span></button>`).join('');
+  REPS.filter(r => r[0] !== 'VALORIZACION' || can('costos_ver')).map(([k, ic, t, d]) => `<button class="item" data-a="rep" data-p="${k}"><span>${ic} <b>${esc(t)}</b><div class="sub">${esc(d)}</div></span><span class="sub">›</span></button>`).join('');
 
 async function abrirRep(tipo) {
   S.rep = tipo; S.repDatos = null;
@@ -1283,6 +1321,12 @@ document.addEventListener('click', e => {
     else if (a === 'cambiaremp') await cargarEmpresas();
     else if (a === 'tab') { S.tab = p; render(); }
     else if (a === 'sub') { S.sub = p; render(); }
+    else if (a === 'permrol') { S.permRol = p; S.permEdit = null; render(); }
+    else if (a === 'permguardar') {
+      const L = Array.from(document.querySelectorAll('[data-perm]')).filter(x => x.checked).map(x => x.dataset.perm);
+      const r = await api('permisos.guardar', { rol: S.permRol, permisos: L }); S.permisos = null; S.permEdit = null; toast('Permisos de ' + ROLN[S.permRol] + ' guardados'); render();
+    }
+    else if (a === 'permreset') { if (!confirm('¿Volver a los permisos sugeridos para ' + ROLN[S.permRol] + '?')) return; await api('permisos.guardar', { rol: S.permRol, permisos: [], restablecer: true }); S.permisos = null; S.permEdit = null; toast('Permisos restablecidos'); render(); }
     else if (a === 'aj') { S.aj = p; render(); if (p === 'cuenta' && S.firma === undefined) { S.firma = (await api('firma.mia')).imagen; render(); } }
     else if (a === 'refrescar') { const b = $('.rf'); if (b) b.classList.add('gira'); try { await recargarTodo(); } finally { const c = $('.rf'); if (c) c.classList.remove('gira'); } }
     else if (a === 'ir') ir([p1, p2]);
@@ -1312,7 +1356,7 @@ document.addEventListener('click', e => {
       else if (S.tab === 'productos') formTipoProd();
       else formEnt(S.sub);
     }
-    else if (a === 'editar') { if (adm()) formEnt(p1, p2); }
+    else if (a === 'editar') { if (puedeEditarEnt(p1)) formEnt(p1, p2); }
     else if (a === 'editarbod') { if (adm()) formBod(p); }
     else if (a === 'eqedit') formEq(p);
     else if (a === 'campoedit') formCampo(p);
