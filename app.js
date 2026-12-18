@@ -394,6 +394,11 @@ function vFunc() {
     <select data-cfg="metodo_salida" style="width:auto" ${adm() ? '' : 'disabled'}>${opc([['FIFO','FIFO'],['FEFO','FEFO']], c.metodo_salida)}</select></div>
     <div class="btns"><button class="btn" data-a="cambiaremp">Cambiar de empresa</button><button class="btn" data-a="salir">Cerrar sesión</button></div>`;
 }
+/** Persona que tiene la sesión abierta: siempre visible arriba; al tocarla se abre «Mi cuenta». */
+function quienSoy() {
+  const n = (S.usuario && (S.usuario.nombre || S.usuario.email)) || '', ini = n.trim().split(/\s+/).slice(0, 2).map(x => x[0]).join('').toUpperCase() || '?';
+  return `<button class="yo" data-a="yo" title="${esc(n)} · ${esc(ROLN[S.emp.rol])}" aria-label="Sesión de ${esc(n)}"><span class="av">${esc(ini)}</span><span class="yt"><b>${esc(n)}</b><small>&nbsp;· ${esc(ROLN[S.emp.rol])}</small></span></button>`;
+}
 /* ===== Permisos por rol (solo administrador) ===== */
 const ROL_DESC = { BODEGUERO: 'Recibe, despacha y cuida el inventario.', PRODUCCION: 'Fabrica y pide materiales.', VENDEDOR: 'Vende en su punto de venta.', AUDITOR: 'Revisa; por defecto solo puede mirar.' };
 function vPermisos() {
@@ -452,7 +457,7 @@ function vShell() {
   const body = { inicio: vInicio, inventario: vInv, ventas: vVentas, compras: vCompras, produccion: vProduccion, productos: vProd, bodegas: vBod, catalogos: vCat, ajustes: vAj, mas: vMas }[T[0]]();
   const fab = (T[0] === 'productos' && can('productos_editar')) || (T[0] === 'catalogos' && puedeEditarEnt(S.sub)) || (adm() && (T[0] === 'bodegas' || (T[0] === 'ajustes' && !['func', 'permisos', 'cuenta'].includes(S.aj)))) || (T[0] === 'inventario' && fabInv()) || (T[0] === 'ventas' && puedeVender()) || (T[0] === 'compras' && puedeComprar()) || (T[0] === 'produccion' && puedeProducir());
   const activo = k => operativo() && k === 'mas' ? GRUPO_MAS.includes(T[0]) : T[0] === k;
-  return `<div class="app"><header><div class="top"><div><h1>${esc(T[2])}</h1><div class="sub">${esc(S.emp.nombre)} · ${esc(T[3])}</div></div><button class="rf" data-a="refrescar" aria-label="Actualizar datos" title="Actualizar datos">↻</button></div></header><main>${body}</main></div>
+  return `<div class="app"><header><div class="top"><div><h1>${esc(T[2])}</h1><div class="sub">${esc(S.emp.nombre)} · ${esc(T[3])}</div></div><button class="rf" data-a="refrescar" aria-label="Actualizar datos" title="Actualizar datos">↻</button></div>${quienSoy()}</header><main>${body}</main></div>
     ${fab ? '<button class="fab" data-a="nuevo" aria-label="Nuevo">+</button>' : ''}
     <nav>${nav.map(([k, l]) => `<button data-a="tab" data-p="${k}" class="${activo(k) ? 'on' : ''}">${l}</button>`).join('')}</nav>`;
 }
@@ -1321,6 +1326,7 @@ document.addEventListener('click', e => {
     else if (a === 'cambiaremp') await cargarEmpresas();
     else if (a === 'tab') { S.tab = p; render(); }
     else if (a === 'sub') { S.sub = p; render(); }
+    else if (a === 'yo') { S.tab = 'ajustes'; S.aj = 'cuenta'; render(); if (S.firma === undefined) { S.firma = (await api('firma.mia')).imagen; render(); } }
     else if (a === 'permrol') { S.permRol = p; S.permEdit = null; render(); }
     else if (a === 'permguardar') {
       const L = Array.from(document.querySelectorAll('[data-perm]')).filter(x => x.checked).map(x => x.dataset.perm);
