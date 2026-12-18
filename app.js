@@ -75,9 +75,15 @@ function toast(t, err) { const e = $('#toast'); e.textContent = t; e.className =
 async function run(fn) { try { await fn(); } catch (e) { toast(e.message, true); } }
 const abrir = h => {
   const sh = $('#sheet'); sh.innerHTML = '<button class="xbtn" data-a="x" aria-label="Cerrar">✕</button>' + h; $('#bg').classList.add('on'); sh.scrollTop = 0;
+  S.sucio = false;
+  if (sh.querySelector('label .rq')) { const h = sh.querySelector('h2'); if (h) h.insertAdjacentHTML('afterend', '<div class="nota-rq">Los campos con <span class="rq">*</span> son obligatorios.</div>'); }
   const f = sh.querySelector('input:not([type=hidden]):not([type=checkbox]):not([type=file]),select,textarea'); if (f && !/Mobi|Android/i.test(navigator.userAgent)) f.focus();
 };
-const cerrar = () => $('#bg').classList.remove('on');
+const cerrar = () => { S.sucio = false; $('#bg').classList.remove('on'); };
+/** Cierre pedido por la persona (✕, Esc o tocar fuera): si escribió algo sin guardar, confirma antes de perderlo. */
+const cerrarUsuario = () => { if (S.sucio && !confirm('Tienes datos escritos sin guardar. ¿Salir sin guardarlos?')) return; cerrar(); };
+document.addEventListener('input', e => { if (e.target.closest && e.target.closest('#sheet') && e.target.matches('input,select,textarea') && e.target.type !== 'search' && !/^(rp_|qd|qi)/.test(e.target.id || '')) S.sucio = true; });
+document.addEventListener('change', e => { if (e.target.closest && e.target.closest('#sheet') && e.target.matches('select') && !/^(rp_|qd|qi)/.test(e.target.id || '')) S.sucio = true; });
 const val = k => { const e = $('#' + k); return e ? (e.type === 'checkbox' ? e.checked : e.value) : ''; };
 
 /* ===== Campo de formulario con ejemplo ===== */
@@ -964,7 +970,7 @@ const ABIERTOS = { compras: ['SOLICITADA', 'APROBADA', 'RECIBIDA_PARCIAL'], prod
 const flt = m => S.flt[m] || (m === 'ventas' ? 'hoy' : 'ab');
 const chipsFlt = m => `<div class="chips">${FLT[m].map(([k, l]) => `<button class="chip ${flt(m) === k ? 'on' : ''}" data-a="flt" data-p="${m}|${k}">${l}</button>`).join('')}</div>`;
 const aplicaFlt = (m, arr) => flt(m) === 'todas' ? arr : m === 'ventas' ? arr.filter(v => new Date(v.fecha).toDateString() === new Date().toDateString()) : arr.filter(x => ABIERTOS[m].includes(x.estado));
-const vacio = (m, L0, msg) => `<div class="empty">${L0.length ? 'No hay nada con este filtro. Cambia a «' + FLT[m][1][1] + '» para ver todo el historial.' : msg}</div>`;
+const vacio = (m, L0, msg) => `<div class="empty">${L0.length ? 'No hay nada con este filtro. Cambia a «' + FLT[m][1][1] + '» para ver todo el historial.' : msg}${!L0.length && ({ ventas: puedeVender, compras: puedeComprar, produccion: puedeProducir }[m] || (() => false))() ? '<div><button class="btn pri" style="margin-top:12px" data-a="nuevo">+ Crear el primero</button></div>' : ''}</div>`;
 
 /* ===== Resumen: lo que requiere tu atención y las alertas ===== */
 const diasPara = f => Math.ceil((new Date(f + 'T00:00:00') - new Date(new Date().toDateString())) / 86400000);
@@ -978,7 +984,9 @@ function vResumen() {
   const st = (D.stock || {}).stock || [], lotes = (D.stock || {}).lotes || [];
   const bajos = (D.productos || []).filter(p => on(p) && Number(p.stock_minimo) > 0).map(p => ({ p, tot: st.filter(s => s.producto_id === p.id).reduce((a, s) => a + Number(s.cantidad), 0) })).filter(x => x.tot <= Number(x.p.stock_minimo)).sort((a, b) => a.tot - b.tot).slice(0, 6);
   const venc = st.map(s => ({ s, l: lotes.find(x => x.id === s.lote_id) })).filter(x => x.l && x.l.fecha_vencimiento && Number(x.s.cantidad) > 0).map(x => ({ ...x, dias: diasPara(x.l.fecha_vencimiento) })).filter(x => x.dias <= 30).sort((a, b) => a.dias - b.dias).slice(0, 8);
-  return `<div class="kpis">${kp.map(k => `<button class="kpi ${k[3] ? 'alerta' : ''}" data-a="ir" data-p="${k[2]}"><b>${esc(k[0])}</b><span>${esc(k[1])}</span></button>`).join('')}</div>
+  const rap = [usaPV() && puedeVender() ? ['venta', '🛒', 'Vender'] : null, puedeComprar() ? ['compra', '📥', 'Comprar'] : null, usaProd() && puedeProducir() ? ['prod', '🏭', 'Producir'] : null,
+    puedeMover() ? ['traslado', '🔁', 'Trasladar'] : null, (puedeMover() || adm()) ? ['ajuste', '🛠', 'Ajustar'] : null].filter(Boolean);
+  return (rap.length ? `<div class="rapidos">${rap.map(r => `<button class="rap" data-a="rapido" data-p="${r[0]}"><span>${r[1]}</span>${r[2]}</button>`).join('')}</div>` : '') + `<div class="kpis">${kp.map(k => `<button class="kpi ${k[3] ? 'alerta' : ''}" data-a="ir" data-p="${k[2]}"><b>${esc(k[0])}</b><span>${esc(k[1])}</span></button>`).join('')}</div>
     <h2 style="margin-top:22px">Alertas</h2>
     ${bajos.length ? `<div class="sub" style="margin-top:6px">Por reponer</div>${bajos.map(x => `<div class="al"><span>${esc(x.p.nombre)}<div class="sub">mínimo ${x.p.stock_minimo} ${esc(unidadCod(x.p))}</div></span><b class="${x.tot <= 0 ? 'err' : ''}" style="color:${x.tot <= 0 ? 'var(--bad)' : 'var(--warn)'}">${x.tot} ${esc(unidadCod(x.p))}</b></div>`).join('')}` : ''}
     ${venc.length ? `<div class="sub" style="margin-top:12px">Vencimientos</div>${venc.map(x => `<div class="al"><span>${esc(nom('productos', x.s.producto_id))}<div class="sub">Lote ${esc(x.l.codigo_lote)} · ${esc(nom('bodegas', x.s.bodega_id))} · ${x.s.cantidad}</div></span><b style="color:${x.dias < 0 ? 'var(--bad)' : 'var(--warn)'}">${x.dias < 0 ? 'Vencido hace ' + (-x.dias) + ' d' : x.dias === 0 ? 'Vence hoy' : 'Vence en ' + x.dias + ' d'}</b></div>`).join('')}` : ''}
@@ -1002,7 +1010,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && S.
 window.addEventListener('offline', () => { $('#off').style.display = 'block'; });
 window.addEventListener('online', () => { $('#off').style.display = 'none'; if (S.emp && S.token) run(() => recargarTodo(true)); });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Escape') { if ($('#sig').classList.contains('on')) { $('#sig').classList.remove('on'); S.firmaP && S.firmaP.ko(new Error('Firma cancelada: no se registró nada.')); } else cerrar(); }
+  if (e.key === 'Escape') { if ($('#sig').classList.contains('on')) { $('#sig').classList.remove('on'); S.firmaP && S.firmaP.ko(new Error('Firma cancelada: no se registró nada.')); } else cerrarUsuario(); }
   if (e.key === 'Enter' && e.target.id === 'fm_clave') { e.preventDefault(); run(async () => { const v = val('fm_clave'); if (!v) throw new Error('Escribe tu contraseña para firmar.'); $('#sig').classList.remove('on'); S.firmaP.ok(v); }); }
 });
 
@@ -1017,6 +1025,9 @@ function pedirFirma() {
     $('#sig').classList.add('on'); setTimeout(() => { const i = $('#fm_clave'); if (i) i.focus(); }, 60);
   });
 }
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); S.instalar = e; if (S.tab === 'mas' || S.tab === 'ajustes') render(); });
+window.addEventListener('appinstalled', () => { S.instalar = null; toast('¡App instalada! Ábrela desde tu pantalla de inicio.'); });
+const esiOS = /iPhone|iPad|iPod/.test(navigator.userAgent), yaInstalada = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 function vCuenta() {
   const t = LS.get('tema') || 'oscuro';
   return `<h2 style="margin-top:12px">${esc(S.usuario.nombre)}</h2><div class="sub">${esc(S.usuario.email)} · ${esc(ROLN[S.emp.rol])}</div>
@@ -1025,6 +1036,8 @@ function vCuenta() {
     <canvas id="fcv" class="fcv" width="360" height="140" aria-label="Dibuja tu firma aquí"></canvas>
     <div class="btns"><button class="btn" data-a="firmalimpiar">Borrar</button><button class="btn pri" data-a="firmaguardar">Guardar mi firma</button></div>
     <h2 style="margin-top:24px">Apariencia</h2><div class="tema">${[['oscuro', 'Oscuro elegante'], ['claro', 'Claro perlado'], ['auto', 'Automático']].map(([k, l]) => `<button class="chip ${t === k ? 'on' : ''}" data-a="tema" data-p="${k}">${l}</button>`).join('')}</div>
+    ${yaInstalada() ? '' : `<h2 style="margin-top:24px">Instalar la app</h2>${S.instalar ? '<small class="ej">Tendrás un ícono en tu pantalla de inicio y se abrirá a pantalla completa.</small><div class="btns"><button class="btn pri" data-a="instalar">Instalar Inventarios</button></div>'
+      : `<small class="ej">${esiOS ? 'En iPhone o iPad: toca el botón Compartir de Safari y elige «Agregar a pantalla de inicio».' : 'En el menú del navegador (⋮) elige «Instalar app» o «Agregar a la pantalla de inicio».'}</small>`}`}
     <div class="btns"><button class="btn" data-a="salir">Cerrar sesión</button></div>`;
 }
 function iniciarFirma() {
@@ -1203,11 +1216,11 @@ document.addEventListener('keydown', e => {
 
 /* ===== Eventos ===== */
 document.addEventListener('click', e => {
-  if (e.target.id === 'bg') return cerrar();
+  if (e.target.id === 'bg') return cerrarUsuario();
   const t = e.target.closest('[data-a]'); if (!t) return;
   const a = t.dataset.a, p = t.dataset.p || '', [p1, p2, p3] = p.split('|');
   run(async () => {
-    if (a === 'x') cerrar();
+    if (a === 'x') cerrarUsuario();
     else if (a === 'url') { falta({l:'URL del servidor',r:1,ej:'https://script.google.com/macros/s/AKfycb.../exec'}, val('url').trim()); S.api = val('url').trim(); if (!/^https:\/\/script\.google\.com\/.+\/exec/.test(S.api)) { S.api = ''; throw new Error('La URL debe empezar con https://script.google.com y terminar en /exec.'); } LS.set('api', S.api); render(); }
     else if (a === 'cambiarurl') { S.api = ''; render(); }
     else if (a === 'modo') { S.modo = S.modo === 'login' ? 'registro' : 'login'; render(); }
@@ -1223,6 +1236,8 @@ document.addEventListener('click', e => {
     else if (a === 'aj') { S.aj = p; render(); if (p === 'cuenta' && S.firma === undefined) { S.firma = (await api('firma.mia')).imagen; render(); } }
     else if (a === 'refrescar') { const b = $('.rf'); if (b) b.classList.add('gira'); try { await recargarTodo(); } finally { const c = $('.rf'); if (c) c.classList.remove('gira'); } }
     else if (a === 'ir') ir([p1, p2]);
+    else if (a === 'rapido') { const m = { venta: ['ventas', null, formVenta], compra: ['compras', null, formCompra], prod: ['produccion', null, formOP], traslado: ['inventario', 'tr', formTraslado], ajuste: ['inventario', 'aj', formAjuste] }[p]; ir([m[0], m[1]]); m[2](); }
+    else if (a === 'instalar') { if (S.instalar) { S.instalar.prompt(); await S.instalar.userChoice; S.instalar = null; render(); } }
     else if (a === 'flt') { S.flt[p1] = p2; render(); }
     else if (a === 'tema') { LS.set('tema', p); aplicarTema(); render(); }
     else if (a === 'firmalimpiar') { const c = $('#fcv'); c.getContext('2d').clearRect(0, 0, c.width, c.height); }
