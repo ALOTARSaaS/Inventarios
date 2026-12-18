@@ -396,8 +396,12 @@ function vFunc() {
 }
 /** Persona que tiene la sesión abierta: siempre visible arriba; al tocarla se abre «Mi cuenta». */
 function quienSoy() {
-  const n = (S.usuario && (S.usuario.nombre || S.usuario.email)) || '', ini = n.trim().split(/\s+/).slice(0, 2).map(x => x[0]).join('').toUpperCase() || '?';
-  return `<button class="yo" data-a="yo" title="${esc(n)} · ${esc(ROLN[S.emp.rol])}" aria-label="Sesión de ${esc(n)}"><span class="av">${esc(ini)}</span><span class="yt"><b>${esc(n)}</b><small>&nbsp;· ${esc(ROLN[S.emp.rol])}</small></span></button>`;
+  const n = (S.usuario && (S.usuario.nombre || S.usuario.email)) || '', ini = n.trim().split(/\s+/).slice(0, 2).map(x => x[0]).join('').toUpperCase() || '?', id = S.usuario && S.usuario.id;
+  // Bodegas y puntos de venta de los que esta persona es responsable
+  const bods = (S.d.bodegas || []).filter(b => b.responsable_id === id && on(b)).map(b => b.nombre), pvs = (S.d.puntos_venta || []).filter(p => p.responsable_id === id && on(p)).map(p => p.nombre);
+  const resp = [bods.length ? (bods.length > 1 ? 'Bodegas: ' : 'Bodega: ') + bods.join(', ') : '', pvs.length ? (pvs.length > 1 ? 'Puntos de venta: ' : 'Punto de venta: ') + pvs.join(', ') : ''].filter(Boolean).join(' · ')
+    || (S.emp.rol === 'BODEGUERO' ? 'Sin bodega asignada' : '');
+  return `<button class="yo" data-a="yo" title="${esc(n)} · ${esc(ROLN[S.emp.rol])}${resp ? ' · ' + esc(resp) : ''}" aria-label="Sesión de ${esc(n)}"><span class="av">${esc(ini)}</span><span class="yt"><span><b>${esc(n)}</b><small>&nbsp;· ${esc(ROLN[S.emp.rol])}</small></span>${resp ? `<small class="rs">${esc(resp)}</small>` : ''}</span></button>`;
 }
 /* ===== Permisos por rol (solo administrador) ===== */
 const ROL_DESC = { BODEGUERO: 'Recibe, despacha y cuida el inventario.', PRODUCCION: 'Fabrica y pide materiales.', VENDEDOR: 'Vende en su punto de venta.', AUDITOR: 'Revisa; por defecto solo puede mirar.' };
@@ -414,7 +418,8 @@ function vPermisos() {
 }
 const ROLES_PERM = ['BODEGUERO', 'PRODUCCION', 'VENDEDOR', 'AUDITOR'];
 function vAj() {
-  const subs = [['func','Funcionamiento'], ...(adm() ? [['equipo','Equipo y roles'],['permisos','Permisos por rol'],['campos','Campos personalizados']] : []), ['cuenta','Mi cuenta']];
+  if (!adm()) { S.aj = 'cuenta'; if (S.firma === undefined) { S.firma = null; api('firma.mia').then(r => { S.firma = r.imagen; render(); }).catch(() => {}); } }
+  const subs = adm() ? [['func','Funcionamiento'], ['equipo','Equipo y roles'], ['permisos','Permisos por rol'], ['campos','Campos personalizados'], ['cuenta','Mi cuenta']] : [['cuenta','Mi cuenta']];
   const body = { func: vFunc, equipo: vEq, permisos: vPermisos, campos: vCampos, cuenta: vCuenta }[S.aj]();
   return `<div class="chips">${subs.map(([k, l]) => `<button class="chip ${S.aj === k ? 'on' : ''}" data-a="aj" data-p="${k}">${l}</button>`).join('')}</div>` + body;
 }
@@ -449,7 +454,11 @@ const invChips = () => [['res', 'Resumen', 1], ['ex', 'Existencias', can('inv_ve
 const primeraTab = () => adm() && !basicoOk() ? 'inicio' : (navTabs()[0] || ['mas'])[0];
 const puedeCargar = () => can('inv_inicial') && (S.d.config || {}).inv_inicial_cerrado !== 'true';
 function vMas() {
-  const it = [['productos','Productos','Lo que compras, fabricas o vendes'],['bodegas','Bodegas','Dónde guardas el inventario'],['catalogos','Catálogos','Categorías, unidades, proveedores y clientes'],['ajustes','Ajustes','Funcionamiento, equipo, permisos y campos propios'], ...(adm() ? [['inicio','Configuración inicial','Guía paso a paso']] : [])];
+  const it = [[adm() || canAny('inv_ver', 'productos_editar', 'compras_crear', 'prod_crear', 'ventas_crear', 'aj_crear'), 'productos', 'Productos', 'Lo que compras, fabricas o vendes'],
+    [adm() || can('inv_ver'), 'bodegas', 'Bodegas', 'Dónde guardas el inventario'],
+    [adm() || can('terceros_editar'), 'catalogos', 'Catálogos', 'Categorías, unidades, proveedores y clientes'],
+    [true, 'ajustes', adm() ? 'Ajustes' : 'Mi cuenta', adm() ? 'Funcionamiento, equipo, permisos y campos propios' : 'Tu firma, tu sesión y cómo instalar la app'],
+    [adm(), 'inicio', 'Configuración inicial', 'Guía paso a paso']].filter(x => x[0]).map(x => x.slice(1));
   return it.map(([k, t, d]) => `<button class="item" data-a="tab" data-p="${k}"><span><b>${t}</b><div class="sub">${d}</div></span><span class="sub">›</span></button>`).join('') + '<div class="btns"><button class="btn" data-a="salir">Cerrar sesión</button></div>';
 }
 function vShell() {
@@ -673,7 +682,7 @@ function rangoMov(k) {
   else if (k === 'mes') d.setDate(1); else if (k === 'mespas') { d.setMonth(d.getMonth() - 1, 1); h.setDate(0); } else if (k === 'todo') { M.desde = ''; M.hasta = isoLocal(h); M.rango = k; return; }
   M.desde = isoLocal(d); M.hasta = isoLocal(h); M.rango = k;
 }
-const datosMov = () => { const M = S.mv; return { desde: M.desde ? new Date(M.desde + 'T00:00:00').toISOString() : '', hasta: M.hasta ? new Date(M.hasta + 'T23:59:59.999').toISOString() : '', desde_txt: M.desde || 'el inicio', hasta_txt: M.hasta, producto_id: M.prod, bodega_id: M.bod }; };
+const datosMov = () => { const M = S.mv; return { desde: M.desde ? new Date(M.desde + 'T00:00:00').toISOString() : '', hasta: M.hasta ? new Date(M.hasta + 'T23:59:59.999').toISOString() : '', desde_txt: M.desde || 'el inicio', hasta_txt: M.hasta, producto_id: M.prod, bodega_id: M.bod || (alcanceBod() || [''])[0] || '' }; };
 async function cargarMovs() {
   const M = S.mv, r = $('#mv_res'); if (r) r.innerHTML = '<div class="empty">Cargando…</div>';
   if (M.desde && M.hasta && M.desde > M.hasta) { if (r) r.innerHTML = '<div class="empty err">La fecha «Desde» no puede ser posterior a «Hasta».</div>'; return; }
@@ -696,7 +705,7 @@ function vMovs() {
   if (!M.datos) setTimeout(() => run(cargarMovs), 0);
   return `<div class="chips">${R.map(([k, l]) => `<button class="chip ${M.rango === k ? 'on' : ''}" data-a="mvrango" data-p="${k}">${l}</button>`).join('')}</div>
     <div class="dos"><label>Desde<input type="date" id="mv_d" value="${esc(M.desde)}"></label><label>Hasta<input type="date" id="mv_h" value="${esc(M.hasta)}"></label></div>
-    <div class="dos">${campo({ id: 'mv_p', l: 'Producto', t: 'sel', o: () => (S.d.productos || []).filter(on).map(x => [x.id, x.nombre]), v: 'Todos' }, M.prod)}${campo({ id: 'mv_b', l: 'Bodega', t: 'sel', o: bodegasActivas, v: 'Todas' }, M.bod)}</div>
+    <div class="dos">${campo({ id: 'mv_p', l: 'Producto', t: 'sel', o: () => (S.d.productos || []).filter(on).map(x => [x.id, x.nombre]), v: 'Todos' }, M.prod)}${campo({ id: 'mv_b', l: 'Bodega', t: 'sel', o: bodegasVer, v: alcanceBod() ? undefined : 'Todas' }, M.bod || (alcanceBod() || [''])[0])}</div>
     <div id="mv_res">${M.datos ? resMovs() : '<div class="empty">Cargando…</div>'}</div>`;
 }
 function mvProd(pid) {
@@ -767,6 +776,14 @@ const fechaCorta = f => f ? new Date(f).toLocaleDateString('es-CO') : '';
 const moneda = () => (S.emp && S.emp.moneda) || 'COP';
 const ocOpts = () => { const b = (S.d.bodegas || []).find(x => x.id === val('oc_bod')); return b ? (S.d.productos || []).filter(p => on(p) && p.tipo !== 'PRODUCTO_TERMINADO' && b.categorias.includes(p.categoria_id)).map(p => [p.id, `${p.nombre} (${unidadCod(p)})`]) : []; };
 COLS.oc = [{ k:'producto_id', l:'Producto', t:'sel', o:ocOpts }, { k:'cantidad', l:'Cantidad', t:'num' }, { k:'costo', l:'Costo por unidad', t:'num' }];
+/** Si este rol solo ve «sus bodegas»: sus ids (las que tiene a cargo o la del punto de venta asignado); si no, null. */
+const alcanceBod = () => {
+  if (adm() || !can('solo_mis_bodegas')) return null;
+  const id = S.usuario && S.usuario.id, pvs = (S.d.puntos_venta || []).filter(p => p.id === S.emp.pv || p.responsable_id === id).map(p => p.bodega_id);
+  return (S.d.bodegas || []).filter(b => on(b) && (b.responsable_id === id || pvs.includes(b.id))).map(b => b.id);
+};
+const bodegasVer = () => { const A = alcanceBod(); return bodegasActivas().filter(b => !A || A.includes(b[0])); };
+const bodSel = id => { const A = alcanceBod(); return campo({ id, l: 'Bodega', t: 'sel', o: bodegasVer, v: A ? undefined : 'Todas las bodegas' }, A && A.length ? A[0] : ''); };
 const bodegasActivas = () => (S.d.bodegas || []).filter(b => on(b) && !['EN_TERCEROS', 'TRANSITO'].includes(b.finalidad)).map(b => [b.id, b.nombre]);
 
 function vCompras() {
@@ -1080,9 +1097,9 @@ function vResumen() {
     can('tras_crear') ? ['traslado', '🔁', 'Trasladar'] : null, can('aj_crear') ? ['ajuste', '🛠', 'Ajustar'] : null].filter(Boolean);
   return (rap.length ? `<div class="rapidos">${rap.map(r => `<button class="rap" data-a="rapido" data-p="${r[0]}"><span>${r[1]}</span>${r[2]}</button>`).join('')}</div>` : '') + `<div class="kpis">${kp.map(k => `<button class="kpi ${k[3] ? 'alerta' : ''}" data-a="ir" data-p="${k[2]}"><b>${esc(k[0])}</b><span>${esc(k[1])}</span></button>`).join('')}</div>
     ${can('inv_ver') ? '<h2 style="margin-top:22px">Alertas</h2>' : ''}
-    ${bajos.length ? `<div class="sub" style="margin-top:6px">Por reponer</div>${bajos.map(x => `<div class="al"><span>${esc(x.p.nombre)}<div class="sub">mínimo ${x.p.stock_minimo} ${esc(unidadCod(x.p))}</div></span><b class="${x.tot <= 0 ? 'err' : ''}" style="color:${x.tot <= 0 ? 'var(--bad)' : 'var(--warn)'}">${x.tot} ${esc(unidadCod(x.p))}</b></div>`).join('')}` : ''}
+    ${bajos.length && !alcanceBod() ? `<div class="sub" style="margin-top:6px">Por reponer</div>${bajos.map(x => `<div class="al"><span>${esc(x.p.nombre)}<div class="sub">mínimo ${x.p.stock_minimo} ${esc(unidadCod(x.p))}</div></span><b class="${x.tot <= 0 ? 'err' : ''}" style="color:${x.tot <= 0 ? 'var(--bad)' : 'var(--warn)'}">${x.tot} ${esc(unidadCod(x.p))}</b></div>`).join('')}` : ''}
     ${venc.length ? `<div class="sub" style="margin-top:12px">Vencimientos</div>${venc.map(x => `<div class="al"><span>${esc(nom('productos', x.s.producto_id))}<div class="sub">Lote ${esc(x.l.codigo_lote)} · ${esc(nom('bodegas', x.s.bodega_id))} · ${x.s.cantidad}</div></span><b style="color:${x.dias < 0 ? 'var(--bad)' : 'var(--warn)'}">${x.dias < 0 ? 'Vencido hace ' + (-x.dias) + ' d' : x.dias === 0 ? 'Vence hoy' : 'Vence en ' + x.dias + ' d'}</b></div>`).join('')}` : ''}
-    ${!can('inv_ver') || bajos.length || venc.length ? '' : '<div class="empty">✓ Sin alertas: nada por reponer ni por vencer en los próximos 30 días.</div>'}`;
+    ${!can('inv_ver') || (bajos.length && !alcanceBod()) || venc.length ? '' : '<div class="empty">✓ Sin alertas: nada por reponer ni por vencer en los próximos 30 días.</div>'}`;
 }
 
 /* ===== Actualizar datos, sin conexión y apariencia ===== */
@@ -1236,15 +1253,16 @@ const REPS = [
   ['TRAZ_ATRAS', '⏪', 'Trazabilidad hacia atrás', 'De un lote de producto: con qué materiales y de qué proveedor salió.'],
   ['TRAZ_ADELANTE', '⏩', 'Trazabilidad hacia adelante', 'De un lote de material: en qué productos terminó y a qué clientes llegó.']];
 const vRep = () => `<div class="sub" style="margin:4px 0 8px">Elige un reporte. Todos se pueden descargar o compartir en PDF.</div>` +
-  REPS.filter(r => r[0] !== 'VALORIZACION' || can('costos_ver')).map(([k, ic, t, d]) => `<button class="item" data-a="rep" data-p="${k}"><span>${ic} <b>${esc(t)}</b><div class="sub">${esc(d)}</div></span><span class="sub">›</span></button>`).join('');
+  REPS.filter(r => (r[0] !== 'VALORIZACION' || can('costos_ver')) && (r[0] !== 'ROTACION' || !alcanceBod())).map(([k, ic, t, d]) => `<button class="item" data-a="rep" data-p="${k}"><span>${ic} <b>${esc(t)}</b><div class="sub">${esc(d)}</div></span><span class="sub">›</span></button>`).join('');
 
 async function abrirRep(tipo) {
   S.rep = tipo; S.repDatos = null;
   const r = REPS.find(x => x[0] === tipo), traza = tipo.indexOf('TRAZ_') === 0;
   const f = {
-    EXISTENCIAS: () => campo({ id: 'rp_bod', l: 'Bodega', t: 'sel', o: bodegasActivas, v: 'Todas las bodegas' }) + campo({ id: 'rp_cat', l: 'Categoría', t: 'sel', o: principales, v: 'Todas las categorías' }),
-    VALORIZACION: () => campo({ id: 'rp_bod', l: 'Bodega', t: 'sel', o: bodegasActivas, v: 'Todas las bodegas' }),
-    VENCIMIENTOS: () => campo({ id: 'rp_dias', l: 'Mostrar lotes que vencen en…', t: 'sel', o: () => [['7', '7 días'], ['15', '15 días'], ['30', '30 días'], ['60', '60 días'], ['90', '90 días'], ['180', '6 meses']], v: '30 días (recomendado)' }),
+    EXISTENCIAS: () => bodSel('rp_bod') + campo({ id: 'rp_cat', l: 'Categoría', t: 'sel', o: principales, v: 'Todas las categorías' }),
+    VALORIZACION: () => bodSel('rp_bod'),
+    MINIMOS: () => bodSel('rp_bod'),
+    VENCIMIENTOS: () => bodSel('rp_bod') + campo({ id: 'rp_dias', l: 'Mostrar lotes que vencen en…', t: 'sel', o: () => [['7', '7 días'], ['15', '15 días'], ['30', '30 días'], ['60', '60 días'], ['90', '90 días'], ['180', '6 meses']], v: '30 días (recomendado)' }),
     ROTACION: () => campo({ id: 'rp_dias', l: 'Período a analizar', t: 'sel', o: () => [['30', 'Últimos 30 días'], ['90', 'Últimos 90 días'], ['180', 'Últimos 6 meses'], ['365', 'Último año']], v: 'Últimos 90 días (recomendado)' })
   }[tipo];
   let lotes = [];
