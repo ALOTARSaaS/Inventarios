@@ -43,7 +43,11 @@ const adm = () => S.emp && S.emp.rol === 'ADMIN';
 /** Plan vencido = solo consulta: se conservan los permisos de ver, se quitan los de registrar. */
 const planVencido = () => !!S.plan && S.plan.estado === 'VENCIDA';
 const esConsulta = p => /_ver$|^solo_|^ventas_ver_todas$/.test(p);
-const can = p => (adm() || (S.perm || []).includes(p)) && (!planVencido() || esConsulta(p));
+/** ¿El plan de la empresa incluye este módulo? (sin plan o en prueba: todos) */
+const modulo = m => !S.plan || !S.plan.modulos || S.plan.modulos.includes(m);
+const MOD_DE_PERM = { compras_: 'compras', prod_: 'produccion', tras_: 'traslados', ventas_: 'ventas', aj_: 'ajustes' };
+const moduloDePerm = p => { const k = Object.keys(MOD_DE_PERM).find(x => p.startsWith(x)); return k ? MOD_DE_PERM[k] : ''; };
+const can = p => (adm() || (S.perm || []).includes(p)) && (!planVencido() || esConsulta(p)) && (!moduloDePerm(p) || modulo(moduloDePerm(p)));
 const canAny = (...L) => L.some(can);
 /** Pide al servidor solo lo que el rol puede ver; si no tiene permiso devuelve el valor vacío sin llamar. */
 const pedir = (perm, accion, datos, vacio) => (perm === null || canAny(...[].concat(perm))) ? api(accion, datos) : Promise.resolve(vacio);
@@ -351,8 +355,8 @@ function vAuth() {
 }
 function vEmpresas() {
   return `<div class="center"><div class="emblema">I</div><h1>Tus empresas</h1><p class="sub">Hola, ${esc(S.usuario.nombre)}</p>
-    ${S.empresas.map(e => `<button class="item" data-a="empresa" data-p="${esc(e.id)}"><span><b>${esc(e.nombre)}</b><div class="sub">${esc(ROLN[e.rol])}${e.plan === 'DEMO' ? ' · Prueba: ' + e.plan_dias + (e.plan_dias === 1 ? ' día' : ' días') : e.plan === 'VENCIDA' ? ' · <b>Plan vencido</b>' : ''}</div></span><span class="sub">›</span></button>`).join('') || '<div class="empty">Aún no tienes empresas. Crea la primera.</div>'}
-    <div class="btns"><button class="btn pri" data-a="empnueva">Nueva empresa</button></div>${S.super ? '<div class="btns"><button class="btn" data-a="plat">Panel de la plataforma</button></div>' : ''}<button class="link" data-a="salir">Cerrar sesión</button></div>`;
+    ${S.empresas.map(e => `<button class="item" data-a="empresa" data-p="${esc(e.id)}"><span><b>${esc(e.nombre)}${e.sin_leer ? ` <span class="tag peligro">${e.sin_leer} ${e.sin_leer === 1 ? 'aviso' : 'avisos'}</span>` : ''}</b><div class="sub">${esc(ROLN[e.rol])}${e.plan === 'DEMO' ? ' · Prueba: ' + e.plan_dias + (e.plan_dias === 1 ? ' día' : ' días') : e.plan === 'VENCIDA' ? ' · <b>Plan vencido</b>' : ''}</div></span><span class="sub">›</span></button>`).join('') || '<div class="empty">Aún no tienes empresas. Crea la primera.</div>'}
+    <div class="btns"><button class="btn pri" data-a="empnueva">Nueva empresa</button></div>${S.super ? '<div class="btns"><button class="btn" data-a="plat">Panel de la plataforma' + (S.platSin ? ' (' + S.platSin + ' por atender)' : '') + '</button></div>' : ''}<button class="link" data-a="salir">Cerrar sesión</button></div>`;
 }
 /** Pasos para tener los datos en el Google Sheets propio de la empresa. */
 const pasosHoja = () => `<ol class="pasos-h"><li>Entra a Google con la <b>cuenta de tu empresa</b> (la que registrarás aquí).</li>
@@ -365,12 +369,33 @@ const dinero = (v, m) => v > 0 ? '$' + Number(v).toLocaleString('es-CO', { maxim
 function vPlat() {
   const L = S.plat || [], act = L.filter(e => e.activa).length;
   const pp = (S.platPagos || []).filter(x => x.estado === 'REPORTADO');
-  abrir(`<h2>Panel de la plataforma</h2>${pp.length ? `<div class="ia"><b>Pagos por confirmar (${pp.length})</b>${pp.map(x => `<div class="sub" style="margin-top:8px"><b>${esc(x.empresa)}</b> · ${esc(x.referencia)}${x.nota ? ' · ' + esc(x.nota) : ''}<br>${esc(x.reportado_por)} · ${esc(fechaHora(x.creado_en))}</div>
-      <div class="btns">${x.comprobante ? `<button class="btn mini" data-a="platcomp" data-p="${esc(x.id)}">📎 Ver comprobante</button>` : '<span class="sub">Sin comprobante</span>'}<button class="btn mini pri" data-a="platconf" data-p="${esc(x.id)}">Confirmar</button><button class="btn mini" data-a="platrech" data-p="${esc(x.id)}">Rechazar</button></div>`).join('')}</div>` : ''}<div class="sub">Total recaudado: <b>$${esc(L.reduce((a, e) => a + (e.pagado_total || 0), 0).toLocaleString('es-CO'))}</b></div><div class="sub">${L.length} empresas · ${act} activas · ${L.reduce((a, e) => a + e.usuarios, 0)} usuarios en total. Cada empresa tiene sus datos separados.</div>
+  abrir(`<h2>Panel de la plataforma</h2>${pp.length ? `<div class="ia"><b>Pagos por confirmar (${pp.length})</b>${pp.map(x => `<div class="sub" style="margin-top:8px"><b>${esc(x.empresa)}</b> · ${esc(x.referencia)}${x.plan ? ' · <b>plan ' + esc(x.plan) + '</b>' : ''}${x.nota ? ' · ' + esc(x.nota) : ''}<br>${esc(x.reportado_por)} · ${esc(fechaHora(x.creado_en))}</div>
+      <div class="btns">${x.comprobante ? `<button class="btn mini" data-a="platcomp" data-p="${esc(x.id)}">📎 Ver comprobante</button>` : '<span class="sub">Sin comprobante</span>'}<button class="btn mini pri" data-a="platconf" data-p="${esc(x.id)}">Confirmar</button><button class="btn mini" data-a="platrech" data-p="${esc(x.id)}">Rechazar</button></div>`).join('')}</div>` : ''}<div class="sub">Total recaudado: <b>$${esc(L.reduce((a, e) => a + (e.pagado_total || 0), 0).toLocaleString('es-CO'))}</b></div><div class="btns"><button class="btn mini pri" data-a="platplanes">Planes y precios</button></div><div class="sub">${L.length} empresas · ${act} activas · ${L.reduce((a, e) => a + e.usuarios, 0)} usuarios en total. Cada empresa tiene sus datos separados.</div>
     <div style="margin-top:10px">${L.map(e => `<button class="item ${e.activa ? '' : 'off'}" data-a="platdet" data-p="${esc(e.id)}"><span><b>${esc(e.nombre)}</b>
-      <div class="sub">${esc(e.dueno || '')} · ${esc(e.dueno_email)}</div><div class="sub">Valor: <b>${esc(dinero(e.valor_plan, e.moneda))}</b>${e.valor_plan > 0 ? ' / ' + (e.dias_plan || 30) + ' d' : ''}${e.pagado_total > 0 ? ' · pagado ' + esc(dinero(e.pagado_total, e.moneda)) : ''}</div><div class="sub">${e.usuarios} usuarios · ${e.productos} productos · ${e.movimientos} movimientos · última actividad ${esc(fechaHora(e.ultima_actividad))}</div>
+      <div class="sub">${esc(e.dueno || '')} · ${esc(e.dueno_email)}</div><div class="sub">Valor: <b>${esc(dinero(e.valor_plan, e.moneda))}</b>${e.valor_plan > 0 ? ' / ' + (e.dias_plan || 30) + ' d' : ''}${e.plan_nombre ? ' · plan ' + esc(e.plan_nombre) : ''}${e.pagado_total > 0 ? ' · pagado ' + esc(dinero(e.pagado_total, e.moneda)) : ''}</div><div class="sub">${e.usuarios} usuarios · ${e.productos} productos · ${e.movimientos} movimientos · última actividad ${esc(fechaHora(e.ultima_actividad))}</div>
       <div><span class="tag ${e.activa ? 'f' : ''}">${e.activa ? 'Activa' : 'Suspendida'}</span><span class="tag">${esc(e.plan)}</span><span class="tag ${e.estado_plan === 'VENCIDA' ? 'peligro' : ''}">${e.estado_plan === 'DEMO' ? 'Prueba · ' + e.plan_dias + ' d' : e.estado_plan === 'PAGADA' ? 'Pagada · ' + e.plan_dias + ' d' : 'Vencida'}</span>${e.pago_pendiente ? '<span class="tag peligro">Pago por confirmar</span>' : ''}</div></span><span class="sub">›</span></button>`).join('') || '<div class="empty">Aún no hay empresas.</div>'}</div>
     <div class="btns"><button class="btn" data-a="x">Cerrar</button></div>`);
+}
+/** Catálogo de planes (solo dueño del servicio). */
+function vPlanes() {
+  const P = S.platPlanes || { planes: [], modulos: [] };
+  abrir(`<h2>Planes y precios</h2><div class="sub">Crea planes según la complejidad del inventario: qué módulos incluye cada uno, sus límites y su valor. Al asignarlos a una empresa, solo verá lo que su plan incluye.</div>
+    <div style="margin-top:10px">${P.planes.map(x => `<button class="item ${x.activo ? '' : 'off'}" data-a="platplanedit" data-p="${esc(x.id)}"><span><b>${esc(x.nombre)}</b>${x.activo ? '' : ' · Inactivo'}
+      <div class="sub">${x.valor > 0 ? esc(dinero(x.valor, 'COP')) + ' / ' + x.dias + ' d' : 'Sin valor asignado'} · ${x.empresas} ${x.empresas === 1 ? 'empresa' : 'empresas'}</div>
+      <div class="sub">${esc(P.modulos.filter(m => x.modulos.includes(m.id)).map(m => m.n.split(',')[0].split(':')[0]).join(' · ') || 'Solo inventario básico')}</div></span><span class="sub">Editar ›</span></button>`).join('')}</div>
+    <div class="btns"><button class="btn" data-a="plat">Volver</button><button class="btn pri" data-a="platplanedit" data-p="">Nuevo plan</button></div>`);
+}
+function formPlanCat(id) {
+  const P = S.platPlanes, x = P.planes.find(z => z.id === id) || { nombre: '', descripcion: '', valor: 0, dias: 30, limite_usuarios: 0, limite_productos: 0, limite_bodegas: 0, limite_pv: 0, modulos: [], activo: true };
+  abrir(`<h2>${id ? 'Editar plan' : 'Nuevo plan'}</h2>${campo({ id: 'pc_nombre', l: 'Nombre del plan', r: 1, ej: 'Profesional' }, x.nombre)}${campo({ id: 'pc_desc', l: 'Descripción corta', ej: 'Varias bodegas y traslados' }, x.descripcion)}
+    <div class="dos">${campo({ id: 'pc_valor', l: 'Valor a pagar', t: 'num', ay: 'Por cada período' }, x.valor)}${campo({ id: 'pc_dias', l: 'Días que cubre', t: 'num' }, x.dias)}</div>
+    <h2 style="margin-top:12px">Límites <small class="ej">0 = sin límite</small></h2>
+    <div class="dos">${campo({ id: 'pc_lu', l: 'Usuarios', t: 'num' }, x.limite_usuarios)}${campo({ id: 'pc_lp', l: 'Productos', t: 'num' }, x.limite_productos)}</div>
+    <div class="dos">${campo({ id: 'pc_lb', l: 'Bodegas', t: 'num' }, x.limite_bodegas)}${campo({ id: 'pc_lv', l: 'Puntos de venta', t: 'num' }, x.limite_pv)}</div>
+    <h2 style="margin-top:12px">Módulos que incluye</h2><div class="sub">Inventario, productos, bodegas, existencias, movimientos y documentos están siempre incluidos.</div>
+    ${P.modulos.map(m => `<label class="chk"><input type="checkbox" data-pmod="${m.id}" ${x.modulos.includes(m.id) ? 'checked' : ''}><span>${esc(m.n)}</span></label>`).join('')}
+    <label class="chk" style="margin-top:8px"><input type="checkbox" id="pc_activo" ${x.activo ? 'checked' : ''}><span>Plan activo (las empresas lo pueden elegir)</span></label>
+    <div class="btns"><button class="btn" data-a="platplanes">Volver</button><button class="btn pri" data-a="platplansave" data-p="${esc(id)}">Guardar plan</button></div>`);
 }
 function platDet(id) {
   const e = (S.plat || []).find(x => x.id === id); if (!e) return;
@@ -379,6 +404,7 @@ function platDet(id) {
     <h2 style="margin-top:16px">Prueba y pago</h2><div class="sub"><b>${e.estado_plan === 'DEMO' ? 'En prueba' : e.estado_plan === 'PAGADA' ? 'Plan pagado' : 'Vencida'}</b> · ${e.plan_dias} días · hasta ${esc(fechaHora(e.plan_hasta))}</div>
     <div class="btns"><button class="btn pri" data-a="platpago" data-p="${esc(e.id)}">Registrar pago</button><button class="btn" data-a="platext" data-p="${esc(e.id)}">Dar más días de prueba</button></div>
     <h2 style="margin-top:16px">Plan y límites</h2>
+    ${campo({ id: 'pl_planid', l: 'Plan asignado', t: 'sel', v: 'Sin plan (todo incluido)', o: () => ((S.platPlanes || {}).planes || []).map(x => [x.id, x.nombre + (x.activo ? '' : ' (inactivo)')]), ay: 'Define los módulos y límites. En la prueba gratuita todo está incluido.' }, e.plan_id)}
     <div class="dos">${campo({ id: 'pl_valor', l: 'Valor a pagar (' + (e.moneda || 'COP') + ')', t: 'num', ay: 'Lo que esta empresa paga por cada período.' }, e.valor_plan)}${campo({ id: 'pl_dias', l: 'Días que cubre cada pago', t: 'num', ay: '0 = 30 días' }, e.dias_plan)}</div>
     ${campo({ id: 'pl_plan', l: 'Plan', ej: 'Básico', ay: 'Solo es una etiqueta para ti.' }, e.plan)}
     <div class="dos">${campo({ id: 'pl_lu', l: 'Máximo de usuarios', t: 'num', ay: '0 = sin límite' }, e.limite_usuarios)}${campo({ id: 'pl_lp', l: 'Máximo de productos', t: 'num', ay: '0 = sin límite' }, e.limite_productos)}</div>
@@ -456,12 +482,26 @@ function quienSoy() {
 }
 /* ===== Plan y pago (solo administrador) ===== */
 const ESTPLAN = { DEMO: 'Versión de prueba', PAGADA: 'Plan activo', VENCIDA: 'Vencido' };
+/** Tarjeta de un plan del catálogo (la ve la empresa y el dueño del servicio). */
+function tarjetaPlan(x, mods, actual) {
+  const un = { usuarios: 'usuario', productos: 'producto', bodegas: 'bodega', 'puntos de venta': 'punto de venta' };
+  const lim = (n, t) => n ? n + ' ' + (n === 1 ? un[t] : t) : t + ' sin límite';
+  return `<div class="ia plancard${actual ? ' actual' : ''}"><b>${esc(x.nombre)}${actual ? ' · tu plan' : ''}</b>
+    <div class="sub">${x.valor > 0 ? '<b>' + esc(dinero(x.valor, (S.emp || {}).moneda)) + '</b> cada ' + x.dias + ' días' : 'Consulta el valor con el proveedor'}</div>
+    ${x.descripcion ? `<small class="ej">${esc(x.descripcion)}</small>` : ''}
+    <small class="ej">${esc([lim(x.limite_usuarios, 'usuarios'), lim(x.limite_productos, 'productos'), lim(x.limite_bodegas, 'bodegas'), lim(x.limite_pv, 'puntos de venta')].join(' · '))}</small>
+    <div class="mods">${mods.map(m => `<span class="${x.modulos.includes(m.id) ? 'si' : 'no'}">${x.modulos.includes(m.id) ? '✓' : '—'} ${esc(m.n)}</span>`).join('')}</div></div>`;
+}
 function vPlan() {
   const P = S.plan; if (!P) return '<div class="empty">Cargando…</div>';
+  if (!S.planes) { api('planes.listar').then(x => { S.planes = x; render(); }).catch(e => toast(e.message, true)); return '<div class="empty">Cargando…</div>'; }
   const pg = P.pago || {}, f = x => new Date(x).toLocaleDateString('es-CO', { day: 'numeric', month: 'long', year: 'numeric' });
   const tit = P.estado === 'DEMO' ? `Tu prueba gratuita termina el ${f(P.hasta)}` : P.estado === 'PAGADA' ? `Tu plan está activo hasta el ${f(P.hasta)}` : `${P.alguna_vez_pago ? 'Tu plan venció' : 'Tu prueba terminó'} el ${f(P.hasta)}`;
   const pend = (P.pagos || []).some(x => x.estado === 'REPORTADO');
   return `<div class="ia"><b>${esc(ESTPLAN[P.estado])} · ${P.dias} ${P.dias === 1 ? 'día' : 'días'}</b><small class="ej">${esc(tit)}.${P.estado === 'VENCIDA' ? ' Mientras tanto puedes consultar todo lo que ya registraste; no se borra nada.' : ' Cada empresa tiene su propio plan.'}</small></div>
+    ${P.plan_nombre && P.uso ? `<div class="sub" style="margin-top:8px">Uso de tu plan «${esc(P.plan_nombre)}»: ${[['usuarios', 'usuarios'], ['productos', 'productos'], ['bodegas', 'bodegas'], ['pv', 'puntos de venta']].map(([k, t]) => P.limites[k] ? P.uso[k] + '/' + P.limites[k] + ' ' + t : P.uso[k] + ' ' + t).join(' · ')}</div>` : ''}
+    <h2 style="margin-top:14px">Planes disponibles</h2><div class="sub">Elige el que mejor se ajuste a la complejidad de tu inventario. Puedes cambiar de plan cuando lo necesites.</div>
+    ${S.planes.planes.map(x => tarjetaPlan(x, S.planes.modulos, x.id === P.plan_id)).join('') || '<div class="empty">Aún no hay planes publicados.</div>'}
     <h2 style="margin-top:14px">Cómo pagar</h2>
     ${pg.valor > 0 ? `<div class="ia"><b>Valor a pagar: ${esc(dinero(pg.valor, pg.moneda))}</b><small class="ej">Cubre ${pg.dias || 30} días de uso del sistema para esta empresa.</small></div>` : pg.precio ? `<div class="sub"><b>${esc(pg.precio)}</b> por empresa.</div>` : ''}
     ${pg.instrucciones ? `<div class="sub" style="white-space:pre-line;margin-top:6px">${esc(pg.instrucciones)}</div>` : '<div class="sub">Pide al proveedor del servicio los datos de pago' + (pg.contacto ? ': ' + esc(pg.contacto) : '') + '.</div>'}
@@ -469,12 +509,13 @@ function vPlan() {
     <div class="sub" style="margin-top:6px">Cada pago suma ${pg.dias || 30} días y se agrega al tiempo que ya te quede.</div>
     <h2 style="margin-top:14px">Ya pagué</h2>
     ${pend ? '<div class="sub">Tu aviso de pago está en revisión. Te activaremos en cuanto lo confirmemos.</div>' : `<div class="sub">Escribe la referencia de tu pago para que lo confirmemos.</div>
+      ${S.planes.planes.length ? campo({ id: 'pg_plan', l: 'Plan que pagas', t: 'sel', r: 1, o: () => S.planes.planes.map(x => [x.id, x.nombre + (x.valor > 0 ? ' · ' + dinero(x.valor, (S.emp || {}).moneda) : '')]) }, P.plan_id) : ''}
       ${campo({ id: 'pg_ref', l: 'Referencia del pago', r: 1, ej: 'Transferencia 123456' })}
       <label>Comprobante de pago (foto o PDF)<input type="file" id="pg_file" accept="image/*,application/pdf" data-cmp="1">
         <small class="ej" id="pg_fileok">${S.cmp ? '✓ Adjuntado: ' + esc(S.cmp.nombre) : 'Opcional, pero acelera la activación. Máximo 3 MB.'}</small></label>
       ${campo({ id: 'pg_nota', l: 'Nota (opcional)', ej: 'Pagué desde la cuenta de la empresa' })}
       <div class="btns"><button class="btn pri" data-a="planaviso">Avisar mi pago</button></div>`}
-    ${(P.pagos || []).length ? `<h2 style="margin-top:14px">Historial</h2>${P.pagos.map(x => `<div class="item"><span><b>${esc(x.estado === 'CONFIRMADO' ? 'Pago confirmado' : x.estado === 'REPORTADO' ? 'En revisión' : 'Rechazado')}</b><div class="sub">${esc(x.referencia)}${x.comprobante ? ' · 📎 con comprobante' : ''} · ${esc(fechaHora(x.creado_en))}${x.hasta ? ' · activo hasta ' + esc(fechaHora(x.hasta)) : ''}</div></span></div>`).join('')}` : ''}`;
+    ${(P.pagos || []).length ? `<h2 style="margin-top:14px">Historial</h2>${P.pagos.map(x => `<div class="item"><span><b>${esc(x.estado === 'CONFIRMADO' ? 'Pago confirmado' : x.estado === 'REPORTADO' ? 'En revisión' : 'Rechazado')}</b><div class="sub">${esc(x.referencia)}${x.plan ? ' · plan ' + esc(x.plan) : ''}${x.comprobante ? ' · 📎 con comprobante' : ''} · ${esc(fechaHora(x.creado_en))}${x.hasta ? ' · activo hasta ' + esc(fechaHora(x.hasta)) : ''}</div></span></div>`).join('')}` : ''}`;
 }
 /* ===== Vocabulario del negocio (solo administrador) ===== */
 function vVocab() {
@@ -517,7 +558,7 @@ function vPermisos() {
 const ROLES_PERM = ['BODEGUERO', 'PRODUCCION', 'VENDEDOR', 'AUDITOR'];
 function vAj() {
   if (!adm()) { S.aj = 'cuenta'; if (S.firma === undefined) { S.firma = null; api('firma.mia').then(r => { S.firma = r.imagen; render(); }).catch(() => {}); } }
-  const subs = adm() ? [['func','Funcionamiento'], ['equipo','Equipo y roles'], ['permisos','Permisos por rol'], ['almacen','Mis datos en Google'], ['plan','Plan y pago'], ['vocab','Vocabulario'], ['campos','Campos personalizados'], ['cuenta','Mi cuenta']] : [['cuenta','Mi cuenta']];
+  const subs = adm() ? [['func','Funcionamiento'], ['equipo','Equipo y roles'], ['permisos','Permisos por rol'], ...(modulo('google_propio') ? [['almacen','Mis datos en Google']] : []), ['plan','Plan y pago'], ['vocab','Vocabulario'], ['campos','Campos personalizados'], ['cuenta','Mi cuenta']] : [['cuenta','Mi cuenta']];
   const body = { func: vFunc, equipo: vEq, permisos: vPermisos, almacen: vAlmacen, plan: vPlan, vocab: vVocab, campos: vCampos, cuenta: vCuenta }[S.aj]();
   return `<div class="chips">${subs.map(([k, l]) => `<button class="chip ${S.aj === k ? 'on' : ''}" data-a="aj" data-p="${k}">${l}</button>`).join('')}</div>` + body;
 }
@@ -565,7 +606,7 @@ function vShell() {
   const body = { inicio: vInicio, hoy: vHoy, inventario: vInv, ventas: vVentas, compras: vCompras, produccion: vProduccion, productos: vProd, bodegas: vBod, catalogos: vCat, ajustes: vAj, mas: vMas }[T[0]]();
   const fab = (T[0] === 'productos' && can('productos_editar')) || (T[0] === 'catalogos' && puedeEditarEnt(S.sub)) || (adm() && (T[0] === 'bodegas' || (T[0] === 'ajustes' && !['func', 'permisos', 'cuenta', 'almacen', 'vocab', 'plan'].includes(S.aj)))) || (T[0] === 'inventario' && fabInv()) || (T[0] === 'ventas' && puedeVender()) || (T[0] === 'compras' && puedeComprar()) || (T[0] === 'produccion' && puedeProducir());
   const activo = k => operativo() && k === 'mas' ? GRUPO_MAS.includes(T[0]) : T[0] === k;
-  return `<div class="app"><header><div class="top"><div><h1>${esc(T[2])}</h1><div class="sub">${esc(S.emp.nombre)} · ${esc(T[3])}</div></div><button class="rf" data-a="refrescar" aria-label="Actualizar datos" title="Actualizar datos">↻</button></div>${quienSoy()}${bannerPlan()}</header><main>${body}</main></div>
+  return `<div class="app"><header><div class="top"><div><h1>${esc(T[2])}</h1><div class="sub">${esc(S.emp.nombre)} · ${esc(T[3])}</div></div><span class="rfs"><button class="rf camp" data-a="campana" aria-label="Avisos${nSin() ? ' (' + nSin() + ' sin leer)' : ''}" title="Avisos">🔔${nSin() ? `<i class="pt">${nSin() > 9 ? '9+' : nSin()}</i>` : ''}</button><button class="rf" data-a="refrescar" aria-label="Actualizar datos" title="Actualizar datos">↻</button></span></div>${quienSoy()}${bannerPlan()}</header><main>${body}</main></div>
     ${fab && !planVencido() ? '<button class="fab" data-a="nuevo" aria-label="Nuevo">+</button>' : ''}
     <nav>${nav.map(([k, l]) => `<button data-a="tab" data-p="${k}" class="${activo(k) ? 'on' : ''}">${l}</button>`).join('')}</nav>`;
 }
@@ -794,7 +835,7 @@ async function recargarInv() {
   if (S.mv) S.mv.datos = null;
   const x = await traerTodo(); S.perm = x.perm; S.ia = !!x.ia;
   S.d = Object.assign(S.d || {}, x); delete S.d.perm; delete S.d.ia; S.ult = Date.now();
-  S.plan = x.plan || null; S.voc = x.vocab || S.voc; vocabIniciar(S.voc); // la pantalla usa el vocabulario del tipo de negocio
+  S.notif = x.notif || S.notif || { sin_leer: 0, items: [] }; S.plan = x.plan || null; S.voc = x.vocab || S.voc; vocabIniciar(S.voc); // la pantalla usa el vocabulario del tipo de negocio
 }
 function refrescarBodegasIni() {
   const s = $('#si_bod'); if (!s) return;
@@ -1339,6 +1380,49 @@ async function recargarTodo(silencioso) {
   if (!S.emp) return;
   await recargarInv(); render(); if (!silencioso) toast('Datos actualizados');
 }
+/* ===== Avisos (notificaciones) ===== */
+const nSin = () => (S.notif && S.notif.sin_leer) || 0;
+const ICO_AV = { COMPRA: '🛒', OP: '🏭', TRASLADO: '🚚', AJUSTE: '⚖️', PAGO: '💳', PLAN: '⏳', STOCK: '📉', VENCIMIENTOS: '📅', APROBACIONES: '✋' };
+const icoAviso = t => ICO_AV[Object.keys(ICO_AV).find(k => String(t).startsWith(k))] || '🔔';
+function hace(iso) {
+  const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  return m < 1 ? 'ahora' : m < 60 ? 'hace ' + m + ' min' : m < 1440 ? 'hace ' + Math.round(m / 60) + ' h' : 'hace ' + Math.round(m / 1440) + (m < 2880 ? ' día' : ' días');
+}
+/** Pide los avisos al servidor sin mostrar la barra de carga (se usa también en segundo plano). */
+async function notifTraer() {
+  if (!S.emp || !S.token) return;
+  try {
+    const r = await fetch(S.api, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ accion: 'notif.listar', token: S.token, empresaId: S.emp.id, datos: { empresa_id: S.emp.id } }) });
+    const j = await r.json(); if (j.ok) S.notif = j.datos;
+  } catch (e) { /* sin conexión: se conserva lo último */ }
+}
+function abrirCampana() {
+  const it = (S.notif && S.notif.items) || [];
+  abrir(`<h2>Avisos</h2>${it.length ? `<div class="sub">${nSin() ? nSin() + (nSin() === 1 ? ' sin leer' : ' sin leer') : 'Todo al día'}</div>
+    ${nSin() ? '<div class="btns"><button class="btn" data-a="notiftodas">Marcar todo como leído</button></div>' : ''}
+    ${it.map(n => `<button class="item aviso ${n.leida ? '' : 'nueva'}" data-a="notifir" data-p="${esc(n.id)}"><span>${icoAviso(n.tipo)} <b>${esc(n.titulo)}</b>${n.prioridad === 'accion' && !n.leida ? ' <span class="tag peligro">Requiere tu acción</span>' : ''}<div class="sub">${esc(n.mensaje || '')}</div><div class="sub">${esc(hace(n.creada_en))}</div></span><span class="sub">›</span></button>`).join('')}`
+    : '<div class="empty">No tienes avisos. Aquí aparecerá lo que requiera tu atención: aprobaciones, recepciones, despachos, alertas de stock y vencimientos.</div>'}`);
+}
+/** Marca el aviso como leído y lleva a la pantalla donde se atiende. */
+async function irAviso(id) {
+  const n = ((S.notif || {}).items || []).find(x => x.id === id); if (!n) return;
+  if (!n.leida) { n.leida = true; S.notif.sin_leer = Math.max(0, nSin() - 1); api('notif.leer', { empresa_id: S.emp.id, id }).catch(() => {}); }
+  cerrar(); const [mod, rid] = String(n.ref || '').split('|');
+  try {
+    if (mod === 'compras') { S.tab = 'compras'; render(); if ((S.d.compras || []).some(x => x.id === rid)) ocDet(rid); }
+    else if (mod === 'produccion') { S.tab = 'produccion'; render(); if ((S.d.prod || []).some(x => x.id === rid)) opDet(rid); }
+    else if (mod === 'traslados') { S.tab = 'inventario'; S.inv = 'tr'; render(); trDet(rid); }
+    else if (mod === 'ajustes') { S.tab = 'inventario'; S.inv = 'aj'; render(); ajDet(rid); }
+    else if (mod === 'plan') { S.tab = 'ajustes'; S.aj = 'plan'; render(); }
+    else if (n.tipo === 'STOCK_MINIMO') { S.tab = 'inventario'; render(); }
+    else render();
+  } catch (e) { render(); toast('Esa gestión ya no está disponible'); }
+}
+// Al volver a la app y cada 90 s con la pantalla visible se revisan los avisos; si hay nuevos, se actualiza la campana.
+setInterval(async () => {
+  if (document.hidden || !S.emp || !S.token || $('#bg').classList.contains('on')) return;
+  const antes = nSin(); await notifTraer(); if (nSin() !== antes) { const b = $('.camp'); if (b) render(); if (nSin() > antes) toast('Tienes un aviso nuevo 🔔'); }
+}, 90000);
 function aplicarTema() {
   const t = LS.get('tema') || 'oscuro'; document.documentElement.dataset.tema = t;
   const claro = t === 'claro' || (t === 'auto' && window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches), m = document.querySelector('meta[name=theme-color]');
@@ -1373,6 +1457,8 @@ function vCuenta() {
     <div style="margin:8px 0">${S.firma ? `<img class="firma-img" alt="Mi firma" src="${esc(S.firma)}"><button class="link peligro" data-a="firmaquitar">Quitar mi firma</button>` : '<div class="sub">Aún no has registrado tu firma.</div>'}</div>
     <canvas id="fcv" class="fcv" width="360" height="140" aria-label="Dibuja tu firma aquí"></canvas>
     <div class="btns"><button class="btn" data-a="firmalimpiar">Borrar</button><button class="btn pri" data-a="firmaguardar">Guardar mi firma</button></div>
+    <h2 style="margin-top:24px">Avisos</h2><small class="ej">Los avisos siempre aparecen en la campana 🔔. Además puedes recibir por correo solo lo que requiere tu acción (aprobar, recibir, despachar).</small>
+    <div class="tema"><button class="chip ${S.notifCorreo !== false ? 'on' : ''}" data-a="notifcorreo" data-p="1">Recibir por correo</button><button class="chip ${S.notifCorreo === false ? 'on' : ''}" data-a="notifcorreo" data-p="0">Solo en la app</button></div>
     <h2 style="margin-top:24px">Apariencia</h2><div class="tema">${[['oscuro', 'Oscuro elegante'], ['claro', 'Claro perlado'], ['auto', 'Automático']].map(([k, l]) => `<button class="chip ${t === k ? 'on' : ''}" data-a="tema" data-p="${k}">${l}</button>`).join('')}</div>
     ${yaInstalada() ? '' : `<h2 style="margin-top:24px">Instalar la app</h2>${S.instalar ? '<small class="ej">Tendrás un ícono en tu pantalla de inicio y se abrirá a pantalla completa.</small><div class="btns"><button class="btn pri" data-a="instalar">Instalar Inventarios</button></div>'
       : `<small class="ej">${esiOS ? 'En iPhone o iPad: toca el botón Compartir de Safari y elige «Agregar a pantalla de inicio».' : 'En el menú del navegador (⋮) elige «Instalar app» o «Agregar a la pantalla de inicio».'}</small>`}`}
@@ -1409,13 +1495,14 @@ async function iniciar(r) {
 }
 async function cargarEmpresas() {
   [S.empresas, S.plantillas] = await Promise.all([api('empresas.mis'), api('plantillas.listar')]);
+  S.platSin = 0; if (S.super) { try { S.platSin = (await api('notif.listar', { empresa_id: '' })).sin_leer; } catch (e) { /* sin avisos de plataforma */ } }
   S.super = !!(await api('plataforma.es').catch(() => ({ super: false }))).super; // dueño de la plataforma
   S.emp = null; LS.del('emp'); render();
   if (!S.empresas.length) formEmpresa();
 }
 async function recargarConfig() { [S.d.config, S.d.equipo] = await Promise.all([api('config.listar'), adm() ? api('equipo.listar') : []]); await cargarPanel(); }
 async function entrar(e) {
-  S.alm = null; S.cmp = null; S.plan = null; S.voc = null; vocabIniciar(null); S.emp = e; LS.set('emp', JSON.stringify(e)); S.avisoServ = ''; S.d = {};
+  S.alm = null; S.cmp = null; S.planes = null; S.plan = null; S.voc = null; vocabIniciar(null); S.emp = e; LS.set('emp', JSON.stringify(e)); S.avisoServ = ''; S.d = {};
   await recargarInv();
   S.tab = primeraTab(); S.aj = 'func'; cerrar(); render();
   if (S.avisoServ) toast('El servidor está desactualizado: ' + S.avisoServ, true);
@@ -1476,7 +1563,7 @@ const REPS = [
   ['TRAZ_ATRAS', '⏪', 'Trazabilidad hacia atrás', 'De un lote de producto: con qué materiales y de qué proveedor salió.'],
   ['TRAZ_ADELANTE', '⏩', 'Trazabilidad hacia adelante', 'De un lote de material: en qué productos terminó y a qué clientes llegó.']];
 const vRep = () => `<div class="sub" style="margin:4px 0 8px">Elige un reporte. Todos se pueden descargar o compartir en PDF.</div>` +
-  REPS.filter(r => (r[0] !== 'VALORIZACION' || can('costos_ver')) && (r[0] !== 'ROTACION' || !alcanceBod()) && (!restr() || r[0] === 'MINIMOS')).map(([k, ic, t, d]) => `<button class="item" data-a="rep" data-p="${k}"><span>${ic} <b>${esc(t)}</b><div class="sub">${esc(d)}</div></span><span class="sub">›</span></button>`).join('');
+  REPS.filter(r => (!/^(ROTACION|VALORIZACION|TRAZ_)/.test(r[0]) || modulo('reportes_avanzados')) && (r[0] !== 'VALORIZACION' || can('costos_ver')) && (r[0] !== 'ROTACION' || !alcanceBod()) && (!restr() || r[0] === 'MINIMOS')).map(([k, ic, t, d]) => `<button class="item" data-a="rep" data-p="${k}"><span>${ic} <b>${esc(t)}</b><div class="sub">${esc(d)}</div></span><span class="sub">›</span></button>`).join('');
 
 async function abrirRep(tipo) {
   S.rep = tipo; S.repDatos = null;
@@ -1581,11 +1668,11 @@ document.addEventListener('click', e => {
       const r = await api('almacen.conectar', { google_email: val('g_email'), hoja_url: val('g_url') }); S.alm = null; await recargarInv(); render();
       toast('Conectado: ' + r.copiadas + ' registros ahora están en tu Google Sheets' + (r.limpieza ? '' : ' (queda una copia de más en la hoja central)'));
     }
-    else if (a === 'plat') { [S.plat, S.platPagos] = await Promise.all([api('plataforma.empresas'), api('plataforma.pagos')]); vPlat(); }
+    else if (a === 'plat') { [S.plat, S.platPagos, S.platPlanes] = await Promise.all([api('plataforma.empresas'), api('plataforma.pagos'), api('plataforma.planes')]); vPlat(); if (S.platSin) { api('notif.leer', { empresa_id: '', todas: true }).then(() => { S.platSin = 0; }).catch(() => {}); } }
     else if (a === 'platpago') { const e0 = (S.plat || []).find(x => x.id === p) || {}; const dias = prompt('¿Cuántos días de servicio cubre este pago?', e0.dias_plan || '30'); if (!dias) return; const valor = prompt('Valor recibido', e0.valor_plan || '') || 0; const ref = prompt('Referencia del pago (opcional)', '') || '';
       await api('plataforma.pago', { empresa_id: p, dias, valor, referencia: ref }); [S.plat, S.platPagos] = await Promise.all([api('plataforma.empresas'), api('plataforma.pagos')]); vPlat(); toast('Pago registrado: empresa activa'); }
     else if (a === 'platext') { const dias = prompt('¿Cuántos días de prueba le quieres dar?', '15'); if (!dias) return; await api('plataforma.extender', { id: p, dias }); S.plat = await api('plataforma.empresas'); platDet(p); toast('Días agregados'); }
-    else if (a === 'platconf') { const pg = (S.platPagos || []).find(x => x.id === p) || {}, e0 = (S.plat || []).find(x => x.id === pg.empresa_id) || {}; const dias = prompt('¿Cuántos días de servicio cubre este pago?', e0.dias_plan || '30'); if (!dias) return; const valor = prompt('Valor recibido', e0.valor_plan || '') || 0;
+    else if (a === 'platconf') { const pg = (S.platPagos || []).find(x => x.id === p) || {}, e0 = (S.plat || []).find(x => x.id === pg.empresa_id) || {}; const pp = ((S.platPlanes || {}).planes || []).find(z => z.id === pg.plan_id) || {}; const dias = prompt('¿Cuántos días de servicio cubre este pago?', pp.dias || e0.dias_plan || '30'); if (!dias) return; const valor = prompt('Valor recibido', pp.valor || e0.valor_plan || '') || 0;
       await api('plataforma.pago', { pago_id: p, dias, valor }); [S.plat, S.platPagos] = await Promise.all([api('plataforma.empresas'), api('plataforma.pagos')]); vPlat(); toast('Pago confirmado: empresa activa'); }
     else if (a === 'platcomp') {
       const r = await api('plataforma.comprobante', { pago_id: p }), u = URL.createObjectURL(await (await fetch('data:' + r.mime + ';base64,' + r.base64)).blob());
@@ -1594,9 +1681,17 @@ document.addEventListener('click', e => {
     }
     else if (a === 'platrech') { if (!confirm('¿Rechazar este aviso de pago?')) return; await api('plataforma.pago', { pago_id: p, rechazar: true }); [S.plat, S.platPagos] = await Promise.all([api('plataforma.empresas'), api('plataforma.pagos')]); vPlat(); toast('Aviso rechazado'); }
     else if (a === 'irplan') { S.tab = 'ajustes'; S.aj = 'plan'; render(); }
-    else if (a === 'planaviso') { falta({ l: 'Referencia o comprobante', r: 1, ej: 'Transferencia 123456' }, val('pg_ref')); await api('plan.reportar', { referencia: val('pg_ref'), nota: val('pg_nota'), comprobante_id: S.cmp ? S.cmp.id : '' }); S.cmp = null; S.plan = await api('plan.estado'); render(); toast('Aviso enviado. Te activaremos al confirmar el pago.'); }
+    else if (a === 'planaviso') { falta({ l: 'Referencia o comprobante', r: 1, ej: 'Transferencia 123456' }, val('pg_ref')); await api('plan.reportar', { referencia: val('pg_ref'), nota: val('pg_nota'), comprobante_id: S.cmp ? S.cmp.id : '', plan_id: ($('#pg_plan') || {}).value || '' }); S.cmp = null; S.plan = await api('plan.estado'); render(); toast('Aviso enviado. Te activaremos al confirmar el pago.'); }
     else if (a === 'platdet') platDet(p);
-    else if (a === 'platplan') { await api('plataforma.plan', { id: p, plan: val('pl_plan'), limite_usuarios: val('pl_lu'), limite_productos: val('pl_lp'), valor_plan: val('pl_valor'), dias_plan: val('pl_dias') }); S.plat = await api('plataforma.empresas'); vPlat(); toast('Plan guardado'); }
+    else if (a === 'platplanes') { S.platPlanes = await api('plataforma.planes'); vPlanes(); }
+    else if (a === 'platplanedit') formPlanCat(p);
+    else if (a === 'platplansave') {
+      falta({ l: 'Nombre del plan', r: 1, ej: 'Profesional' }, val('pc_nombre'));
+      await api('plataforma.planGuardar', { id: p || undefined, nombre: val('pc_nombre'), descripcion: val('pc_desc'), valor: val('pc_valor'), dias: val('pc_dias'), limite_usuarios: val('pc_lu'), limite_productos: val('pc_lp'), limite_bodegas: val('pc_lb'), limite_pv: val('pc_lv'),
+        modulos: Array.from(document.querySelectorAll('[data-pmod]')).filter(c => c.checked).map(c => c.dataset.pmod), activo: $('#pc_activo').checked });
+      [S.platPlanes, S.plat] = await Promise.all([api('plataforma.planes'), api('plataforma.empresas')]); vPlanes(); toast('Plan guardado');
+    }
+    else if (a === 'platplan') { await api('plataforma.plan', { id: p, plan: val('pl_plan'), limite_usuarios: val('pl_lu'), limite_productos: val('pl_lp'), valor_plan: val('pl_valor'), dias_plan: val('pl_dias'), plan_id: val('pl_planid') }); S.plat = await api('plataforma.empresas'); vPlat(); toast('Plan guardado'); }
     else if (a === 'platestado') { if (p2 === '0' && !confirm('¿Suspender esta empresa? Nadie de la empresa podrá entrar hasta que la reactives.')) return; await api('plataforma.estado', { id: p1, activa: p2 === '1' }); S.plat = await api('plataforma.empresas'); vPlat(); toast(p2 === '1' ? 'Empresa reactivada' : 'Empresa suspendida'); }
     else if (a === 'pvista') { S.prodVista = p; render(); }
     else if (a === 'opdesde') { formOP(p1, p2); }
@@ -1607,7 +1702,11 @@ document.addEventListener('click', e => {
       const r = await api('permisos.guardar', { rol: S.permRol, permisos: L }); S.permisos = null; S.permEdit = null; toast('Permisos de ' + ROLN[S.permRol] + ' guardados'); render();
     }
     else if (a === 'permreset') { if (!confirm('¿Volver a los permisos sugeridos para ' + ROLN[S.permRol] + '?')) return; await api('permisos.guardar', { rol: S.permRol, permisos: [], restablecer: true }); S.permisos = null; S.permEdit = null; toast('Permisos restablecidos'); render(); }
-    else if (a === 'aj') { S.aj = p; render(); if (p === 'cuenta' && S.firma === undefined) { S.firma = (await api('firma.mia')).imagen; render(); } }
+    else if (a === 'aj') { S.aj = p; render(); if (p === 'cuenta') { if (S.firma === undefined) { S.firma = (await api('firma.mia')).imagen; } S.notifCorreo = (await api('notif.preferencias', {})).correo; render(); } }
+    else if (a === 'campana') { abrirCampana(); }
+    else if (a === 'notifir') { await irAviso(p); }
+    else if (a === 'notiftodas') { await api('notif.leer', { empresa_id: S.emp.id, todas: true }); await notifTraer(); abrirCampana(); render(); }
+    else if (a === 'notifcorreo') { S.notifCorreo = (await api('notif.preferencias', { correo: p === '1' })).correo; render(); toast(S.notifCorreo ? 'Recibirás por correo lo que requiere tu acción' : 'Solo verás los avisos en la app'); }
     else if (a === 'refrescar') { const b = $('.rf'); if (b) b.classList.add('gira'); try { await recargarTodo(); } finally { const c = $('.rf'); if (c) c.classList.remove('gira'); } }
     else if (a === 'ir') ir([p1, p2]);
     else if (a === 'rapido') { const m = { venta: ['ventas', null, formVenta], compra: ['compras', null, formCompra], prod: ['produccion', null, formOP], traslado: ['inventario', 'tr', formTraslado], ajuste: ['inventario', 'aj', formAjuste], stockini: ['inventario', 'ex', formStockIni] }[p]; ir([m[0], m[1]]); m[2](); }
