@@ -40,7 +40,10 @@ const on = r => r.activa !== false && r.activo !== false;
 const nom = (ent, id) => ((S.d[ent] || []).find(x => x.id === id) || {}).nombre || '—';
 const adm = () => S.emp && S.emp.rol === 'ADMIN';
 /** Permisos del rol en esta empresa (los define el administrador). El administrador siempre puede todo. */
-const can = p => adm() || (S.perm || []).includes(p);
+/** Plan vencido = solo consulta: se conservan los permisos de ver, se quitan los de registrar. */
+const planVencido = () => !!S.plan && S.plan.estado === 'VENCIDA';
+const esConsulta = p => /_ver$|^solo_|^ventas_ver_todas$/.test(p);
+const can = p => (adm() || (S.perm || []).includes(p)) && (!planVencido() || esConsulta(p));
 const canAny = (...L) => L.some(can);
 /** Pide al servidor solo lo que el rol puede ver; si no tiene permiso devuelve el valor vacío sin llamar. */
 const pedir = (perm, accion, datos, vacio) => (perm === null || canAny(...[].concat(perm))) ? api(accion, datos) : Promise.resolve(vacio);
@@ -348,7 +351,7 @@ function vAuth() {
 }
 function vEmpresas() {
   return `<div class="center"><div class="emblema">I</div><h1>Tus empresas</h1><p class="sub">Hola, ${esc(S.usuario.nombre)}</p>
-    ${S.empresas.map(e => `<button class="item" data-a="empresa" data-p="${esc(e.id)}"><span><b>${esc(e.nombre)}</b><div class="sub">${esc(ROLN[e.rol])}</div></span><span class="sub">›</span></button>`).join('') || '<div class="empty">Aún no tienes empresas. Crea la primera.</div>'}
+    ${S.empresas.map(e => `<button class="item" data-a="empresa" data-p="${esc(e.id)}"><span><b>${esc(e.nombre)}</b><div class="sub">${esc(ROLN[e.rol])}${e.plan === 'DEMO' ? ' · Prueba: ' + e.plan_dias + (e.plan_dias === 1 ? ' día' : ' días') : e.plan === 'VENCIDA' ? ' · <b>Plan vencido</b>' : ''}</div></span><span class="sub">›</span></button>`).join('') || '<div class="empty">Aún no tienes empresas. Crea la primera.</div>'}
     <div class="btns"><button class="btn pri" data-a="empnueva">Nueva empresa</button></div>${S.super ? '<div class="btns"><button class="btn" data-a="plat">Panel de la plataforma</button></div>' : ''}<button class="link" data-a="salir">Cerrar sesión</button></div>`;
 }
 /** Pasos para tener los datos en el Google Sheets propio de la empresa. */
@@ -360,16 +363,20 @@ const pasosHoja = () => `<ol class="pasos-h"><li>Entra a Google con la <b>cuenta
 const fechaHora = f => f ? new Date(f).toLocaleDateString('es-CO') : '—';
 function vPlat() {
   const L = S.plat || [], act = L.filter(e => e.activa).length;
-  abrir(`<h2>Panel de la plataforma</h2><div class="sub">${L.length} empresas · ${act} activas · ${L.reduce((a, e) => a + e.usuarios, 0)} usuarios en total. Cada empresa tiene sus datos separados.</div>
+  const pp = (S.platPagos || []).filter(x => x.estado === 'REPORTADO');
+  abrir(`<h2>Panel de la plataforma</h2>${pp.length ? `<div class="ia"><b>Pagos por confirmar (${pp.length})</b>${pp.map(x => `<div class="sub" style="margin-top:8px"><b>${esc(x.empresa)}</b> · ${esc(x.referencia)}${x.nota ? ' · ' + esc(x.nota) : ''}<br>${esc(x.reportado_por)} · ${esc(fechaHora(x.creado_en))}</div>
+      <div class="btns"><button class="btn mini pri" data-a="platconf" data-p="${esc(x.id)}">Confirmar</button><button class="btn mini" data-a="platrech" data-p="${esc(x.id)}">Rechazar</button></div>`).join('')}</div>` : ''}<div class="sub">${L.length} empresas · ${act} activas · ${L.reduce((a, e) => a + e.usuarios, 0)} usuarios en total. Cada empresa tiene sus datos separados.</div>
     <div style="margin-top:10px">${L.map(e => `<button class="item ${e.activa ? '' : 'off'}" data-a="platdet" data-p="${esc(e.id)}"><span><b>${esc(e.nombre)}</b>
       <div class="sub">${esc(e.dueno || '')} · ${esc(e.dueno_email)}</div><div class="sub">${e.usuarios} usuarios · ${e.productos} productos · ${e.movimientos} movimientos · última actividad ${esc(fechaHora(e.ultima_actividad))}</div>
-      <div><span class="tag ${e.activa ? 'f' : ''}">${e.activa ? 'Activa' : 'Suspendida'}</span><span class="tag">${esc(e.plan)}</span></div></span><span class="sub">›</span></button>`).join('') || '<div class="empty">Aún no hay empresas.</div>'}</div>
+      <div><span class="tag ${e.activa ? 'f' : ''}">${e.activa ? 'Activa' : 'Suspendida'}</span><span class="tag">${esc(e.plan)}</span><span class="tag ${e.estado_plan === 'VENCIDA' ? 'peligro' : ''}">${e.estado_plan === 'DEMO' ? 'Prueba · ' + e.plan_dias + ' d' : e.estado_plan === 'PAGADA' ? 'Pagada · ' + e.plan_dias + ' d' : 'Vencida'}</span>${e.pago_pendiente ? '<span class="tag peligro">Pago por confirmar</span>' : ''}</div></span><span class="sub">›</span></button>`).join('') || '<div class="empty">Aún no hay empresas.</div>'}</div>
     <div class="btns"><button class="btn" data-a="x">Cerrar</button></div>`);
 }
 function platDet(id) {
   const e = (S.plat || []).find(x => x.id === id); if (!e) return;
   abrir(`<h2>${esc(e.nombre)}</h2><div class="sub">${esc(e.dueno)} · ${esc(e.dueno_email)} · creada ${esc(fechaHora(e.creado_en))}</div>
     <div class="sub">${e.usuarios} usuarios · ${e.productos} productos · ${e.movimientos} movimientos</div>
+    <h2 style="margin-top:16px">Prueba y pago</h2><div class="sub"><b>${e.estado_plan === 'DEMO' ? 'En prueba' : e.estado_plan === 'PAGADA' ? 'Plan pagado' : 'Vencida'}</b> · ${e.plan_dias} días · hasta ${esc(fechaHora(e.plan_hasta))}</div>
+    <div class="btns"><button class="btn pri" data-a="platpago" data-p="${esc(e.id)}">Registrar pago</button><button class="btn" data-a="platext" data-p="${esc(e.id)}">Dar más días de prueba</button></div>
     <h2 style="margin-top:16px">Plan y límites</h2>
     ${campo({ id: 'pl_plan', l: 'Plan', ej: 'Básico', ay: 'Solo es una etiqueta para ti.' }, e.plan)}
     <div class="dos">${campo({ id: 'pl_lu', l: 'Máximo de usuarios', t: 'num', ay: '0 = sin límite' }, e.limite_usuarios)}${campo({ id: 'pl_lp', l: 'Máximo de productos', t: 'num', ay: '0 = sin límite' }, e.limite_productos)}</div>
@@ -428,6 +435,15 @@ function vFunc() {
     <div class="btns"><button class="btn" data-a="cambiaremp">Cambiar de empresa</button><button class="btn" data-a="salir">Cerrar sesión</button></div>`;
 }
 /** Persona que tiene la sesión abierta: siempre visible arriba; al tocarla se abre «Mi cuenta». */
+/** Franja con el estado de la prueba / plan. */
+function bannerPlan() {
+  const P = S.plan; if (!P) return '';
+  const ir = adm() ? ' data-a="irplan" role="button" tabindex="0"' : '';
+  if (P.estado === 'VENCIDA') return `<div class="plan v"${ir}><b>${P.alguna_vez_pago ? 'Tu plan venció' : 'Terminó tu prueba gratuita'}</b> · solo puedes consultar. ${adm() ? 'Toca para activar el plan.' : 'Pídele al administrador que active el plan.'}</div>`;
+  if (P.estado === 'DEMO') return `<div class="plan${P.dias <= 7 ? ' a' : ''}"${ir}>Versión de prueba · te ${P.dias === 1 ? 'queda 1 día' : 'quedan ' + P.dias + ' días'}${adm() ? ' · <u>Activar plan</u>' : ''}</div>`;
+  if (P.estado === 'PAGADA' && P.dias <= 7) return `<div class="plan a"${ir}>Tu plan vence ${P.dias === 0 ? 'hoy' : 'en ' + P.dias + (P.dias === 1 ? ' día' : ' días')}${adm() ? ' · <u>Renovar</u>' : ''}</div>`;
+  return '';
+}
 function quienSoy() {
   const n = (S.usuario && (S.usuario.nombre || S.usuario.email)) || '', ini = n.trim().split(/\s+/).slice(0, 2).map(x => x[0]).join('').toUpperCase() || '?', id = S.usuario && S.usuario.id;
   // Bodegas y puntos de venta de los que esta persona es responsable
@@ -435,6 +451,25 @@ function quienSoy() {
   const resp = [bods.length ? (bods.length > 1 ? 'Bodegas: ' : 'Bodega: ') + bods.join(', ') : '', pvs.length ? (pvs.length > 1 ? 'Puntos de venta: ' : 'Punto de venta: ') + pvs.join(', ') : ''].filter(Boolean).join(' · ')
     || (S.emp.rol === 'BODEGUERO' ? 'Sin bodega asignada' : '');
   return `<button class="yo" data-a="yo" title="${esc(n)} · ${esc(ROLN[S.emp.rol])}${resp ? ' · ' + esc(resp) : ''}" aria-label="Sesión de ${esc(n)}"><span class="av">${esc(ini)}</span><span class="yt"><span><b>${esc(n)}</b><small>&nbsp;· ${esc(ROLN[S.emp.rol])}</small></span>${resp ? `<small class="rs">${esc(resp)}</small>` : ''}</span></button>`;
+}
+/* ===== Plan y pago (solo administrador) ===== */
+const ESTPLAN = { DEMO: 'Versión de prueba', PAGADA: 'Plan activo', VENCIDA: 'Vencido' };
+function vPlan() {
+  const P = S.plan; if (!P) return '<div class="empty">Cargando…</div>';
+  const pg = P.pago || {}, f = x => new Date(x).toLocaleDateString('es-CO', { day: 'numeric', month: 'long', year: 'numeric' });
+  const tit = P.estado === 'DEMO' ? `Tu prueba gratuita termina el ${f(P.hasta)}` : P.estado === 'PAGADA' ? `Tu plan está activo hasta el ${f(P.hasta)}` : `${P.alguna_vez_pago ? 'Tu plan venció' : 'Tu prueba terminó'} el ${f(P.hasta)}`;
+  const pend = (P.pagos || []).some(x => x.estado === 'REPORTADO');
+  return `<div class="ia"><b>${esc(ESTPLAN[P.estado])} · ${P.dias} ${P.dias === 1 ? 'día' : 'días'}</b><small class="ej">${esc(tit)}.${P.estado === 'VENCIDA' ? ' Mientras tanto puedes consultar todo lo que ya registraste; no se borra nada.' : ' Cada empresa tiene su propio plan.'}</small></div>
+    <h2 style="margin-top:14px">Cómo pagar</h2>
+    ${pg.precio ? `<div class="sub"><b>${esc(pg.precio)}</b> por empresa.</div>` : ''}
+    ${pg.instrucciones ? `<div class="sub" style="white-space:pre-line;margin-top:6px">${esc(pg.instrucciones)}</div>` : '<div class="sub">Pide al proveedor del servicio los datos de pago' + (pg.contacto ? ': ' + esc(pg.contacto) : '') + '.</div>'}
+    ${pg.url ? `<div class="btns"><a class="btn pri" href="${esc(pg.url)}" target="_blank" rel="noopener">Ir a pagar</a></div>` : ''}
+    <div class="sub" style="margin-top:6px">Cada pago suma ${pg.dias || 30} días y se agrega al tiempo que ya te quede.</div>
+    <h2 style="margin-top:14px">Ya pagué</h2>
+    ${pend ? '<div class="sub">Tu aviso de pago está en revisión. Te activaremos en cuanto lo confirmemos.</div>' : `<div class="sub">Escribe la referencia de tu pago para que lo confirmemos.</div>
+      ${campo({ id: 'pg_ref', l: 'Referencia o comprobante', r: 1, ej: 'Transferencia 123456' })}${campo({ id: 'pg_nota', l: 'Nota (opcional)', ej: 'Pagué desde la cuenta de la empresa' })}
+      <div class="btns"><button class="btn pri" data-a="planaviso">Avisar mi pago</button></div>`}
+    ${(P.pagos || []).length ? `<h2 style="margin-top:14px">Historial</h2>${P.pagos.map(x => `<div class="item"><span><b>${esc(x.estado === 'CONFIRMADO' ? 'Pago confirmado' : x.estado === 'REPORTADO' ? 'En revisión' : 'Rechazado')}</b><div class="sub">${esc(x.referencia)} · ${esc(fechaHora(x.creado_en))}${x.hasta ? ' · activo hasta ' + esc(fechaHora(x.hasta)) : ''}</div></span></div>`).join('')}` : ''}`;
 }
 /* ===== Vocabulario del negocio (solo administrador) ===== */
 function vVocab() {
@@ -477,8 +512,8 @@ function vPermisos() {
 const ROLES_PERM = ['BODEGUERO', 'PRODUCCION', 'VENDEDOR', 'AUDITOR'];
 function vAj() {
   if (!adm()) { S.aj = 'cuenta'; if (S.firma === undefined) { S.firma = null; api('firma.mia').then(r => { S.firma = r.imagen; render(); }).catch(() => {}); } }
-  const subs = adm() ? [['func','Funcionamiento'], ['equipo','Equipo y roles'], ['permisos','Permisos por rol'], ['almacen','Mis datos en Google'], ['vocab','Vocabulario'], ['campos','Campos personalizados'], ['cuenta','Mi cuenta']] : [['cuenta','Mi cuenta']];
-  const body = { func: vFunc, equipo: vEq, permisos: vPermisos, almacen: vAlmacen, vocab: vVocab, campos: vCampos, cuenta: vCuenta }[S.aj]();
+  const subs = adm() ? [['func','Funcionamiento'], ['equipo','Equipo y roles'], ['permisos','Permisos por rol'], ['almacen','Mis datos en Google'], ['plan','Plan y pago'], ['vocab','Vocabulario'], ['campos','Campos personalizados'], ['cuenta','Mi cuenta']] : [['cuenta','Mi cuenta']];
+  const body = { func: vFunc, equipo: vEq, permisos: vPermisos, almacen: vAlmacen, plan: vPlan, vocab: vVocab, campos: vCampos, cuenta: vCuenta }[S.aj]();
   return `<div class="chips">${subs.map(([k, l]) => `<button class="chip ${S.aj === k ? 'on' : ''}" data-a="aj" data-p="${k}">${l}</button>`).join('')}</div>` + body;
 }
 const TABS = [['hoy','Inicio','Hoy en tu negocio','Lo que necesita tu atención y accesos rápidos.'],
@@ -523,10 +558,10 @@ function vMas() {
 function vShell() {
   const nav = navTabs(), T = TABS.find(t => t[0] === S.tab) || TABS.find(t => t[0] === nav[0][0]);
   const body = { inicio: vInicio, hoy: vHoy, inventario: vInv, ventas: vVentas, compras: vCompras, produccion: vProduccion, productos: vProd, bodegas: vBod, catalogos: vCat, ajustes: vAj, mas: vMas }[T[0]]();
-  const fab = (T[0] === 'productos' && can('productos_editar')) || (T[0] === 'catalogos' && puedeEditarEnt(S.sub)) || (adm() && (T[0] === 'bodegas' || (T[0] === 'ajustes' && !['func', 'permisos', 'cuenta', 'almacen', 'vocab'].includes(S.aj)))) || (T[0] === 'inventario' && fabInv()) || (T[0] === 'ventas' && puedeVender()) || (T[0] === 'compras' && puedeComprar()) || (T[0] === 'produccion' && puedeProducir());
+  const fab = (T[0] === 'productos' && can('productos_editar')) || (T[0] === 'catalogos' && puedeEditarEnt(S.sub)) || (adm() && (T[0] === 'bodegas' || (T[0] === 'ajustes' && !['func', 'permisos', 'cuenta', 'almacen', 'vocab', 'plan'].includes(S.aj)))) || (T[0] === 'inventario' && fabInv()) || (T[0] === 'ventas' && puedeVender()) || (T[0] === 'compras' && puedeComprar()) || (T[0] === 'produccion' && puedeProducir());
   const activo = k => operativo() && k === 'mas' ? GRUPO_MAS.includes(T[0]) : T[0] === k;
-  return `<div class="app"><header><div class="top"><div><h1>${esc(T[2])}</h1><div class="sub">${esc(S.emp.nombre)} · ${esc(T[3])}</div></div><button class="rf" data-a="refrescar" aria-label="Actualizar datos" title="Actualizar datos">↻</button></div>${quienSoy()}</header><main>${body}</main></div>
-    ${fab ? '<button class="fab" data-a="nuevo" aria-label="Nuevo">+</button>' : ''}
+  return `<div class="app"><header><div class="top"><div><h1>${esc(T[2])}</h1><div class="sub">${esc(S.emp.nombre)} · ${esc(T[3])}</div></div><button class="rf" data-a="refrescar" aria-label="Actualizar datos" title="Actualizar datos">↻</button></div>${quienSoy()}${bannerPlan()}</header><main>${body}</main></div>
+    ${fab && !planVencido() ? '<button class="fab" data-a="nuevo" aria-label="Nuevo">+</button>' : ''}
     <nav>${nav.map(([k, l]) => `<button data-a="tab" data-p="${k}" class="${activo(k) ? 'on' : ''}">${l}</button>`).join('')}</nav>`;
 }
 
@@ -745,7 +780,7 @@ async function traerClasico() {
     adm() ? api('ia.estado').catch(() => ({ activa: false })) : { activa: false }, seguro(pedir(['prod_ver', 'productos_editar'], 'recetas.listar', {}, []), []), seguro(pedir('inv_ver', 'stock.listar', {}, { stock: [], lotes: [] }), { stock: [], lotes: [] }), seguro(pedir('mov_ver', 'movimientos.listar', {}, []), []), seguro(pedir('compras_ver', 'compras.listar', {}, []), []), seguro(pedir('prod_ver', 'produccion.listar', {}, []), []), seguro(pedir('tras_ver', 'traslados.listar', {}, []), []), seguro(pedir('ventas_ver', 'ventas.listar', {}, []), []), seguro(pedir('aj_ver', 'ajustes.listar', {}, []), []), seguro(api('equipo.directorio'), []), ...ents.map(x => api('maestro.listar', { entidad: x }))]);
   const o = { perm, bodegas, config, equipo, campos, recetas, stock, movs, compras, prod, traslados, ventas, ajustes, directorio, ia: !!iaE.activa };
   ents.forEach((x, i) => { o[x] = r[i]; });
-  o.vocab = await api('vocab.obtener').catch(() => null);
+  o.vocab = await api('vocab.obtener').catch(() => null); o.plan = await api('plan.estado').catch(() => null);
   S.d.config = config; S.d.productos = o.productos; // para que usaProd() y can() funcionen al pedir el panel
   o.panel = usaProd() && can('prod_ver') ? await api('produccion.panel').catch(() => null) : null;
   return o;
@@ -754,7 +789,7 @@ async function recargarInv() {
   if (S.mv) S.mv.datos = null;
   const x = await traerTodo(); S.perm = x.perm; S.ia = !!x.ia;
   S.d = Object.assign(S.d || {}, x); delete S.d.perm; delete S.d.ia; S.ult = Date.now();
-  S.voc = x.vocab || S.voc; vocabIniciar(S.voc); // la pantalla usa el vocabulario del tipo de negocio
+  S.plan = x.plan || null; S.voc = x.vocab || S.voc; vocabIniciar(S.voc); // la pantalla usa el vocabulario del tipo de negocio
 }
 function refrescarBodegasIni() {
   const s = $('#si_bod'); if (!s) return;
@@ -1375,7 +1410,7 @@ async function cargarEmpresas() {
 }
 async function recargarConfig() { [S.d.config, S.d.equipo] = await Promise.all([api('config.listar'), adm() ? api('equipo.listar') : []]); await cargarPanel(); }
 async function entrar(e) {
-  S.alm = null; S.voc = null; vocabIniciar(null); S.emp = e; LS.set('emp', JSON.stringify(e)); S.avisoServ = ''; S.d = {};
+  S.alm = null; S.plan = null; S.voc = null; vocabIniciar(null); S.emp = e; LS.set('emp', JSON.stringify(e)); S.avisoServ = ''; S.d = {};
   await recargarInv();
   S.tab = primeraTab(); S.aj = 'func'; cerrar(); render();
   if (S.avisoServ) toast('El servidor está desactualizado: ' + S.avisoServ, true);
@@ -1541,7 +1576,15 @@ document.addEventListener('click', e => {
       const r = await api('almacen.conectar', { google_email: val('g_email'), hoja_url: val('g_url') }); S.alm = null; await recargarInv(); render();
       toast('Conectado: ' + r.copiadas + ' registros ahora están en tu Google Sheets' + (r.limpieza ? '' : ' (queda una copia de más en la hoja central)'));
     }
-    else if (a === 'plat') { S.plat = await api('plataforma.empresas'); vPlat(); }
+    else if (a === 'plat') { [S.plat, S.platPagos] = await Promise.all([api('plataforma.empresas'), api('plataforma.pagos')]); vPlat(); }
+    else if (a === 'platpago') { const dias = prompt('¿Cuántos días de servicio cubre este pago?', '30'); if (!dias) return; const valor = prompt('Valor recibido (opcional, solo para tu registro)', '') || 0; const ref = prompt('Referencia del pago (opcional)', '') || '';
+      await api('plataforma.pago', { empresa_id: p, dias, valor, referencia: ref }); [S.plat, S.platPagos] = await Promise.all([api('plataforma.empresas'), api('plataforma.pagos')]); vPlat(); toast('Pago registrado: empresa activa'); }
+    else if (a === 'platext') { const dias = prompt('¿Cuántos días de prueba le quieres dar?', '15'); if (!dias) return; await api('plataforma.extender', { id: p, dias }); S.plat = await api('plataforma.empresas'); platDet(p); toast('Días agregados'); }
+    else if (a === 'platconf') { const dias = prompt('¿Cuántos días de servicio cubre este pago?', '30'); if (!dias) return; const valor = prompt('Valor recibido (opcional)', '') || 0;
+      await api('plataforma.pago', { pago_id: p, dias, valor }); [S.plat, S.platPagos] = await Promise.all([api('plataforma.empresas'), api('plataforma.pagos')]); vPlat(); toast('Pago confirmado: empresa activa'); }
+    else if (a === 'platrech') { if (!confirm('¿Rechazar este aviso de pago?')) return; await api('plataforma.pago', { pago_id: p, rechazar: true }); [S.plat, S.platPagos] = await Promise.all([api('plataforma.empresas'), api('plataforma.pagos')]); vPlat(); toast('Aviso rechazado'); }
+    else if (a === 'irplan') { S.tab = 'ajustes'; S.aj = 'plan'; render(); }
+    else if (a === 'planaviso') { falta({ l: 'Referencia o comprobante', r: 1, ej: 'Transferencia 123456' }, val('pg_ref')); await api('plan.reportar', { referencia: val('pg_ref'), nota: val('pg_nota') }); S.plan = await api('plan.estado'); render(); toast('Aviso enviado. Te activaremos al confirmar el pago.'); }
     else if (a === 'platdet') platDet(p);
     else if (a === 'platplan') { await api('plataforma.plan', { id: p, plan: val('pl_plan'), limite_usuarios: val('pl_lu'), limite_productos: val('pl_lp') }); S.plat = await api('plataforma.empresas'); vPlat(); toast('Plan guardado'); }
     else if (a === 'platestado') { if (p2 === '0' && !confirm('¿Suspender esta empresa? Nadie de la empresa podrá entrar hasta que la reactives.')) return; await api('plataforma.estado', { id: p1, activa: p2 === '1' }); S.plat = await api('plataforma.empresas'); vPlat(); toast(p2 === '1' ? 'Empresa reactivada' : 'Empresa suspendida'); }
