@@ -365,7 +365,7 @@ function vPlat() {
   const L = S.plat || [], act = L.filter(e => e.activa).length;
   const pp = (S.platPagos || []).filter(x => x.estado === 'REPORTADO');
   abrir(`<h2>Panel de la plataforma</h2>${pp.length ? `<div class="ia"><b>Pagos por confirmar (${pp.length})</b>${pp.map(x => `<div class="sub" style="margin-top:8px"><b>${esc(x.empresa)}</b> · ${esc(x.referencia)}${x.nota ? ' · ' + esc(x.nota) : ''}<br>${esc(x.reportado_por)} · ${esc(fechaHora(x.creado_en))}</div>
-      <div class="btns"><button class="btn mini pri" data-a="platconf" data-p="${esc(x.id)}">Confirmar</button><button class="btn mini" data-a="platrech" data-p="${esc(x.id)}">Rechazar</button></div>`).join('')}</div>` : ''}<div class="sub">${L.length} empresas · ${act} activas · ${L.reduce((a, e) => a + e.usuarios, 0)} usuarios en total. Cada empresa tiene sus datos separados.</div>
+      <div class="btns">${x.comprobante ? `<button class="btn mini" data-a="platcomp" data-p="${esc(x.id)}">📎 Ver comprobante</button>` : '<span class="sub">Sin comprobante</span>'}<button class="btn mini pri" data-a="platconf" data-p="${esc(x.id)}">Confirmar</button><button class="btn mini" data-a="platrech" data-p="${esc(x.id)}">Rechazar</button></div>`).join('')}</div>` : ''}<div class="sub">${L.length} empresas · ${act} activas · ${L.reduce((a, e) => a + e.usuarios, 0)} usuarios en total. Cada empresa tiene sus datos separados.</div>
     <div style="margin-top:10px">${L.map(e => `<button class="item ${e.activa ? '' : 'off'}" data-a="platdet" data-p="${esc(e.id)}"><span><b>${esc(e.nombre)}</b>
       <div class="sub">${esc(e.dueno || '')} · ${esc(e.dueno_email)}</div><div class="sub">${e.usuarios} usuarios · ${e.productos} productos · ${e.movimientos} movimientos · última actividad ${esc(fechaHora(e.ultima_actividad))}</div>
       <div><span class="tag ${e.activa ? 'f' : ''}">${e.activa ? 'Activa' : 'Suspendida'}</span><span class="tag">${esc(e.plan)}</span><span class="tag ${e.estado_plan === 'VENCIDA' ? 'peligro' : ''}">${e.estado_plan === 'DEMO' ? 'Prueba · ' + e.plan_dias + ' d' : e.estado_plan === 'PAGADA' ? 'Pagada · ' + e.plan_dias + ' d' : 'Vencida'}</span>${e.pago_pendiente ? '<span class="tag peligro">Pago por confirmar</span>' : ''}</div></span><span class="sub">›</span></button>`).join('') || '<div class="empty">Aún no hay empresas.</div>'}</div>
@@ -467,9 +467,12 @@ function vPlan() {
     <div class="sub" style="margin-top:6px">Cada pago suma ${pg.dias || 30} días y se agrega al tiempo que ya te quede.</div>
     <h2 style="margin-top:14px">Ya pagué</h2>
     ${pend ? '<div class="sub">Tu aviso de pago está en revisión. Te activaremos en cuanto lo confirmemos.</div>' : `<div class="sub">Escribe la referencia de tu pago para que lo confirmemos.</div>
-      ${campo({ id: 'pg_ref', l: 'Referencia o comprobante', r: 1, ej: 'Transferencia 123456' })}${campo({ id: 'pg_nota', l: 'Nota (opcional)', ej: 'Pagué desde la cuenta de la empresa' })}
+      ${campo({ id: 'pg_ref', l: 'Referencia del pago', r: 1, ej: 'Transferencia 123456' })}
+      <label>Comprobante de pago (foto o PDF)<input type="file" id="pg_file" accept="image/*,application/pdf" data-cmp="1">
+        <small class="ej" id="pg_fileok">${S.cmp ? '✓ Adjuntado: ' + esc(S.cmp.nombre) : 'Opcional, pero acelera la activación. Máximo 3 MB.'}</small></label>
+      ${campo({ id: 'pg_nota', l: 'Nota (opcional)', ej: 'Pagué desde la cuenta de la empresa' })}
       <div class="btns"><button class="btn pri" data-a="planaviso">Avisar mi pago</button></div>`}
-    ${(P.pagos || []).length ? `<h2 style="margin-top:14px">Historial</h2>${P.pagos.map(x => `<div class="item"><span><b>${esc(x.estado === 'CONFIRMADO' ? 'Pago confirmado' : x.estado === 'REPORTADO' ? 'En revisión' : 'Rechazado')}</b><div class="sub">${esc(x.referencia)} · ${esc(fechaHora(x.creado_en))}${x.hasta ? ' · activo hasta ' + esc(fechaHora(x.hasta)) : ''}</div></span></div>`).join('')}` : ''}`;
+    ${(P.pagos || []).length ? `<h2 style="margin-top:14px">Historial</h2>${P.pagos.map(x => `<div class="item"><span><b>${esc(x.estado === 'CONFIRMADO' ? 'Pago confirmado' : x.estado === 'REPORTADO' ? 'En revisión' : 'Rechazado')}</b><div class="sub">${esc(x.referencia)}${x.comprobante ? ' · 📎 con comprobante' : ''} · ${esc(fechaHora(x.creado_en))}${x.hasta ? ' · activo hasta ' + esc(fechaHora(x.hasta)) : ''}</div></span></div>`).join('')}` : ''}`;
 }
 /* ===== Vocabulario del negocio (solo administrador) ===== */
 function vVocab() {
@@ -1410,7 +1413,7 @@ async function cargarEmpresas() {
 }
 async function recargarConfig() { [S.d.config, S.d.equipo] = await Promise.all([api('config.listar'), adm() ? api('equipo.listar') : []]); await cargarPanel(); }
 async function entrar(e) {
-  S.alm = null; S.plan = null; S.voc = null; vocabIniciar(null); S.emp = e; LS.set('emp', JSON.stringify(e)); S.avisoServ = ''; S.d = {};
+  S.alm = null; S.cmp = null; S.plan = null; S.voc = null; vocabIniciar(null); S.emp = e; LS.set('emp', JSON.stringify(e)); S.avisoServ = ''; S.d = {};
   await recargarInv();
   S.tab = primeraTab(); S.aj = 'func'; cerrar(); render();
   if (S.avisoServ) toast('El servidor está desactualizado: ' + S.avisoServ, true);
@@ -1582,9 +1585,14 @@ document.addEventListener('click', e => {
     else if (a === 'platext') { const dias = prompt('¿Cuántos días de prueba le quieres dar?', '15'); if (!dias) return; await api('plataforma.extender', { id: p, dias }); S.plat = await api('plataforma.empresas'); platDet(p); toast('Días agregados'); }
     else if (a === 'platconf') { const dias = prompt('¿Cuántos días de servicio cubre este pago?', '30'); if (!dias) return; const valor = prompt('Valor recibido (opcional)', '') || 0;
       await api('plataforma.pago', { pago_id: p, dias, valor }); [S.plat, S.platPagos] = await Promise.all([api('plataforma.empresas'), api('plataforma.pagos')]); vPlat(); toast('Pago confirmado: empresa activa'); }
+    else if (a === 'platcomp') {
+      const r = await api('plataforma.comprobante', { pago_id: p }), u = URL.createObjectURL(await (await fetch('data:' + r.mime + ';base64,' + r.base64)).blob());
+      abrir(`<h2>Comprobante de pago</h2><div class="sub">${esc(r.nombre)}</div>${/^image\//.test(r.mime) ? `<img alt="Comprobante" src="${u}" style="max-width:100%;border-radius:10px;margin-top:10px">` : `<div class="btns"><a class="btn pri" href="${u}" target="_blank" rel="noopener">Abrir PDF</a></div>`}
+        <div class="btns"><button class="btn" data-a="plat">Volver</button></div>`);
+    }
     else if (a === 'platrech') { if (!confirm('¿Rechazar este aviso de pago?')) return; await api('plataforma.pago', { pago_id: p, rechazar: true }); [S.plat, S.platPagos] = await Promise.all([api('plataforma.empresas'), api('plataforma.pagos')]); vPlat(); toast('Aviso rechazado'); }
     else if (a === 'irplan') { S.tab = 'ajustes'; S.aj = 'plan'; render(); }
-    else if (a === 'planaviso') { falta({ l: 'Referencia o comprobante', r: 1, ej: 'Transferencia 123456' }, val('pg_ref')); await api('plan.reportar', { referencia: val('pg_ref'), nota: val('pg_nota') }); S.plan = await api('plan.estado'); render(); toast('Aviso enviado. Te activaremos al confirmar el pago.'); }
+    else if (a === 'planaviso') { falta({ l: 'Referencia o comprobante', r: 1, ej: 'Transferencia 123456' }, val('pg_ref')); await api('plan.reportar', { referencia: val('pg_ref'), nota: val('pg_nota'), comprobante_id: S.cmp ? S.cmp.id : '' }); S.cmp = null; S.plan = await api('plan.estado'); render(); toast('Aviso enviado. Te activaremos al confirmar el pago.'); }
     else if (a === 'platdet') platDet(p);
     else if (a === 'platplan') { await api('plataforma.plan', { id: p, plan: val('pl_plan'), limite_usuarios: val('pl_lu'), limite_productos: val('pl_lp') }); S.plat = await api('plataforma.empresas'); vPlat(); toast('Plan guardado'); }
     else if (a === 'platestado') { if (p2 === '0' && !confirm('¿Suspender esta empresa? Nadie de la empresa podrá entrar hasta que la reactives.')) return; await api('plataforma.estado', { id: p1, activa: p2 === '1' }); S.plat = await api('plataforma.empresas'); vPlat(); toast(p2 === '1' ? 'Empresa reactivada' : 'Empresa suspendida'); }
@@ -1798,6 +1806,20 @@ document.addEventListener('change', e => {
   }
   if (t.id === 'c_tipo') { $('#c_opw').style.display = t.value === 'lista' ? '' : 'none'; return; }
   if (t.dataset.iafoto !== undefined) { const f = t.files[0]; t.value = ''; if (f) run(() => iaLlenar(f)); return; }
+  if (t.dataset.cmp !== undefined) { // comprobante de pago: foto (se reduce) o PDF
+    const file = t.files[0]; if (!file) return;
+    run(async () => {
+      let mime = file.type, base64;
+      if (mime === 'application/pdf') {
+        if (file.size > 3 * 1024 * 1024) throw new Error('El PDF debe pesar menos de 3 MB.');
+        base64 = await new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = () => ko(new Error('No se pudo leer el archivo.')); r.readAsDataURL(file); });
+      } else if (/^image\//.test(mime)) { mime = 'image/jpeg'; base64 = await comprimir(file, 1600); }
+      else throw new Error('Adjunta una foto o un PDF.');
+      const r = await api('plan.comprobante', { nombre: file.name, mime, base64 }); S.cmp = { id: r.id, nombre: file.name };
+      const o = $('#pg_fileok'); if (o) o.textContent = '✓ Adjuntado: ' + file.name; toast('Comprobante cargado. Ahora toca «Avisar mi pago».');
+    });
+    return;
+  }
   if (t.dataset.img) { // subir una imagen: se reduce en el celular y se guarda en Google Drive
     const id = t.dataset.img, file = t.files[0];
     if (file) run(async () => {
