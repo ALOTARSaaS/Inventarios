@@ -345,6 +345,17 @@ function pasos() {
     { id:'stockini', t:'Carga tu stock inicial', d:'Registra las existencias que tienes hoy en cada bodega. Desde ahí el sistema lleva el control. También puedes hacerlo al crear cada producto.', ok:(D.movs || []).some(m => m.tipo === 'ENTRADA_INICIAL' && m.estado === 'CONFIRMADO') || c.inv_inicial_cerrado === 'true', go:['inventario'] }
   ];
 }
+/** Qué ya existe en la empresa. Las pantallas y opciones aparecen solo cuando tienen sentido con esto. */
+const avance = () => {
+  const D = S.d, act = a => (a || []).filter(on), bods = act(D.bodegas).filter(b => !['EN_TERCEROS', 'TRANSITO'].includes(b.finalidad));
+  const movs = (D.movs || []).filter(m => m.estado === 'CONFIRMADO');
+  return { productos: act(D.productos).length > 0, bodegas: bods.length, proveedores: act(D.proveedores).length > 0, clientes: act(D.clientes).length > 0,
+    pv: act(D.puntos_venta).length > 0, recetas: (D.recetas || []).length > 0, compras: (D.compras || []).length > 0, prod: (D.prod || []).length > 0,
+    traslados: (D.traslados || []).length > 0, ajustes: (D.ajustes || []).length > 0, ventas: (D.ventas || []).length > 0, formulas: ((D.formulas || {}).items || []).length > 0,
+    movs: movs.length > 0, stock: movs.length > 0 || ((D.stock || {}).stock || []).some(x => Number(x.cantidad) > 0),
+    equipo: (D.equipo || []).some(m => m.rol !== 'ADMIN' && m.activo !== false), maquila: (D.prod || []).some(o => o.modalidad === 'MAQUILA') || act(D.proveedores).some(x => x.maquilador),
+    minimos: act(D.productos).some(p => Number(p.stock_minimo) > 0) };
+};
 const basicoOk = () => pasos().filter(p => p.req).every(p => p.ok);
 function vInicio() {
   const P = pasos(), req = P.filter(p => p.req), hechos = req.filter(p => p.ok).length, sig = P.find(p => p.req && !p.ok);
@@ -456,7 +467,7 @@ function listaProd() {
   return lista((S.d.productos || []).filter(p => !q || [p.nombre, p.sku, nom('categorias', p.categoria_id), nom('categorias', p.subcategoria_id)].join(' ').toLowerCase().includes(q)), 'productos', 'Aún no hay productos. Toca + para crear el primero.');
 }
 const vProd = () => `<input id="q" type="search" placeholder="Buscar por nombre, SKU o categoría. Ej.: leche" style="margin-top:10px"><div id="lista">${listaProd()}</div>`;
-const vCat = () => `<div class="chips">${['categorias','unidades','proveedores','clientes','puntos_venta'].map(k => `<button class="chip ${S.sub === k ? 'on' : ''}" data-a="sub" data-p="${k}">${ENT[k].t}</button>`).join('')}</div>
+const vCat = () => `<div class="chips">${['categorias','unidades','proveedores','clientes', ...(usaPV() ? ['puntos_venta'] : [])].map(k => `<button class="chip ${S.sub === k ? 'on' : ''}" data-a="sub" data-p="${k}">${ENT[k].t}</button>`).join('')}</div>
   <div class="sub">${esc(SUBDESC[S.sub])}</div>${lista(ordenCats(S.sub), S.sub, 'Nada por aquí todavía. Toca + para agregar.')}`;
 function vBod() {
   const L = S.d.bodegas || [];
@@ -464,7 +475,7 @@ function vBod() {
     ${b.responsable_id ? `<div class="sub">Responsable: ${esc(quien(b.responsable_id))}</div>` : ''}
     <div>${b.categorias.map(c => `<span class="tag">${esc(nom('categorias', c))}</span>`).join('')}</div></span><span class="sub">${adm() && !['EN_TERCEROS', 'TRANSITO'].includes(b.finalidad) ? 'Editar' : ''}</span></button>`).join('') || '<div class="empty">Aún no hay bodegas. Toca + para crear la primera.</div>';
 }
-const vEq = () => (S.d.equipo || []).map(m => `<button class="item ${m.activo ? '' : 'off'}" data-a="eqedit" data-p="${esc(m.id)}"><span><b>${esc(m.nombre)}</b><div class="sub">${esc(m.email)}</div></span><span class="tag f">${esc(ROLN[m.rol])}</span></button>`).join('');
+const vEq = () => (avance().equipo ? '' : '<div class="ia"><b>Aún no has invitado a nadie</b><small class="ej">Toca + para agregar a una persona y elegir su rol (bodeguero, producción, vendedor o auditor). Cuando lo hagas, aparecerá «Permisos por rol» para decidir qué ve y qué puede hacer cada rol.</small></div>') + (S.d.equipo || []).map(m => `<button class="item ${m.activo ? '' : 'off'}" data-a="eqedit" data-p="${esc(m.id)}"><span><b>${esc(m.nombre)}</b><div class="sub">${esc(m.email)}</div></span><span class="tag f">${esc(ROLN[m.rol])}</span></button>`).join('');
 function vCampos() {
   const L = S.d.campos || [];
   const intro = '<div class="sub">Agrega a cada sección los datos que tu empresa necesita, por ejemplo el color de un producto o su foto. Aparecen en el formulario de esa sección.</div>';
@@ -577,9 +588,9 @@ const ROL_DESC = { BODEGUERO: 'Recibe, despacha y cuida el inventario.', PRODUCC
 function vPermisos() {
   const P = S.permisos;
   if (!P) { api('permisos.listar').then(x => { S.permisos = x; S.permRol = S.permRol || 'BODEGUERO'; render(); }).catch(e => toast(e.message, true)); return '<div class="empty">Cargando permisos…</div>'; }
-  const rol = S.permRol || 'BODEGUERO', act = new Set(S.permEdit || P.roles[rol]), grupos = [...new Set(P.catalogo.map(c => c.grupo))];
+  const rolesEq = ROLES_PERM.filter(r => (S.d.equipo || []).some(m => m.rol === r && m.activo !== false)), rol = rolesEq.includes(S.permRol) ? S.permRol : (rolesEq[0] || 'BODEGUERO'), act = new Set(S.permEdit || P.roles[rol]), _fijo = (S.permRol = rol), grupos = [...new Set(P.catalogo.map(c => c.grupo))];
   return `<div class="sub">Tú decides qué ve y qué puede hacer cada rol. El Administrador siempre puede todo. Los cambios se aplican a toda la empresa, la próxima vez que cada persona abra o actualice la app.</div>
-    <div class="chips" style="margin-top:10px">${ROLES_PERM.map(r => `<button class="chip ${rol === r ? 'on' : ''}" data-a="permrol" data-p="${r}">${ROLN[r]}</button>`).join('')}</div>
+    <div class="chips" style="margin-top:10px">${(rolesEq.length ? rolesEq : ROLES_PERM).map(r => `<button class="chip ${rol === r ? 'on' : ''}" data-a="permrol" data-p="${r}">${ROLN[r]}</button>`).join('')}</div>
     <div class="sub" style="margin:6px 0 4px"><b>${esc(ROLN[rol])}</b>: ${esc(ROL_DESC[rol])} ${P.personalizado[rol] ? '<span class="tag f">Personalizado</span>' : '<span class="tag">Valores sugeridos</span>'}</div>
     ${grupos.map(g => `<h2 style="margin-top:16px">${esc(g)}</h2>${P.catalogo.filter(c => c.grupo === g).map(c => `<div class="sw"><span><b>${esc(c.etiqueta)}</b>${c.ayuda ? `<small class="ej">${esc(c.ayuda)}</small>` : ''}</span><input type="checkbox" data-perm="${c.id}" ${act.has(c.id) ? 'checked' : ''}></div>`).join('')}`).join('')}
     <div class="sub" style="margin-top:14px">Si activas una acción (por ejemplo «Registrar ventas»), también se activa poder verla.</div>
@@ -588,7 +599,8 @@ function vPermisos() {
 const ROLES_PERM = ['BODEGUERO', 'PRODUCCION', 'VENDEDOR', 'AUDITOR'];
 function vAj() {
   if (!adm()) { S.aj = 'cuenta'; if (S.firma === undefined) { S.firma = null; api('firma.mia').then(r => { S.firma = r.imagen; render(); }).catch(() => {}); } }
-  const subs = adm() ? [['func','Funcionamiento'], ['equipo','Equipo y roles'], ['permisos','Permisos por rol'], ...(modulo('google_propio') ? [['almacen','Mis datos en Google']] : []), ['plan','Plan y pago'], ['vocab','Vocabulario'], ['campos','Campos personalizados'], ['cuenta','Mi cuenta']] : [['cuenta','Mi cuenta']];
+  const A = avance(), subs = adm() ? [['func','Funcionamiento'], ['equipo','Equipo y roles'], ...(A.equipo ? [['permisos','Permisos por rol']] : []), ...(modulo('google_propio') ? [['almacen','Mis datos en Google']] : []), ['plan','Plan y pago'], ...(basicoOk() ? [['vocab','Vocabulario']] : []), ['campos','Campos personalizados'], ['cuenta','Mi cuenta']] : [['cuenta','Mi cuenta']];
+  if (!subs.some(x => x[0] === S.aj)) S.aj = subs[0][0];
   const body = { func: vFunc, equipo: vEq, permisos: vPermisos, almacen: vAlmacen, plan: vPlan, vocab: vVocab, campos: vCampos, cuenta: vCuenta }[S.aj]();
   return `<div class="chips">${subs.map(([k, l]) => `<button class="chip ${S.aj === k ? 'on' : ''}" data-a="aj" data-p="${k}">${l}</button>`).join('')}</div>` + body;
 }
@@ -613,15 +625,16 @@ const usaFormulas = () => (S.d.config || {}).usa_formulas === 'true';
 const navTabs = () => {
   if (!operativo()) return [['inicio','Inicio'],['productos','Productos'],['bodegas','Bodegas'],['catalogos','Catálogos'],['ajustes','Ajustes']];
   const t = [['hoy', 'Inicio']];
-  if (invChips().length) t.push(['inventario', 'Inventario']);
-  if ((usaPV() && can('ventas_ver')) || (usaFormulas() && can('formulas_ver'))) t.push(['ventas', 'Ventas']);
-  if (can('compras_ver')) t.push(['compras', 'Compras']);
-  if (usaProd() && can('prod_ver')) t.push(['produccion', 'Producción']);
+  const A = avance();
+  if (invChips().length && A.productos) t.push(['inventario', 'Inventario']);
+  if ((usaPV() && can('ventas_ver') && (A.pv || A.ventas)) || (usaFormulas() && can('formulas_ver'))) t.push(['ventas', 'Ventas']);
+  if (can('compras_ver') && (A.proveedores || A.compras)) t.push(['compras', 'Compras']);
+  if (usaProd() && can('prod_ver') && (A.recetas || A.prod)) t.push(['produccion', 'Producción']);
   t.push(['mas', 'Más']);
   return t;
 };
 /** Secciones de Inventario que este rol puede abrir. */
-const invChips = () => [['ex', 'Existencias', can('inv_ver')], ['mov', 'Movimientos', can('mov_ver')], ['tr', 'Traslados', can('tras_ver')], ['aj', 'Ajustes', can('aj_ver')], ['doc', 'Documentos', can('doc_ver')], ['rep', 'Reportes', can('rep_ver')], ['ter', 'En terceros', usaProd() && can('prod_ver')]].filter(c => c[2]).map(c => [c[0], c[1]]);
+const invChips = () => { const A = avance(); return [['ex', 'Existencias', can('inv_ver')], ['mov', 'Movimientos', can('mov_ver') && A.movs], ['tr', 'Traslados', can('tras_ver') && (A.traslados || (A.bodegas > 1 && A.stock))], ['aj', 'Ajustes', can('aj_ver') && (A.ajustes || A.stock)], ['doc', 'Documentos', can('doc_ver') && A.movs], ['rep', 'Reportes', can('rep_ver') && A.movs], ['ter', 'En terceros', usaProd() && can('prod_ver') && A.maquila]].filter(c => c[2]).map(c => [c[0], c[1]]); };
 const primeraTab = () => adm() && !basicoOk() ? 'inicio' : (S.emp.rol === 'PRODUCCION' && navTabs().some(t => t[0] === 'produccion') ? 'produccion' : (S.emp.rol === 'VENDEDOR' && usaPV() && navTabs().some(t => t[0] === 'ventas') ? 'ventas' : 'hoy'));
 const puedeCargar = () => can('inv_inicial') && (S.d.config || {}).inv_inicial_cerrado !== 'true';
 function vMas() {
@@ -1009,12 +1022,24 @@ function bannerIni(donde) {
     <div class="btns"><button class="btn mini" data-a="${donde === 'hoy' ? 'rapido' : 'nuevo'}" data-p="stockini">Cargar stock inicial</button></div></div>` : '';
 }
 /** Pestaña Inicio: lo que necesita atención hoy y accesos rápidos. */
-function vHoy() { return bannerIni('hoy') + vResumen(); }
+function vHoy() { return bannerIni('hoy') + vSiguiente() + vResumen(); }
+/** Sugerencias de «qué sigue» según lo que ya existe (máximo 2, sin repetir lo que ya hiciste). */
+function vSiguiente() {
+  const A = avance(), adm_ = adm(), ed = adm_ || can('productos_editar'), ter = adm_ || can('terceros_editar'), L = [];
+  if (!A.stock && A.productos && puedeCargar()) return '';   // primero el stock inicial (lo muestra bannerIni)
+  if (usaPV() && !A.pv && ter) L.push(['Crea tu primer punto de venta', 'Cada caja o tienda descuenta el inventario de una bodega. Sin uno no podrás registrar ventas.', 'catalogos|puntos_venta', 'Crear punto de venta']);
+  if (!A.proveedores && ter && (can('compras_crear') || adm_)) L.push(['Registra tu primer proveedor', 'Lo necesitas para hacer órdenes de compra y recibir mercancía en tus bodegas.', 'catalogos|proveedores', 'Agregar proveedor']);
+  if (usaProd() && !A.recetas && ed) L.push(['Crea tu primer producto terminado con su composición', 'Productos → + → Producto terminado → «¿De qué está hecho?». Con eso podrás fabricar y ver el panel de producción.', 'productos', 'Ir a Productos']);
+  if (usaFormulas() && !A.clientes && ter) L.push(['Registra a tu primer paciente', 'Las fórmulas se hacen a nombre de un paciente (Catálogos → Clientes).', 'catalogos|clientes', 'Agregar paciente']);
+  if (A.stock && !A.minimos && ed) L.push(['Define el stock mínimo de tus productos', 'Así el sistema te avisa a tiempo cuando algo se esté acabando.', 'productos', 'Ir a Productos']);
+  if (adm_ && !A.equipo) L.push(['Invita a tu equipo', 'Cada persona entra con su cuenta y ve solo lo que le corresponde según su rol.', 'ajustes|equipo', 'Invitar']);
+  return L.slice(0, 2).map(x => `<div class="ia"><b>${esc(x[0])}</b><small class="ej">${esc(x[1])}</small><div class="btns"><button class="btn mini" data-a="ir" data-p="${x[2]}">${esc(x[3])}</button></div></div>`).join('');
+}
 function vInv() {
   const cerrado = (S.d.config || {}).inv_inicial_cerrado === 'true', hayIni = (S.d.movs || []).some(m => m.tipo === 'ENTRADA_INICIAL' && m.estado === 'CONFIRMADO');
   const banner = bannerIni();
   const IC = invChips(); if (!IC.some(c => c[0] === S.inv)) S.inv = (IC[0] || ['ex'])[0];
-  const chips = `<div class="chips">${IC.map(([k, l]) => `<button class="chip ${S.inv === k ? 'on' : ''}" data-a="invsub" data-p="${k}">${l}</button>`).join('')}</div>`;
+  const chips = IC.length < 2 ? '' : `<div class="chips">${IC.map(([k, l]) => `<button class="chip ${S.inv === k ? 'on' : ''}" data-a="invsub" data-p="${k}">${l}</button>`).join('')}</div>`;
   return banner + chips + (S.inv === 'res' ? vResumen() : S.inv === 'mov' ? vMovs() : S.inv === 'tr' ? vTraslados() : S.inv === 'aj' ? vAjustes() : S.inv === 'doc' ? vDocs() : S.inv === 'rep' ? vRep() : S.inv === 'ter' ? vTer() : `<input id="qi" type="search" placeholder="Buscar producto. Ej.: harina"><div id="lista_i">${listaExist()}</div>`);
 }
 function stockDet(pid) {
@@ -1314,7 +1339,7 @@ COLS.vt = [{ k:'producto_id', l:'Producto', t:'sel', o:vtOpts }, { k:'cantidad',
 
 /** Pestaña Ventas: si la empresa usa fórmulas, se divide en «Ventas» y «Fórmulas». */
 function vVentas() {
-  const conF = usaFormulas() && can('formulas_ver'), conV = usaPV() && can('ventas_ver');
+  const conF = usaFormulas() && can('formulas_ver'), conV = usaPV() && can('ventas_ver') && (avance().pv || avance().ventas);
   if (!conF) return vVentasLista();
   if (!conV) S.vsub = 'formulas';
   const sub = S.vsub === 'formulas' ? 'formulas' : 'ventas';
@@ -1463,7 +1488,7 @@ const vacio = (m, L0, msg) => `<div class="empty">${L0.length ? 'No hay nada con
 const diasPara = f => Math.ceil((new Date(f + 'T00:00:00') - new Date(new Date().toDateString())) / 86400000);
 function vResumen() {
   const D = S.d, rol = S.emp.rol, hoy = new Date().toDateString(), n = (arr, ok) => (arr || []).filter(x => ok.includes(x.estado)).length, kp = [];
-  if (usaPV() && can('ventas_ver')) { const vs = (D.ventas || []).filter(v => v.estado !== 'ANULADA' && new Date(v.fecha).toDateString() === hoy); kp.push([fmt(vs.reduce((a, v) => a + Number(v.total), 0)), `Ventas de hoy · ${vs.length}`, 'ventas', false, true]); }
+  if (usaPV() && can('ventas_ver') && avance().pv) { const vs = (D.ventas || []).filter(v => v.estado !== 'ANULADA' && new Date(v.fecha).toDateString() === hoy); kp.push([fmt(vs.reduce((a, v) => a + Number(v.total), 0)), `Ventas de hoy · ${vs.length}`, 'ventas', false, true]); }
   { if (can('compras_aprobar')) kp.push([n(D.compras, ['SOLICITADA']), 'Compras por aprobar', 'compras', n(D.compras, ['SOLICITADA']) > 0]); if (can('aj_aprobar')) kp.push([n(D.ajustes, ['PENDIENTE']), 'Ajustes por aprobar', 'inventario|aj', n(D.ajustes, ['PENDIENTE']) > 0]);
     if (usaProd() && can('prod_aprobar')) kp.push([n(D.prod, ['SOLICITADA']), 'Órdenes por aprobar', 'produccion', n(D.prod, ['SOLICITADA']) > 0]); }
   if (usaFormulas() && can('formulas_ver')) { const nf = ((D.formulas || {}).items || []).filter(f => ['PENDIENTE', 'PARCIAL'].includes(f.estado)).length; kp.push([nf, 'Fórmulas por dispensar', 'ventas|formulas']); }
@@ -1475,14 +1500,14 @@ function vResumen() {
   const st = (D.stock || {}).stock || [], lotes = (D.stock || {}).lotes || [];
   const bajos = (D.productos || []).filter(p => on(p) && Number(p.stock_minimo) > 0).map(p => ({ p, tot: restr() ? Number(((D.stock || {}).bajos || []).find(x => x.producto_id === p.id)?.total ?? Infinity) : st.filter(s => s.producto_id === p.id).reduce((a, s) => a + Number(s.cantidad), 0) })).filter(x => x.tot <= Number(x.p.stock_minimo)).sort((a, b) => a.tot - b.tot).slice(0, 6);
   const venc = st.map(s => ({ s, l: lotes.find(x => x.id === s.lote_id) })).filter(x => x.l && x.l.fecha_vencimiento && Number(x.s.cantidad) > 0).map(x => ({ ...x, dias: diasPara(x.l.fecha_vencimiento) })).filter(x => x.dias <= 30).sort((a, b) => a.dias - b.dias).slice(0, 8);
-  const rap = [usaPV() && puedeVender() ? ['venta', '🛒', 'Vender'] : null, puedeComprar() ? ['compra', '📥', 'Comprar'] : null, usaProd() && puedeProducir() ? ['prod', '🏭', 'Producir'] : null,
-    usaFormulas() && can('formulas_crear') ? ['formula', '💊', 'Formular'] : null, can('tras_crear') ? ['traslado', '🔁', 'Trasladar'] : null, can('aj_crear') ? ['ajuste', '🛠', 'Ajustar'] : null].filter(Boolean);
+  const A = avance(), rap = [usaPV() && puedeVender() && A.pv && A.stock ? ['venta', '🛒', 'Vender'] : null, puedeComprar() && A.proveedores ? ['compra', '📥', 'Comprar'] : null, usaProd() && puedeProducir() && A.recetas ? ['prod', '🏭', 'Producir'] : null,
+    usaFormulas() && can('formulas_crear') && A.clientes ? ['formula', '💊', 'Formular'] : null, can('tras_crear') && A.bodegas > 1 && A.stock ? ['traslado', '🔁', 'Trasladar'] : null, can('aj_crear') && A.stock ? ['ajuste', '🛠', 'Ajustar'] : null].filter(Boolean);
   return (rap.length ? `<div class="rapidos">${rap.map(r => `<button class="rap" data-a="rapido" data-p="${r[0]}"><span>${r[1]}</span>${r[2]}</button>`).join('')}</div>` : '') + `${(() => { const act = kp.filter(k => k[4] || Number(k[0]) > 0); // solo lo que tiene algo pendiente; lo demás no estorba
-      return act.length ? `<h2 style="margin-top:18px">Requiere tu atención</h2><div class="kpis">${act.map(k => `<button class="kpi ${k[3] ? 'alerta' : ''}" data-a="ir" data-p="${k[2]}"><b>${esc(k[0])}</b><span>${esc(k[1])}</span></button>`).join('')}</div>` : '<div class="ia" style="margin-top:14px"><b>✓ Todo al día</b><small class="ej">No hay nada pendiente por aprobar, recibir o despachar.</small></div>'; })()}
-    ${can('inv_ver') ? '<h2 style="margin-top:22px">Alertas</h2>' : ''}
+      return act.length ? `<h2 style="margin-top:18px">Requiere tu atención</h2><div class="kpis">${act.map(k => `<button class="kpi ${k[3] ? 'alerta' : ''}" data-a="ir" data-p="${k[2]}"><b>${esc(k[0])}</b><span>${esc(k[1])}</span></button>`).join('')}</div>` : !A.movs ? '' : '<div class="ia" style="margin-top:14px"><b>✓ Todo al día</b><small class="ej">No hay nada pendiente por aprobar, recibir o despachar.</small></div>'; })()}
+    ${can('inv_ver') && A.stock ? '<h2 style="margin-top:22px">Alertas</h2>' : ''}
     ${bajos.length && (!alcanceBod() || restr()) ? `<div class="sub" style="margin-top:6px">Por reponer</div>${bajos.map(x => `<div class="al"><span>${esc(x.p.nombre)}<div class="sub">mínimo ${x.p.stock_minimo} ${esc(unidadCod(x.p))}</div></span><b class="${x.tot <= 0 ? 'err' : ''}" style="color:${x.tot <= 0 ? 'var(--bad)' : 'var(--warn)'}">${x.tot} ${esc(unidadCod(x.p))}</b></div>`).join('')}` : ''}
     ${venc.length ? `<div class="sub" style="margin-top:12px">Vencimientos</div>${venc.map(x => `<div class="al"><span>${esc(nom('productos', x.s.producto_id))}<div class="sub">Lote ${esc(x.l.codigo_lote)} · ${esc(nom('bodegas', x.s.bodega_id))} · ${x.s.cantidad}</div></span><b style="color:${x.dias < 0 ? 'var(--bad)' : 'var(--warn)'}">${x.dias < 0 ? 'Vencido hace ' + (-x.dias) + ' d' : x.dias === 0 ? 'Vence hoy' : 'Vence en ' + x.dias + ' d'}</b></div>`).join('')}` : ''}
-    ${!can('inv_ver') || (bajos.length && (!alcanceBod() || restr())) || venc.length ? '' : '<div class="empty">✓ Sin alertas: nada por reponer ni por vencer en los próximos 30 días.</div>'}`;
+    ${!can('inv_ver') || !A.stock || (bajos.length && (!alcanceBod() || restr())) || venc.length ? '' : '<div class="empty">✓ Sin alertas: nada por reponer ni por vencer en los próximos 30 días.</div>'}`;
 }
 
 /* ===== Actualizar datos, sin conexión y apariencia ===== */
