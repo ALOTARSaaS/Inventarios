@@ -494,6 +494,13 @@ function lista(arr, ent, vacio) {
   return arr.length ? arr.map(r => `<button class="item ${on(r) ? '' : 'off'}" data-a="editar" data-p="${ent}|${r.id}"><span class="fl">${thumb(ent, r)}<span><b>${esc(ENT[ent].ti(r))}</b>
     <div class="sub">${esc(ENT[ent].su(r))}${on(r) ? '' : ' · Inactivo'}</div></span></span><span class="sub">${puedeEditarEnt(ent) ? 'Editar' : ''}</span></button>`).join('') : `<div class="empty">${vacio}</div>`;
 }
+/** Explica qué es una categoría y dónde se crean las bodegas (según lo que ya existe). */
+function ayudaCategorias() {
+  const hayBod = (S.d.bodegas || []).some(b => on(b) && !['EN_TERCEROS', 'TRANSITO'].includes(b.finalidad)), hayProd = (S.d.productos || []).some(on), puedeBod = navTabs().some(t => t[0] === 'bodegas');
+  return `<div class="ia"><b>¿Para qué sirven las categorías?</b>
+    <small class="ej">Son grupos de productos. Ej.: «Materias primas», «Producto terminado», «Insumos». Cada producto pertenece a una categoría, y cada <b>bodega</b> (el lugar físico donde guardas) solo recibe las categorías que le asignes.</small>
+    <small class="ej"><b>Orden:</b> 1) categorías (aquí) → 2) productos → 3) bodegas. ${hayBod ? 'Tus bodegas están en la pestaña «Bodegas».' : puedeBod ? 'Ya puedes crear tus bodegas en la pestaña «Bodegas» de abajo.' : hayProd ? 'Sigue con el paso que te indica «Inicio».' : 'Las bodegas aparecerán en el menú de abajo cuando termines de crear tus productos: «Inicio» te dice cuándo.'}</small></div>`;
+}
 function listaProd() {
   const q = ($('#q') || {}).value ? $('#q').value.toLowerCase() : '';
   return lista((S.d.productos || []).filter(p => !q || [p.nombre, p.sku, nom('categorias', p.categoria_id), nom('categorias', p.subcategoria_id)].join(' ').toLowerCase().includes(q)), 'productos', 'Aún no hay productos. Toca + para crear el primero.');
@@ -514,7 +521,7 @@ function cajaSugerencia(que) {
     <small class="ej">Para empezar desde cero, créalas tú con el botón +. Todo se puede editar o eliminar después.</small></div>`;
 }
 const vCat = () => (S.sub === 'categorias' ? cajaSugerencia('categorias') : '') + `<div class="chips">${['categorias','unidades','proveedores','clientes', ...(usaPV() ? ['puntos_venta'] : [])].map(k => `<button class="chip ${S.sub === k ? 'on' : ''}" data-a="sub" data-p="${k}">${ENT[k].t}</button>`).join('')}</div>
-  <div class="sub">${esc(SUBDESC[S.sub])}</div>${lista(ordenCats(S.sub), S.sub, 'Nada por aquí todavía. Toca + para agregar.')}`;
+  <div class="sub">${esc(SUBDESC[S.sub])}</div>${S.sub === 'categorias' ? ayudaCategorias() : ''}${lista(ordenCats(S.sub), S.sub, 'Nada por aquí todavía. Toca + para agregar.')}`;
 function vBod() {
   const L = S.d.bodegas || [];
   return cajaSugerencia('bodegas') + L.map(b => `<button class="item ${on(b) ? '' : 'off'}" data-a="${['EN_TERCEROS', 'TRANSITO'].includes(b.finalidad) ? 'bodinfo' : 'editarbod'}" data-p="${esc(b.id)}"><span><b>${esc(b.nombre)}</b><div><span class="tag f">${esc(FINS[b.finalidad] || b.finalidad)}</span>${on(b) ? '' : '<span class="tag">Inactiva</span>'}</div>
