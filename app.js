@@ -338,11 +338,11 @@ function pasos() {
     { id:'bodegas', t:'Crea tus bodegas y elige qué categorías guarda cada una', d:'Ej.: la bodega X guarda Alimentos y Medicamentos; la bodega Y solo Alimentos.', req:1, ok:(D.bodegas || []).some(b => on(b) && b.categorias.length), go:['bodegas'] },
     { id:'campos', t:'Crea campos propios (opcional)', d:'Si necesitas datos que el sistema no trae, como el color de un producto o su foto, créalos aquí.', man:'paso_campos', ok:c.paso_campos === 'true' || (D.campos || []).length > 0, go:['ajustes','campos'] },
     { id:'terceros', t:'Registra proveedores y clientes (opcional)', d:'Los usarás en compras y ventas. Puedes hacerlo más adelante.', man:'paso_terceros', ok:c.paso_terceros === 'true' || (D.proveedores || []).length > 0 || (D.clientes || []).length > 0, go:['catalogos','proveedores'] },
-    ...(c.usa_puntos_venta === 'true' ? [{ id:'pv', t:'Crea tus puntos de venta (opcional)', d:'Cada caja o tienda descuenta el inventario de una bodega. Los necesitas para registrar ventas.', ok:(D.puntos_venta || []).length > 0, go:['catalogos','puntos_venta'] }] : []),
+    ...(c.usa_puntos_venta === 'true' ? [{ id:'pv', t:'Crea tus puntos de venta (opcional)', d:'Cada caja o tienda descuenta el inventario de una bodega. Los necesitas para registrar ventas.', man:'paso_pv', ok:c.paso_pv === 'true' || (D.puntos_venta || []).length > 0, go:['catalogos','puntos_venta'] }] : []),
     { id:'equipo', t:'Invita a tu equipo (opcional)', d:'Cada persona entra con su cuenta y un rol: bodeguero, producción, vendedor o auditor.', man:'paso_equipo', ok:c.paso_equipo === 'true' || (D.equipo || []).length > 1, go:['ajustes','equipo'] },
-    { id:'resp', t:'Asigna responsables (opcional)', d:'Cada bodega y punto de venta puede tener una persona responsable, identificada por su correo. Solo ella o un administrador podrá despachar, recibir y ajustar allí.', ok:(D.bodegas || []).some(b => b.responsable_id) || (D.puntos_venta || []).some(p => p.responsable_id), go:['bodegas'] },
+    { id:'resp', t:'Asigna responsables (opcional)', d:'Cada bodega y punto de venta puede tener una persona responsable, identificada por su correo. Solo ella o un administrador podrá despachar, recibir y ajustar allí.', man:'paso_resp', ok:c.paso_resp === 'true' || (D.bodegas || []).some(b => b.responsable_id) || (D.puntos_venta || []).some(p => p.responsable_id), go:['bodegas'] },
     { id:'productos', t:'Crea tus primeros productos', d:'Cada producto necesita una categoría, un tipo y una unidad de medida.', req:1, ok:(D.productos || []).length > 0, go:['productos'] },
-    { id:'stockini', t:'Carga tu stock inicial', d:'Registra las existencias que tienes hoy en cada bodega. Desde ahí el sistema lleva el control. También puedes hacerlo al crear cada producto.', ok:(D.movs || []).some(m => m.tipo === 'ENTRADA_INICIAL' && m.estado === 'CONFIRMADO') || c.inv_inicial_cerrado === 'true', go:['inventario'] }
+    { id:'stockini', t:'Carga tu stock inicial', d:'Registra las existencias que tienes hoy en cada bodega. Desde ahí el sistema lleva el control. También puedes hacerlo al crear cada producto.', man:'paso_stockini', ok:c.paso_stockini === 'true' || (D.movs || []).some(m => m.tipo === 'ENTRADA_INICIAL' && m.estado === 'CONFIRMADO') || c.inv_inicial_cerrado === 'true', go:['inventario'] }
   ];
 }
 /** Qué ya existe en la empresa. Las pantallas y opciones aparecen solo cuando tienen sentido con esto. */
@@ -358,16 +358,19 @@ const avance = () => {
 };
 const basicoOk = () => pasos().filter(p => p.req).every(p => p.ok);
 function vInicio() {
-  const P = pasos(), req = P.filter(p => p.req), hechos = req.filter(p => p.ok).length, sig = P.find(p => p.req && !p.ok);
-  return `<div class="prog"><div class="bar"><i style="width:${hechos / req.length * 100}%"></i></div>
-    <div class="sub" style="margin-top:6px">${hechos} de ${req.length} pasos obligatorios listos${sig ? '' : ' · ¡La configuración básica está completa!'}</div></div>` +
-    P.map((p, i) => {
-      const bloq = !p.ok && p.req && P.slice(0, i).some(q => q.req && !q.ok), est = p.ok ? 'Hecho' : bloq ? 'Bloqueado' : p === sig ? 'Siguiente' : p.req ? 'Pendiente' : 'Opcional';
-      return `<div class="paso ${p.ok ? 'ok' : ''} ${p === sig ? 'sig' : ''} ${bloq ? 'bloq' : ''}"><div class="num">${p.ok ? '✓' : i + 1}</div><div class="pc"><b>${esc(p.t)}</b>
-        <div class="sub">${esc(p.d)}${bloq ? ' Completa primero los pasos anteriores.' : ''}</div>
-        <div class="pb"><span class="tag ${p === sig ? 'f' : ''}">${est}</span>${bloq ? '' : `<button class="btn mini" data-a="paso" data-p="${p.id}">${p.ok ? 'Revisar' : 'Ir al paso'}</button>`}
-        ${p.man && !p.ok && !bloq ? `<button class="btn mini" data-a="marcar" data-p="${p.man}">Marcar como hecho</button>` : ''}</div></div></div>`;
-    }).join('');
+  // Asistente: se muestra un solo paso a la vez, en orden. Al completarlo (o al omitir uno opcional) aparece el siguiente.
+  const P = pasos(), n = P.length, sig = P.find(p => !p.ok), hechos = P.filter(p => p.ok), reqPend = P.filter(p => p.req && !p.ok).length;
+  const barra = `<div class="prog"><div class="bar"><i style="width:${hechos.length / n * 100}%"></i></div>
+    <div class="sub" style="margin-top:6px">${sig ? `Paso ${P.indexOf(sig) + 1} de ${n} · ${hechos.length} ${hechos.length === 1 ? 'listo' : 'listos'}` : `Los ${n} pasos están listos`}${reqPend ? '' : ' · La configuración básica está completa'}</div></div>`;
+  if (!sig) return barra + `<div class="ia" style="margin-top:14px"><b>✓ ¡Tu empresa está lista!</b><small class="ej">Ya puedes trabajar con el inventario. Cualquier paso lo puedes revisar más tarde en Ajustes.</small>
+    <div class="btns"><button class="btn pri" data-a="tab" data-p="hoy">Ir al Inicio</button></div></div>`;
+  const prev = hechos.length ? `<details class="hechos"><summary>✓ ${hechos.length} ${hechos.length === 1 ? 'paso completado' : 'pasos completados'}</summary>${hechos.map(p => `<div class="bd"><span>✓ ${esc(p.t)}</span><button class="btn mini" data-a="paso" data-p="${p.id}">Revisar</button></div>`).join('')}</details>` : '';
+  const quedan = P.length - hechos.length - 1;
+  return barra + prev + `<div class="paso sig" style="margin-top:12px"><div class="num">${P.indexOf(sig) + 1}</div><div class="pc"><b>${esc(sig.t)}</b>
+      <div class="sub">${esc(sig.d)}</div>
+      <div class="pb"><span class="tag f">${sig.req ? 'Obligatorio' : 'Opcional'}</span><button class="btn mini pri" data-a="paso" data-p="${sig.id}">Ir al paso</button>
+      ${sig.man ? `<button class="btn mini" data-a="marcar" data-p="${sig.man}">${sig.req ? 'Marcar como hecho' : 'Omitir por ahora'}</button>` : ''}</div></div></div>
+    ${quedan > 0 ? `<div class="sub" style="margin-top:10px;text-align:center">Después siguen ${quedan} ${quedan === 1 ? 'paso más' : 'pasos más'}. Te los mostramos uno a uno.</div>` : ''}`;
 }
 
 /* ===== Vistas ===== */
