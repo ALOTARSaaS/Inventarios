@@ -1878,6 +1878,7 @@ document.addEventListener('click', e => {
       cerrar(); await cargarEmpresas(); await entrar(S.empresas.find(x => x.id === r.id));
       if (gm && gh) { try { await api('almacen.conectar', { google_email: gm, hoja_url: gh }); await recargarInv(); render(); toast('Listo: tus datos ahora se guardan en tu Google Sheets'); } catch (e) { toast('La empresa se creó, pero no se pudo conectar tu hoja: ' + e.message, true); } } }
     else if (a === 'cambiaremp') await cargarEmpresas();
+    else if (a === 'mas') mostrarMas(t);
     else if (a === 'tab') { S.tab = p; S.pasoActivo = null; render(); }
     else if (a === 'sub') { S.sub = p; render(); }
     else if (a === 'yo') { S.tab = 'ajustes'; S.aj = 'cuenta'; render(); if (S.firma === undefined) { S.firma = (await api('firma.mia')).imagen; render(); } }
@@ -2206,3 +2207,24 @@ if (S.token && S.api) {
   });
 } else render();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+
+
+/* ===== Listas largas: se muestran por tandas («Mostrar más») para que el celular no se sature con cientos de filas ===== */
+const PAG_INI = 60, PAG_MAS = 60;
+function paginar() {
+  const padres = new Set(); document.querySelectorAll('#app .item').forEach(i => i.parentElement && padres.add(i.parentElement));
+  padres.forEach(p => {
+    if (p.querySelector(':scope > .masbtn')) return;
+    const it = [...p.children].filter(c => c.classList.contains('item')); if (it.length <= PAG_INI + 20 || it[0].dataset.pg) return; // dataset.pg: esta lista ya se paginó (y el usuario ya pidió ver más)
+    it.forEach(c => { c.dataset.pg = '1'; });
+    it.slice(PAG_INI).forEach(c => c.classList.add('pgoc'));
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'btn masbtn'; b.dataset.a = 'mas'; b.textContent = 'Mostrar más (' + (it.length - PAG_INI) + ' restantes)';
+    it[it.length - 1].after(b);
+  });
+}
+function mostrarMas(btn) {
+  const ocultos = [...btn.parentElement.children].filter(c => c.classList.contains('pgoc'));
+  ocultos.slice(0, PAG_MAS).forEach(c => c.classList.remove('pgoc'));
+  if (ocultos.length <= PAG_MAS) btn.remove(); else btn.textContent = 'Mostrar más (' + (ocultos.length - PAG_MAS) + ' restantes)';
+}
+(() => { const app = document.getElementById('app'); if (!app || !window.MutationObserver) return; let t; new MutationObserver(() => { clearTimeout(t); t = setTimeout(paginar, 0); }).observe(app, { childList: true, subtree: true }); })();
