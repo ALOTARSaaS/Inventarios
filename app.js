@@ -333,19 +333,26 @@ async function guardarCampo(id) {
 
 /* ===== Configuración inicial guiada ===== */
 function pasos() {
-  const c = S.d.config || {}, D = S.d;
+  // Orden lógico: primero cómo trabaja la empresa → lo que todo lo demás necesita (unidades, categorías, campos propios, bodegas)
+  // → terceros, puntos de venta y equipo → permisos y responsables (solo si ya hay equipo) → productos → composición → stock inicial → vocabulario.
+  const c = S.d.config || {}, D = S.d, A = avance(), usaF = c.usa_formulas === 'true', usaP = c.usa_produccion === 'true', usaV = c.usa_puntos_venta === 'true';
   return [
-    { id:'ajustes', t:'Define cómo trabaja tu empresa (recomendado)', d:'Activa solo lo que necesitas: producción, lotes, vencimientos, puntos de venta. Ya viene una configuración sugerida para tu tipo de negocio; puedes cambiarla cuando quieras.', man:'paso_ajustes', ok:c.paso_ajustes === 'true', go:['ajustes','func'] },
-    { id:'unidades', t:'Revisa las unidades de medida', d:'Ya cargamos las más comunes (kg, litro, unidad). Agrega las que falten.', req:1, ok:(D.unidades || []).some(on), go:['catalogos','unidades'] },
+    { id:'ajustes', t:'Define cómo trabaja tu empresa (recomendado)', d:'Activa solo lo que necesitas: producción, lotes, vencimientos, puntos de venta, fórmulas de pacientes. Ya viene una configuración sugerida para tu tipo de negocio. Hazlo primero: de esto depende qué pasos y pantallas verás después.', man:'paso_ajustes', ok:c.paso_ajustes === 'true', go:['ajustes','func'] },
+    { id:'unidades', t:'Revisa las unidades de medida', d:'Ya cargamos las más comunes (kg, litro, unidad). Agrega las que falten: cada producto necesita una.', req:1, ok:(D.unidades || []).some(on), go:['catalogos','unidades'] },
     { id:'categorias', t:'Crea tus categorías', d:'Agrupan tus productos y definen qué guarda cada bodega. Cada categoría puede aceptar solo ciertos tipos: insumos, ingredientes, productos terminados o mercancía de reventa.', req:1, ok:principales().length > 0, go:['catalogos','categorias'] },
-    { id:'bodegas', t:'Crea tus bodegas y elige qué categorías guarda cada una', d:'Ej.: la bodega X guarda Alimentos y Medicamentos; la bodega Y solo Alimentos.', req:1, ok:(D.bodegas || []).some(b => on(b) && b.categorias.length), go:['bodegas'] },
-    { id:'campos', t:'Crea campos propios (opcional)', d:'Si necesitas datos que el sistema no trae, como el color de un producto o su foto, créalos aquí.', man:'paso_campos', ok:c.paso_campos === 'true' || (D.campos || []).length > 0, go:['ajustes','campos'] },
-    { id:'terceros', t:'Registra proveedores y clientes (opcional)', d:'Los usarás en compras y ventas. Puedes hacerlo más adelante.', man:'paso_terceros', ok:c.paso_terceros === 'true' || (D.proveedores || []).length > 0 || (D.clientes || []).length > 0, go:['catalogos','proveedores'] },
-    ...(c.usa_puntos_venta === 'true' ? [{ id:'pv', t:'Crea tus puntos de venta (opcional)', d:'Cada caja o tienda descuenta el inventario de una bodega. Los necesitas para registrar ventas.', man:'paso_pv', ok:c.paso_pv === 'true' || (D.puntos_venta || []).length > 0, go:['catalogos','puntos_venta'] }] : []),
-    { id:'equipo', t:'Invita a tu equipo (opcional)', d:'Cada persona entra con su cuenta y un rol: bodeguero, producción, vendedor o auditor.', man:'paso_equipo', ok:c.paso_equipo === 'true' || (D.equipo || []).length > 1, go:['ajustes','equipo'] },
-    { id:'resp', t:'Asigna responsables (opcional)', d:'Cada bodega y punto de venta puede tener una persona responsable, identificada por su correo. Solo ella o un administrador podrá despachar, recibir y ajustar allí.', man:'paso_resp', ok:c.paso_resp === 'true' || (D.bodegas || []).some(b => b.responsable_id) || (D.puntos_venta || []).some(p => p.responsable_id), go:['bodegas'] },
-    { id:'productos', t:'Crea tus primeros productos', d:'Cada producto necesita una categoría, un tipo y una unidad de medida.', req:1, ok:(D.productos || []).length > 0, go:['productos'] },
-    { id:'stockini', t:'Carga tu stock inicial', d:'Registra las existencias que tienes hoy en cada bodega. Desde ahí el sistema lleva el control. También puedes hacerlo al crear cada producto.', man:'paso_stockini', ok:c.paso_stockini === 'true' || (D.movs || []).some(m => m.tipo === 'ENTRADA_INICIAL' && m.estado === 'CONFIRMADO') || c.inv_inicial_cerrado === 'true', go:['inventario'] }
+    { id:'campos', t:'Crea campos propios (opcional)', d:'Si necesitas datos que el sistema no trae, como el color de un producto o su foto, créalos ahora para que salgan en los formularios que llenarás a continuación.', man:'paso_campos', ok:c.paso_campos === 'true' || (D.campos || []).length > 0, go:['ajustes','campos'] },
+    { id:'bodegas', t:'Crea tus bodegas y elige qué categorías guarda cada una', d:'Ej.: la bodega X guarda Alimentos y Medicamentos; la bodega Y solo Alimentos. Necesitas las categorías del paso anterior.', req:1, ok:(D.bodegas || []).some(b => on(b) && b.categorias.length), go:['bodegas'] },
+    { id:'terceros', t:usaF ? 'Registra proveedores y pacientes (opcional)' : 'Registra proveedores y clientes (opcional)', d:usaF ? 'Los proveedores los usarás en compras; los pacientes (clientes) en las fórmulas y ventas. Puedes hacerlo más adelante.' : 'Los usarás en compras y ventas. Puedes hacerlo más adelante.', man:'paso_terceros', ok:c.paso_terceros === 'true' || (D.proveedores || []).length > 0 || (D.clientes || []).length > 0, go:['catalogos','proveedores'] },
+    ...(usaV ? [{ id:'pv', t:'Crea tus puntos de venta (opcional)', d:'Cada caja o tienda descuenta el inventario de una bodega (la que creaste antes). Los necesitas para registrar ventas.', man:'paso_pv', ok:c.paso_pv === 'true' || (D.puntos_venta || []).length > 0, go:['catalogos','puntos_venta'] }] : []),
+    { id:'equipo', t:'Invita a tu equipo (opcional)', d:usaF ? 'Cada persona entra con su cuenta y un rol: bodeguero, producción, vendedor, auditor, y para las fórmulas, el profesional de salud (con su registro) y su asistente.' : 'Cada persona entra con su cuenta y un rol: bodeguero, producción, vendedor o auditor.', man:'paso_equipo', ok:c.paso_equipo === 'true' || A.equipo, go:['ajustes','equipo'] },
+    ...(A.equipo ? [
+      { id:'permisos', t:'Revisa los permisos de cada rol (opcional)', d:'Ya hay personas en tu equipo: decide qué ve y qué puede hacer cada rol. Los valores sugeridos sirven para empezar.', man:'paso_permisos', ok:c.paso_permisos === 'true', go:['ajustes','permisos'] },
+      { id:'resp', t:'Asigna responsables (opcional)', d:'Cada bodega y punto de venta puede tener una persona responsable, identificada por su correo. Solo ella o un administrador podrá despachar, recibir y ajustar allí.', man:'paso_resp', ok:c.paso_resp === 'true' || (D.bodegas || []).some(b => b.responsable_id) || (D.puntos_venta || []).some(p => p.responsable_id), go:['bodegas'] }] : []),
+    ...(usaF ? [{ id:'pacientes', t:'Configura las fórmulas (opcional)', d:'Define las categorías de paciente (Adulto, Niño…), los días de vigencia de una fórmula y si muestra valores. Después podrás dar la posología de cada producto por categoría.', man:'paso_formulas', ok:c.paso_formulas === 'true', go:['ajustes','func'] }] : []),
+    { id:'productos', t:'Crea tus primeros productos', d:'Cada producto necesita una categoría, un tipo y una unidad de medida' + (usaF ? '; si los formulas, puedes definir su posología.' : '.'), req:1, ok:(D.productos || []).length > 0, go:['productos'] },
+    ...(usaP ? [{ id:'receta', t:'Define de qué está hecho tu producto terminado (opcional)', d:'En Productos → producto terminado → «¿De qué está hecho?». Con la composición podrás crear órdenes de producción y ver el panel de producción.', man:'paso_receta', ok:c.paso_receta === 'true' || A.recetas, go:['productos'] }] : []),
+    { id:'stockini', t:'Carga tu stock inicial', d:'Registra las existencias que tienes hoy en cada bodega. Desde ahí el sistema lleva el control. También puedes hacerlo al crear cada producto.', man:'paso_stockini', ok:c.paso_stockini === 'true' || (D.movs || []).some(m => m.tipo === 'ENTRADA_INICIAL' && m.estado === 'CONFIRMADO') || c.inv_inicial_cerrado === 'true', go:['inventario'] },
+    { id:'vocab', t:'Revisa el vocabulario (opcional)', d:'Adapta los nombres (producto, bodega, cliente…) al lenguaje de tu negocio. Ya viene uno sugerido para tu tipo de negocio.', man:'paso_vocab', ok:c.paso_vocab === 'true', go:['ajustes','vocab'] }
   ];
 }
 /** Qué ya existe en la empresa. Las pantallas y opciones aparecen solo cuando tienen sentido con esto. */
@@ -1661,6 +1668,8 @@ async function cargarEmpresas() {
   S.emp = null; LS.del('emp'); render();
   if (!S.empresas.length) formEmpresa();
 }
+/** Marca un paso de la configuración inicial como hecho cuando la persona ya hizo lo que el paso pide (sin que tenga que marcarlo a mano). */
+async function marcarPaso(k) { if (!adm() || (S.d.config || {})[k] === 'true') return; try { await api('config.guardar', { clave: k, valor: 'true' }); S.d.config = Object.assign({}, S.d.config, { [k]: 'true' }); } catch (e) { /* no es crítico */ } }
 async function recargarConfig() { [S.d.config, S.d.equipo] = await Promise.all([api('config.listar'), adm() ? api('equipo.listar') : []]); await cargarPanel(); }
 async function entrar(e) {
   S.alm = null; S.cmp = null; S.planes = null; S.plan = null; S.voc = null; vocabIniciar(null); S.emp = e; LS.set('emp', JSON.stringify(e)); S.avisoServ = ''; S.d = {};
@@ -1820,7 +1829,7 @@ document.addEventListener('click', e => {
     else if (a === 'yo') { S.tab = 'ajustes'; S.aj = 'cuenta'; render(); if (S.firma === undefined) { S.firma = (await api('firma.mia')).imagen; render(); } }
     else if (a === 'vocguardar') {
       const vocab = {}; document.querySelectorAll('.voc').forEach(f => { vocab[f.dataset.k] = { s: f.querySelector('[data-vs]').value, p: f.querySelector('[data-vp]').value, g: f.querySelector('[data-vg]').value }; });
-      S.voc = await api('vocab.guardar', { vocab }); vocabIniciar(S.voc); render(); toast('Vocabulario guardado');
+      S.voc = await api('vocab.guardar', { vocab }); vocabIniciar(S.voc); await marcarPaso('paso_vocab'); render(); toast('Vocabulario guardado');
     }
     else if (a === 'vocreset') { if (!confirm('¿Volver al vocabulario sugerido para tu tipo de negocio?')) return; S.voc = await api('vocab.guardar', { restablecer: true }); vocabIniciar(S.voc); render(); toast('Vocabulario restablecido'); }
     else if (a === 'almconectar') {
@@ -1860,7 +1869,7 @@ document.addEventListener('click', e => {
     else if (a === 'permrol') { S.permRol = p; S.permEdit = null; render(); }
     else if (a === 'permguardar') {
       const L = Array.from(document.querySelectorAll('[data-perm]')).filter(x => x.checked).map(x => x.dataset.perm);
-      const r = await api('permisos.guardar', { rol: S.permRol, permisos: L }); S.permisos = null; S.permEdit = null; toast('Permisos de ' + ROLN[S.permRol] + ' guardados'); render();
+      const r = await api('permisos.guardar', { rol: S.permRol, permisos: L }); S.permisos = null; S.permEdit = null; await marcarPaso('paso_permisos'); toast('Permisos de ' + ROLN[S.permRol] + ' guardados'); render();
     }
     else if (a === 'permreset') { if (!confirm('¿Volver a los permisos sugeridos para ' + ROLN[S.permRol] + '?')) return; await api('permisos.guardar', { rol: S.permRol, permisos: [], restablecer: true }); S.permisos = null; S.permEdit = null; toast('Permisos restablecidos'); render(); }
     else if (a === 'aj') { S.aj = p; render(); if (p === 'cuenta') { if (S.firma === undefined) { S.firma = (await api('firma.mia')).imagen; } S.notifCorreo = (await api('notif.preferencias', {})).correo; render(); } }
@@ -1929,7 +1938,7 @@ document.addEventListener('click', e => {
       S.vtFormula = ''; await recargarInv(); cerrar(); render(); toast('Venta ' + r.numero + ' · total ' + fmt(r.total) + ' ' + moneda());
     }
     else if (a === 'logoquitar') { await api('logo.guardar', { imagen: '' }); S.logo = ''; render(); toast('Logo quitado'); }
-    else if (a === 'cfgtxt') { const [k, id] = p.split('|'); await api('config.guardar', { clave: k, valor: val(id) }); await recargarConfig(); render(); toast('Guardado'); }
+    else if (a === 'cfgtxt') { const [k, id] = p.split('|'); await api('config.guardar', { clave: k, valor: val(id) }); await marcarPaso('paso_formulas'); await recargarConfig(); render(); toast('Guardado'); }
     else if (a === 'vsub') { S.vsub = p; render(); }
     else if (a === 'fordet') forDet(p);
     else if (a === 'fordisp') formVenta(p);
@@ -2118,7 +2127,7 @@ document.addEventListener('change', e => {
   }
   const k = t.dataset.cfg; if (!k) return;
   run(async () => {
-    try { await api('config.guardar', { clave: k, valor: t.type === 'checkbox' ? String(t.checked) : t.value }); await recargarConfig(); toast('Guardado'); }
+    try { await api('config.guardar', { clave: k, valor: t.type === 'checkbox' ? String(t.checked) : t.value }); await marcarPaso(/^formula_/.test(k) ? 'paso_formulas' : 'paso_ajustes'); await recargarConfig(); toast('Guardado'); }
     catch (x) { await recargarConfig(); render(); throw x; }
   });
 });
