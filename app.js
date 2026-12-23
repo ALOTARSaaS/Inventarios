@@ -339,9 +339,9 @@ function pasos() {
   return [
     { id:'ajustes', t:'Define cómo trabaja tu empresa (recomendado)', d:'Activa solo lo que necesitas: producción, lotes, vencimientos, puntos de venta, fórmulas de pacientes. Ya viene una configuración sugerida para tu tipo de negocio. Hazlo primero: de esto depende qué pasos y pantallas verás después.', man:'paso_ajustes', ok:c.paso_ajustes === 'true', go:['ajustes','func'] },
     { id:'unidades', t:'Revisa las unidades de medida', d:'Ya cargamos las más comunes (kg, litro, unidad). Agrega las que falten: cada producto necesita una.', req:1, ok:(D.unidades || []).some(on), go:['catalogos','unidades'] },
-    { id:'categorias', t:'Crea tus categorías', d:'Agrupan tus productos y definen qué guarda cada bodega. Cada categoría puede aceptar solo ciertos tipos: insumos, ingredientes, productos terminados o mercancía de reventa.', req:1, ok:principales().length > 0, go:['catalogos','categorias'] },
+    { id:'categorias', t:'Crea tus categorías', d:'Agrupan tus productos y definen qué guarda cada bodega. Te sugerimos las de tu tipo de negocio: puedes usarlas, elegir cuáles o crear las tuyas desde cero. Cada categoría puede aceptar solo ciertos tipos: insumos, ingredientes, productos terminados o mercancía de reventa.', req:1, ok:principales().length > 0, go:['catalogos','categorias'] },
     { id:'campos', t:'Crea campos propios (opcional)', d:'Si necesitas datos que el sistema no trae, como el color de un producto o su foto, créalos ahora para que salgan en los formularios que llenarás a continuación.', man:'paso_campos', ok:c.paso_campos === 'true' || (D.campos || []).length > 0, go:['ajustes','campos'] },
-    { id:'bodegas', t:'Crea tus bodegas y elige qué categorías guarda cada una', d:'Ej.: la bodega X guarda Alimentos y Medicamentos; la bodega Y solo Alimentos. Necesitas las categorías del paso anterior.', req:1, ok:(D.bodegas || []).some(b => on(b) && b.categorias.length), go:['bodegas'] },
+    { id:'bodegas', t:'Crea tus bodegas y elige qué categorías guarda cada una', d:'Ej.: la bodega X guarda Alimentos y Medicamentos; la bodega Y solo Alimentos. Necesitas las categorías del paso anterior. También te sugerimos bodegas según tu tipo de negocio.', req:1, ok:(D.bodegas || []).some(b => on(b) && b.categorias.length), go:['bodegas'] },
     { id:'terceros', t:usaF ? 'Registra proveedores y pacientes (opcional)' : 'Registra proveedores y clientes (opcional)', d:usaF ? 'Los proveedores los usarás en compras; los pacientes (clientes) en las fórmulas y ventas. Puedes hacerlo más adelante.' : 'Los usarás en compras y ventas. Puedes hacerlo más adelante.', man:'paso_terceros', ok:c.paso_terceros === 'true' || (D.proveedores || []).length > 0 || (D.clientes || []).length > 0, go:['catalogos','proveedores'] },
     ...(usaV ? [{ id:'pv', t:'Crea tus puntos de venta (opcional)', d:'Cada caja o tienda descuenta el inventario de una bodega (la que creaste antes). Los necesitas para registrar ventas.', man:'paso_pv', ok:c.paso_pv === 'true' || (D.puntos_venta || []).length > 0, go:['catalogos','puntos_venta'] }] : []),
     { id:'equipo', t:'Invita a tu equipo (opcional)', d:usaF ? 'Cada persona entra con su cuenta y un rol: bodeguero, producción, vendedor, auditor, y para las fórmulas, el profesional de salud (con su registro) y su asistente.' : 'Cada persona entra con su cuenta y un rol: bodeguero, producción, vendedor o auditor.', man:'paso_equipo', ok:c.paso_equipo === 'true' || A.equipo, go:['ajustes','equipo'] },
@@ -377,7 +377,7 @@ function vInicio() {
   const prev = hechos.length ? `<details class="hechos"><summary>✓ ${hechos.length} ${hechos.length === 1 ? 'paso completado' : 'pasos completados'}</summary>${hechos.map(p => `<div class="bd"><span>✓ ${esc(p.t)}</span><button class="btn mini" data-a="paso" data-p="${p.id}">Revisar</button></div>`).join('')}</details>` : '';
   const quedan = P.length - hechos.length - 1;
   return barra + prev + `<div class="paso sig" style="margin-top:12px"><div class="num">${P.indexOf(sig) + 1}</div><div class="pc"><b>${esc(sig.t)}</b>
-      <div class="sub">${esc(sig.d)}</div>
+      <div class="sub">${esc(sig.d)}</div>${['categorias', 'bodegas'].includes(sig.id) ? cajaSugerencia(sig.id) : ''}
       <div class="pb"><span class="tag f">${sig.req ? 'Obligatorio' : 'Opcional'}</span><button class="btn mini pri" data-a="paso" data-p="${sig.id}">Ir al paso</button>
       ${sig.man ? `<button class="btn mini" data-a="marcar" data-p="${sig.man}">${sig.req ? 'Marcar como hecho' : 'Omitir por ahora'}</button>` : ''}</div></div></div>
     ${quedan > 0 ? `<div class="sub" style="margin-top:10px;text-align:center">Después siguen ${quedan} ${quedan === 1 ? 'paso más' : 'pasos más'}. Te los mostramos uno a uno.</div>` : ''}`;
@@ -480,11 +480,25 @@ function listaProd() {
   return lista((S.d.productos || []).filter(p => !q || [p.nombre, p.sku, nom('categorias', p.categoria_id), nom('categorias', p.subcategoria_id)].join(' ').toLowerCase().includes(q)), 'productos', 'Aún no hay productos. Toca + para crear el primero.');
 }
 const vProd = () => `<input id="q" type="search" placeholder="Buscar por nombre, SKU o categoría. Ej.: leche" style="margin-top:10px"><div id="lista">${listaProd()}</div>`;
-const vCat = () => `<div class="chips">${['categorias','unidades','proveedores','clientes', ...(usaPV() ? ['puntos_venta'] : [])].map(k => `<button class="chip ${S.sub === k ? 'on' : ''}" data-a="sub" data-p="${k}">${ENT[k].t}</button>`).join('')}</div>
+/** Sugerencia de categorías o bodegas para el tipo de negocio: la empresa decide si la usa, elige cuáles o empieza desde cero. */
+function cajaSugerencia(que) {
+  if (!adm()) return '';
+  if (S.plant === undefined) { S.plant = null; api('plantilla.ver').then(r => { S.plant = r; render(); }).catch(() => { S.plant = { categorias: [], bodegas: [] }; }); return ''; }
+  const P = S.plant; if (!P) return '';
+  const L = (P[que] || []).filter(x => !x.existe); if (!L.length) return '';
+  if (que === 'bodegas' && !(S.d.categorias || []).some(on)) return '';
+  const det = x => que === 'categorias' ? ' · guarda ' + esc(tiposTxt((x.tipos || []).join(','))) : ' · ' + esc(FINS[x.finalidad] || '') + ' · acepta ' + (x.categorias[0] === '*' ? 'todas las categorías' : esc(x.categorias.join(', ')));
+  return `<div class="ia"><b>Sugerencia para tu tipo de negocio (${esc(P.nombre)})</b>
+    <small class="ej">${que === 'categorias' ? 'Categorías' : 'Bodegas'} que suelen usar los negocios como el tuyo. Tú decides: úsalas, elige cuáles o empieza desde cero.</small>
+    ${L.map(x => `<div class="sub" style="margin-top:4px">• <b>${esc(x.nombre)}</b>${det(x)}</div>`).join('')}
+    <div class="btns"><button class="btn mini pri" data-a="plantusar" data-p="${que}">Usar estas sugerencias</button><button class="btn mini" data-a="plantelegir" data-p="${que}">Elegir cuáles</button></div>
+    <small class="ej">Para empezar desde cero, créalas tú con el botón +. Todo se puede editar o eliminar después.</small></div>`;
+}
+const vCat = () => (S.sub === 'categorias' ? cajaSugerencia('categorias') : '') + `<div class="chips">${['categorias','unidades','proveedores','clientes', ...(usaPV() ? ['puntos_venta'] : [])].map(k => `<button class="chip ${S.sub === k ? 'on' : ''}" data-a="sub" data-p="${k}">${ENT[k].t}</button>`).join('')}</div>
   <div class="sub">${esc(SUBDESC[S.sub])}</div>${lista(ordenCats(S.sub), S.sub, 'Nada por aquí todavía. Toca + para agregar.')}`;
 function vBod() {
   const L = S.d.bodegas || [];
-  return L.map(b => `<button class="item ${on(b) ? '' : 'off'}" data-a="${['EN_TERCEROS', 'TRANSITO'].includes(b.finalidad) ? 'bodinfo' : 'editarbod'}" data-p="${esc(b.id)}"><span><b>${esc(b.nombre)}</b><div><span class="tag f">${esc(FINS[b.finalidad] || b.finalidad)}</span>${on(b) ? '' : '<span class="tag">Inactiva</span>'}</div>
+  return cajaSugerencia('bodegas') + L.map(b => `<button class="item ${on(b) ? '' : 'off'}" data-a="${['EN_TERCEROS', 'TRANSITO'].includes(b.finalidad) ? 'bodinfo' : 'editarbod'}" data-p="${esc(b.id)}"><span><b>${esc(b.nombre)}</b><div><span class="tag f">${esc(FINS[b.finalidad] || b.finalidad)}</span>${on(b) ? '' : '<span class="tag">Inactiva</span>'}</div>
     ${b.responsable_id ? `<div class="sub">Responsable: ${esc(quien(b.responsable_id))}</div>` : ''}
     <div>${b.categorias.map(c => `<span class="tag">${esc(nom('categorias', c))}</span>`).join('')}</div></span><span class="sub">${adm() && !['EN_TERCEROS', 'TRANSITO'].includes(b.finalidad) ? 'Editar' : ''}</span></button>`).join('') || '<div class="empty">Aún no hay bodegas. Toca + para crear la primera.</div>';
 }
@@ -1690,7 +1704,7 @@ async function cargarEmpresas() {
 async function marcarPaso(k) { if (!adm() || (S.d.config || {})[k] === 'true') return; try { await api('config.guardar', { clave: k, valor: 'true' }); S.d.config = Object.assign({}, S.d.config, { [k]: 'true' }); } catch (e) { /* no es crítico */ } }
 async function recargarConfig() { [S.d.config, S.d.equipo] = await Promise.all([api('config.listar'), adm() ? api('equipo.listar') : []]); await cargarPanel(); }
 async function entrar(e) {
-  S.alm = null; S.cmp = null; S.planes = null; S.plan = null; S.voc = null; vocabIniciar(null); S.emp = e; LS.set('emp', JSON.stringify(e)); S.avisoServ = ''; S.d = {};
+  S.plant = undefined; S.alm = null; S.cmp = null; S.planes = null; S.plan = null; S.voc = null; vocabIniciar(null); S.emp = e; LS.set('emp', JSON.stringify(e)); S.avisoServ = ''; S.d = {};
   await recargarInv();
   S.tab = primeraTab(); S.aj = 'func'; cerrar(); render();
   if (S.avisoServ) toast('El servidor está desactualizado: ' + S.avisoServ, true);
@@ -1973,6 +1987,14 @@ document.addEventListener('click', e => {
       const r = await api('formulas.guardar', { cliente_id: val('fo_cli'), notas: val('fo_notas'), vigencia_dias: val('fo_dias'), medico_id: can('formulas_emitir') ? undefined : val('fo_med'), lineas: L });
       await recargarInv(); cerrar(); render(); toast(r.estado === 'BORRADOR' ? 'Borrador ' + r.numero + ' enviado al profesional para su firma' : 'Fórmula ' + r.numero + ' guardada');
     }
+    else if (a === 'plantusar') { const r = await api('plantilla.aplicar', { que: p }); S.plant = undefined; await recargarInv(); render(); toast(p === 'categorias' ? r.categorias + ' categorías creadas' : r.bodegas + ' bodegas creadas'); }
+    else if (a === 'plantelegir') {
+      const L = ((S.plant || {})[p] || []).filter(x => !x.existe);
+      abrir(`<h2>Elige cuáles ${p === 'categorias' ? 'categorías' : 'bodegas'} crear</h2><div class="sub">Marca las que quieres. Después podrás editarlas, y crear otras con el botón +.</div>
+        <div style="margin-top:10px">${L.map(x => `<label class="chk"><input type="checkbox" class="pl" value="${esc(x.nombre)}" checked><span>${esc(x.nombre)}</span></label>`).join('')}</div>
+        <div class="btns"><button class="btn" data-a="x">Cancelar</button><button class="btn pri" data-a="plantelegirya" data-p="${esc(p)}">Crear las marcadas</button></div>`);
+    }
+    else if (a === 'plantelegirya') { const it = [...document.querySelectorAll('.pl:checked')].map(c => c.value); if (!it.length) throw new Error('Marca al menos una.'); const r = await api('plantilla.aplicar', { que: p, items: it }); S.plant = undefined; await recargarInv(); cerrar(); render(); toast(p === 'categorias' ? r.categorias + ' categorías creadas' : r.bodegas + ' bodegas creadas'); }
     else if (a === 'foremitir') { await api('formulas.emitir', { id: p }); await recargarInv(); cerrar(); render(); toast('Fórmula firmada y emitida'); }
     else if (a === 'foranular') { falta({ l: 'Motivo', r: 1, ej: 'El médico cambió el tratamiento' }, val('fo_motivo').trim()); await api('formulas.anular', { id: p, motivo: val('fo_motivo') }); await recargarInv(); cerrar(); render(); toast('Fórmula anulada'); }
     else if (a === 'forpdf' || a === 'forpdfc') await bajarPdf('formulas.pdf', { id: p }, a === 'forpdfc');
