@@ -21,6 +21,8 @@ const FINS = { MATERIA_PRIMA:'Materias primas', PRODUCTO_TERMINADO:'Producto ter
 const ROLN = { ADMIN:'Administrador', BODEGUERO:'Bodeguero', PRODUCCION:'Producción', VENDEDOR:'Vendedor / Cajero', AUDITOR:'Auditor (solo lectura)' };
 const CFG = {
   usa_produccion: ['Usa producción', 'Convierte materias primas en producto terminado. Ej.: una panadería que fabrica pan.'],
+  usa_formulas: ['Usa fórmulas de pacientes', 'El médico formula a un paciente y la fórmula se va dispensando (total o por partes) al vender. Las ventas sin fórmula siguen funcionando.'],
+  formula_exige_stock: ['Formular solo lo que hay en stock', 'No deja formular un producto sin existencias. Desactívalo si formulas productos que aún vas a producir.'],
   usa_puntos_venta: ['Usa puntos de venta', 'Vendes desde cajas o tiendas ligadas a una bodega. Ej.: la caja 1 de la tienda.'],
   usa_lotes: ['Controla lotes', 'Sabes de qué lote viene cada unidad. Ej.: lote L-2026-01.'],
   usa_vencimientos: ['Controla vencimientos', 'Registra la fecha de vencimiento y avisa antes. Ej.: un yogur que vence el 30/12.'],
@@ -45,7 +47,7 @@ const planVencido = () => !!S.plan && S.plan.estado === 'VENCIDA';
 const esConsulta = p => /_ver$|^solo_|^ventas_ver_todas$/.test(p);
 /** ¿El plan de la empresa incluye este módulo? (sin plan o en prueba: todos) */
 const modulo = m => !S.plan || !S.plan.modulos || S.plan.modulos.includes(m);
-const MOD_DE_PERM = { compras_: 'compras', prod_: 'produccion', tras_: 'traslados', ventas_: 'ventas', aj_: 'ajustes' };
+const MOD_DE_PERM = { compras_: 'compras', prod_: 'produccion', tras_: 'traslados', ventas_: 'ventas', aj_: 'ajustes', formulas_: 'formulas' };
 const moduloDePerm = p => { const k = Object.keys(MOD_DE_PERM).find(x => p.startsWith(x)); return k ? MOD_DE_PERM[k] : ''; };
 const can = p => (adm() || (S.perm || []).includes(p)) && (!planVencido() || esConsulta(p)) && (!moduloDePerm(p) || modulo(moduloDePerm(p)));
 const canAny = (...L) => L.some(can);
@@ -152,7 +154,7 @@ const ENT = {
     f:[{k:'nombre',l:'Nombre o razón social',r:1,ej:'Distribuidora La Sabana S.A.S.'},{k:'nit',l:'NIT',ej:'900123456-7'},{k:'contacto',l:'Persona de contacto',ej:'María Rodríguez'},
        {k:'telefono',l:'Teléfono',ej:'3001234567'},{k:'email',l:'Correo',ej:'ventas@lasabana.com'},{k:'direccion',l:'Dirección',ej:'Cra 15 # 80-20, Bogotá'},
        {k:'maquilador',l:'Presta servicio de maquila',t:'chk',ay:'Márcalo si esta empresa fabrica o empaca por ti con los ingredientes e insumos que tú le envías.'}] },
-  clientes: { t:'Clientes', s:'cliente', ti:r=>r.nombre, su:r=>[r.contacto, r.telefono].filter(Boolean).join(' · '),
+  clientes: { t:'Clientes', s:'cliente', ti:r=>r.nombre, su:r=>[r.categoria_paciente, r.contacto, r.telefono].filter(Boolean).join(' · '),
     f:[{k:'nombre',l:'Nombre o razón social',r:1,ej:'Supermercado El Ahorro'},{k:'nit',l:'NIT o documento',ej:'1020304050'},{k:'contacto',l:'Persona de contacto',ej:'Carlos Pérez'},
        {k:'telefono',l:'Teléfono',ej:'3109876543'},{k:'email',l:'Correo',ej:'compras@elahorro.com'},{k:'direccion',l:'Dirección',ej:'Calle 45 # 12-30, Medellín'}] },
   productos: { t:'Productos', s:'producto', ti:r=>r.nombre,
@@ -190,7 +192,7 @@ const bloqueTipos = r => { const sel = String(r.tipos || '').split(','); return 
   Object.keys(TIPO_INFO).map(t => `<label class="chk"><input type="checkbox" class="ct" value="${t}" ${sel.includes(t) ? 'checked' : ''}><span>${esc(TIPOS[t])}<small class="ej">Ej.: ${esc(TIPO_INFO[t].ej)}</small></span></label>`).join('') +
   `<small class="ej">Ej.: la categoría «Insumos» solo guarda insumos. Si no marcas ninguno, acepta todos los tipos. Aplica a categorías principales.</small>`; };
 function camposForm(ent, E, r, id, tipoPre) {
-  const todos = E.f.map(f => campo(f, r[f.k])).join('');
+  const todos = E.f.map(f => campo(f, r[f.k])).join('') + (ent === 'clientes' && usaFormulas() ? campo({ k:'categoria_paciente', l:'Categoría de paciente', t:'sel', o:() => catsPac().map(c => [c, c]), v:'Sin categoría', ej:'Adulto', ay:'Define la posología sugerida al formular. Las categorías se editan en Ajustes → Funcionalidades.' }, r.categoria_paciente) : '');
   if (ent === 'categorias') return todos + bloqueTipos(r);
   if (ent !== 'productos' || id || !tipoPre) return todos;
   const info = TIPO_INFO[r.tipo], sin = !catsPara(r.tipo).length;
@@ -208,7 +210,7 @@ function formEnt(ent, id, tipoPre) {
   if (ent === 'productos' && !id && tipoPre) { const cs = catsPara(tipoPre); if (cs.length === 1) r.categoria_id = cs[0][0]; }
   S.catSel = r.categoria_id || '';
   S.iaEj = EJIA[ent]; S.iaKey = ent; S.iaId = id || '';
-  abrir(`<h2>${id ? 'Editar' : 'Nueva'} ${E.s}</h2>${iaBox([...E.f, ...defsDe(ent).map(defCampo)], (id ? 'Editar ' : 'Nuevo ') + E.s, EJIA[ent])}${ent === 'productos' && !id ? '<div id="sug"></div>' : ''}${camposForm(ent, E, r, id, tipoPre)}${ent === 'productos' ? bloquesProd(r, id) : ''}
+  abrir(`<h2>${id ? 'Editar' : 'Nueva'} ${E.s}</h2>${iaBox([...E.f, ...defsDe(ent).map(defCampo)], (id ? 'Editar ' : 'Nuevo ') + E.s, EJIA[ent])}${ent === 'productos' && !id ? '<div id="sug"></div>' : ''}${camposForm(ent, E, r, id, tipoPre)}${ent === 'productos' ? bloquesProd(r, id) + bloquePosologia(r) : ''}
     ${extraForm(ent)}${defsDe(ent).map(c => campo(defCampo(c), ex[c.clave])).join('')}
     <div class="btns"><button class="btn" data-a="x">Cancelar</button><button class="btn pri" data-a="guardar" data-p="${ent}|${id || ''}">Guardar</button></div>
     ${id ? `<button class="link" data-a="estado" data-p="${ent}|${id}|${on(r) ? 0 : 1}">${on(r) ? 'Desactivar' : 'Activar'} ${E.s}</button><button type="button" class="link peligro" data-a="eliminar" data-p="${ent}|${id}">Eliminar ${E.s}</button>` : ''}`);
@@ -230,6 +232,8 @@ async function guardarEnt(ent, id) {
     }
   }
   reg.extra = extra;
+  if (ent === 'clientes' && $('#f_categoria_paciente')) reg.categoria_paciente = val('f_categoria_paciente');
+  if (ent === 'productos' && $('#fil_pos')) reg.posologia = leerFilas('pos').filter(f => f.dosis || f.frecuencia || f.duracion || Number(f.cantidad) > 0);
   if (ent === 'categorias') reg.tipos = [...document.querySelectorAll('.ct:checked')].map(c => c.value).join(',');
   await api('maestro.guardar', { entidad: ent, registro: reg });
   if (ent === 'productos') await recargarInv(); else S.d[ent] = await api('maestro.listar', { entidad: ent });
@@ -457,9 +461,14 @@ function vFunc() {
   const c = S.d.config || {};
   return `<h2 style="margin-top:12px">${esc(S.emp.nombre)}</h2><div class="sub">${esc(ROLN[S.emp.rol])} · ${esc(S.usuario.email)}</div>
     <h2 style="margin-top:20px">Cómo trabaja esta empresa</h2>
-    ${Object.keys(CFG).map(k => `<div class="sw"><span><b>${esc(CFG[k][0])}</b><small class="ej">${esc(CFG[k][1])}</small></span><input type="checkbox" data-cfg="${k}" ${c[k] === 'true' ? 'checked' : ''} ${adm() ? '' : 'disabled'}></div>`).join('')}
+    ${Object.keys(CFG).map(k => `<div class="sw"><span><b>${esc(CFG[k][0])}</b><small class="ej">${esc(CFG[k][1])}</small></span><input type="checkbox" data-cfg="${k}" ${c[k] === 'true' || (k === 'formula_exige_stock' && c[k] === undefined) ? 'checked' : ''} ${adm() ? '' : 'disabled'}></div>`).join('')}
     <div class="sw"><span><b>Salida de lotes</b><small class="ej">FIFO saca primero lo que entró primero. FEFO saca primero lo que vence primero (ideal para alimentos y medicinas).</small></span>
     <select data-cfg="metodo_salida" style="width:auto" ${adm() ? '' : 'disabled'}>${opc([['FIFO','FIFO'],['FEFO','FEFO']], c.metodo_salida)}</select></div>
+    ${usaFormulas() && adm() ? `<h2 style="margin-top:20px">Fórmulas de pacientes</h2>
+      ${campo({ id:'cf_cats', l:'Categorías de pacientes', ej:'Adulto, Niño, Adulto mayor', ay:'Separadas por coma. Se usan para sugerir la dosis y la cantidad de cada producto según el paciente.' }, catsPac().join(', '))}
+      <div class="btns"><button class="btn" data-a="cfgtxt" data-p="categorias_paciente|cf_cats">Guardar categorías</button></div>
+      ${campo({ id:'cf_vig', l:'Vigencia de una fórmula (días)', t:'num', ej:'30', ay:'Pasado este tiempo la fórmula ya no se puede dispensar.' }, c.formula_vigencia_dias || 30)}
+      <div class="btns"><button class="btn" data-a="cfgtxt" data-p="formula_vigencia_dias|cf_vig">Guardar vigencia</button></div>` : ''}
     <div class="btns"><button class="btn" data-a="cambiaremp">Cambiar de empresa</button><button class="btn" data-a="salir">Cerrar sesión</button></div>`;
 }
 /** Persona que tiene la sesión abierta: siempre visible arriba; al tocarla se abre «Mi cuenta». */
@@ -579,11 +588,12 @@ const usaProd = () => (S.d.config || {}).usa_produccion === 'true';
 const puedeComprar = () => can('compras_crear');
 const puedeProducir = () => can('prod_crear');
 const usaPV = () => (S.d.config || {}).usa_puntos_venta === 'true';
+const usaFormulas = () => (S.d.config || {}).usa_formulas === 'true';
 const navTabs = () => {
   if (!operativo()) return [['inicio','Inicio'],['productos','Productos'],['bodegas','Bodegas'],['catalogos','Catálogos'],['ajustes','Ajustes']];
   const t = [['hoy', 'Inicio']];
   if (invChips().length) t.push(['inventario', 'Inventario']);
-  if (usaPV() && can('ventas_ver')) t.push(['ventas', 'Ventas']);
+  if ((usaPV() && can('ventas_ver')) || (usaFormulas() && can('formulas_ver'))) t.push(['ventas', 'Ventas']);
   if (can('compras_ver')) t.push(['compras', 'Compras']);
   if (usaProd() && can('prod_ver')) t.push(['produccion', 'Producción']);
   t.push(['mas', 'Más']);
@@ -604,7 +614,7 @@ function vMas() {
 function vShell() {
   const nav = navTabs(), T = TABS.find(t => t[0] === S.tab) || TABS.find(t => t[0] === nav[0][0]);
   const body = { inicio: vInicio, hoy: vHoy, inventario: vInv, ventas: vVentas, compras: vCompras, produccion: vProduccion, productos: vProd, bodegas: vBod, catalogos: vCat, ajustes: vAj, mas: vMas }[T[0]]();
-  const fab = (T[0] === 'productos' && can('productos_editar')) || (T[0] === 'catalogos' && puedeEditarEnt(S.sub)) || (adm() && (T[0] === 'bodegas' || (T[0] === 'ajustes' && !['func', 'permisos', 'cuenta', 'almacen', 'vocab', 'plan'].includes(S.aj)))) || (T[0] === 'inventario' && fabInv()) || (T[0] === 'ventas' && puedeVender()) || (T[0] === 'compras' && puedeComprar()) || (T[0] === 'produccion' && puedeProducir());
+  const fab = (T[0] === 'productos' && can('productos_editar')) || (T[0] === 'catalogos' && puedeEditarEnt(S.sub)) || (adm() && (T[0] === 'bodegas' || (T[0] === 'ajustes' && !['func', 'permisos', 'cuenta', 'almacen', 'vocab', 'plan'].includes(S.aj)))) || (T[0] === 'inventario' && fabInv()) || (T[0] === 'ventas' && (S.vsub === 'formulas' ? can('formulas_crear') : puedeVender())) || (T[0] === 'compras' && puedeComprar()) || (T[0] === 'produccion' && puedeProducir());
   const activo = k => operativo() && k === 'mas' ? GRUPO_MAS.includes(T[0]) : T[0] === k;
   return `<div class="app"><header><div class="top"><div><h1>${esc(T[2])}</h1><div class="sub">${esc(S.emp.nombre)} · ${esc(T[3])}</div></div><span class="rfs"><button class="rf camp" data-a="campana" aria-label="Avisos${nSin() ? ' (' + nSin() + ' sin leer)' : ''}" title="Avisos">🔔${nSin() ? `<i class="pt">${nSin() > 9 ? '9+' : nSin()}</i>` : ''}</button><button class="rf" data-a="refrescar" aria-label="Actualizar datos" title="Actualizar datos">↻</button></span></div>${quienSoy()}${bannerPlan()}</header><main>${body}</main></div>
     ${fab && !planVencido() ? '<button class="fab" data-a="nuevo" aria-label="Nuevo">+</button>' : ''}
@@ -855,6 +865,32 @@ function avisoReceta() {
 }
 ['input', 'change'].forEach(ev => document.addEventListener(ev, e => { if (e.target.id && (e.target.id === 'cp_rend' || e.target.id === 'f_unidad_id' || e.target.id.indexOf('comp_') === 0)) avisoReceta(); }));
 
+/* ===== Categorías de paciente y posología por producto ===== */
+const catsPac = () => String((S.d.config || {}).categorias_paciente === undefined ? 'Adulto,Niño,Adulto mayor' : (S.d.config || {}).categorias_paciente).split(',').map(x => x.trim()).filter(Boolean);
+COLS.pos = [{ k:'categoria', l:'Para pacientes de categoría', t:'sel', o:() => catsPac().map(c => [c, c]) }, { k:'dosis', l:'Dosis (ej. 1 cápsula)' }, { k:'frecuencia', l:'Frecuencia (ej. cada 8 horas)' },
+  { k:'duracion', l:'Duración (ej. 30 días)' }, { k:'cantidad', l:'Cantidad a formular', t:'num' }];
+function bloquePosologia(r) {
+  if (!usaFormulas() || !['PRODUCTO_TERMINADO', 'REVENTA'].includes(r.tipo)) return '';
+  let L = []; try { L = JSON.parse(r.posologia || '[]'); } catch (e) { L = []; }
+  S.fil.pos = L.map(x => ({ categoria: x.categoria, dosis: x.dosis, frecuencia: x.frecuencia, duracion: x.duracion, cantidad: x.cantidad }));
+  return `<h2 style="margin-top:20px">Posología según el paciente</h2><small class="ej">Opcional. Define la dosis y la cantidad habitual por categoría de paciente; al formular se completan solas y puedes cambiarlas. Deja la categoría en «elige» para una regla general.</small>
+    <div id="fil_pos">${filasHTML('pos')}</div><button type="button" class="btn mini" data-a="filaadd" data-p="pos" style="margin-top:8px">+ Agregar regla</button>`;
+}
+/** Sugiere dosis y cantidad según el producto y la categoría del paciente elegido (no pisa lo que el médico ya escribió, salvo al cambiar de producto). */
+function sugerirPosologia(i, pisar) {
+  const pid = val('fo_' + i + '_producto_id'), cli = (S.d.clientes || []).find(c => c.id === val('fo_cli')), cat = cli ? cli.categoria_paciente || '' : '', p = (S.d.productos || []).find(x => x.id === pid);
+  if (!p) return; let L = []; try { L = JSON.parse(p.posologia || '[]'); } catch (e) { L = []; }
+  const po = L.find(x => x.categoria && x.categoria === cat) || L.find(x => !x.categoria); if (!po) return;
+  [['dosis', po.dosis], ['frecuencia', po.frecuencia], ['duracion', po.duracion], ['cantidad', po.cantidad > 0 ? po.cantidad : '']].forEach(([k, v]) => { const el = $('#fo_' + i + '_' + k); if (el && v !== '' && (pisar || !el.value)) el.value = v; });
+}
+document.addEventListener('change', e => {
+  const t = e.target; if (!t || !t.id) return;
+  let m = /^fo_(\d+)_producto_id$/.exec(t.id); if (m) return sugerirPosologia(m[1], true);
+  if (t.id === 'fo_cli') {
+    const cli = (S.d.clientes || []).find(c => c.id === t.value), h = $('#fo_catinfo'); if (h) h.textContent = cli && cli.categoria_paciente ? 'Categoría del paciente: ' + cli.categoria_paciente : cli ? 'Este paciente no tiene categoría: se usa la posología general.' : '';
+    for (let i = 0; $('#fo_' + i + '_producto_id'); i++) sugerirPosologia(i, true);
+  }
+});
 /** Bloques del formulario de producto: de qué está hecho (composición) y stock inicial. */
 function bloquesProd(r, id) {
   const rec = (S.d.recetas || []).find(x => x.producto_id === id), cerrado = (S.d.config || {}).inv_inicial_cerrado === 'true', op = bodegasPara(r.categoria_id);
@@ -1253,19 +1289,30 @@ const vtOpts = () => {
 };
 COLS.vt = [{ k:'producto_id', l:'Producto', t:'sel', o:vtOpts }, { k:'cantidad', l:'Cantidad', t:'num' }, { k:'precio', l:'Precio por unidad', t:'num' }];
 
+/** Pestaña Ventas: si la empresa usa fórmulas, se divide en «Ventas» y «Fórmulas». */
 function vVentas() {
+  const conF = usaFormulas() && can('formulas_ver'), conV = usaPV() && can('ventas_ver');
+  if (!conF) return vVentasLista();
+  if (!conV) S.vsub = 'formulas';
+  const sub = S.vsub === 'formulas' ? 'formulas' : 'ventas';
+  const nAb = ((S.d.formulas || {}).items || []).filter(f => ['PENDIENTE', 'PARCIAL'].includes(f.estado)).length;
+  return `<div class="chips">${conV ? `<button class="chip ${sub === 'ventas' ? 'on' : ''}" data-a="vsub" data-p="ventas">Ventas</button>` : ''}<button class="chip ${sub === 'formulas' ? 'on' : ''}" data-a="vsub" data-p="formulas">Fórmulas${nAb ? ' (' + nAb + ')' : ''}</button></div>` + (sub === 'formulas' ? vFormulas() : vVentasLista());
+}
+function vVentasLista() {
   const L0 = S.d.ventas || [], L = aplicaFlt('ventas', L0);
   return chipsFlt('ventas') + (L.length ? L.map(v => `<button class="item ${v.estado === 'ANULADA' ? 'off' : ''}" data-a="vtdet" data-p="${esc(v.id)}"><span><b>${esc(v.numero)}</b> · ${esc(v.cliente_id ? nom('clientes', v.cliente_id) : 'Mostrador')}
     <div class="sub">${esc(fechaCorta(v.fecha))} · ${esc(nom('puntos_venta', v.punto_venta_id))} · ${esc(MEDIOS[v.medio_pago] || v.medio_pago)}</div><div><span class="tag ${v.estado === 'CONFIRMADA' ? 'f' : ''}">${EST_VT[v.estado] || v.estado}</span></div></span>
     <span class="qty">${fmt(v.total)}<small>${esc(moneda())}</small></span></button>`).join('')
     : vacio('ventas', L0, 'Todavía no hay ventas. Toca + para registrar la primera.'));
 }
-function formVenta() {
+function formVenta(fid) {
   if (!pvActivos().length) return toast('Primero crea un punto de venta en Más → Catálogos → Puntos de venta.', true);
-  S.fil.vt = [{}];
-  abrir(`<h2>Nueva venta</h2>
+  const fo = fid ? ((S.d.formulas || {}).items || []).find(x => x.id === fid) : null; S.vtFormula = fo ? fo.id : '';
+  S.fil.vt = fo ? fo.detalle.filter(l => l.pendiente > 0).map(l => ({ producto_id: l.producto_id, cantidad: l.pendiente, precio: ((S.d.productos || []).find(p => p.id === l.producto_id) || {}).precio })) : [{}];
+  abrir(`<h2>${fo ? 'Dispensar fórmula ' + esc(fo.numero) : 'Nueva venta'}</h2>
+    ${fo ? `<div class="ia"><b>Paciente: ${esc(nom('clientes', fo.cliente_id))}</b><div class="sub">Se cargó lo que falta por dispensar. Baja la cantidad si hoy entregas solo una parte; el resto queda pendiente en la fórmula.</div></div>` : usaFormulas() && can('formulas_ver') ? '<div class="btns"><button class="btn" data-a="vtformula">Dispensar una fórmula</button></div>' : ''}
     ${campo({ id:'vt_pv', l:'Punto de venta', t:'sel', o:() => pvActivos().map(p => [p.id, p.nombre]), r:1, ej:'Caja 1', ay:'La venta descuenta el inventario de la bodega de este punto.' }, S.emp.pv || (pvActivos().length === 1 ? pvActivos()[0].id : ''))}
-    ${campo({ id:'vt_cli', l:'Cliente', t:'sel', o:() => (S.d.clientes || []).filter(on).map(c => [c.id, c.nombre]), v:'Sin cliente (mostrador)', ej:'Supermercado El Ahorro' })}
+    ${fo ? '' : campo({ id:'vt_cli', l:'Cliente', t:'sel', o:() => (S.d.clientes || []).filter(on).map(c => [c.id, c.nombre]), v:'Sin cliente (mostrador)', ej:'Supermercado El Ahorro' })}
     <h2 style="margin-top:16px">Productos</h2><div id="fil_vt">${filasHTML('vt')}</div><button type="button" class="btn mini" data-a="filaadd" data-p="vt" style="margin-top:8px">+ Agregar producto</button>
     ${campo({ id:'vt_desc', l:'Descuento (valor total)', t:'num', ej:'1000' })}
     ${campo({ id:'vt_medio', l:'Medio de pago', t:'sel', o:() => Object.entries(MEDIOS), ej:'Efectivo' }, 'EFECTIVO')}
@@ -1285,10 +1332,49 @@ function vtDet(id) {
     <div class="sub">${EST_VT[v.estado]} · ${esc(fechaCorta(v.fecha))} · ${esc(nom('puntos_venta', v.punto_venta_id))} · ${esc(MEDIOS[v.medio_pago] || v.medio_pago)}</div>
     <div style="margin-top:10px">${v.detalle.map(l => `<div class="bd"><span>${esc(nom('productos', l.producto_id))}<div class="sub">${l.cantidad} × ${fmt(l.precio)}${l.devuelto ? ' · devueltos ' + l.devuelto : ''}</div></span><b>${fmt(l.cantidad * l.precio)}</b></div>`).join('')}
       ${Number(v.descuento) ? `<div class="bd"><span>Descuento</span><b>−${fmt(v.descuento)}</b></div>` : ''}<div class="bd"><span><b>Total</b></span><b>${fmt(v.total)} ${esc(moneda())}</b></div></div>
+    ${v.formula_id ? `<div class="sub" style="margin-top:10px">Dispensada contra la fórmula ${esc((((S.d.formulas || {}).items || []).find(f => f.id === v.formula_id) || {}).numero || '')}</div>` : ''}
     ${docs.length ? `<div class="sub" style="margin-top:10px">Documentos: ${docs.map(m => esc((TIPO_MOV[m.tipo] || m.tipo) + ' ' + m.numero)).join(' · ')}</div>` : ''}
     ${can('ventas_anular') && v.estado === 'CONFIRMADA' && !hayDev ? campo({ id:'vt_motivo', l:'Motivo (para anular la venta)', ej:'Error de digitación' }) : ''}
     <div class="btns">${can('ventas_devolver') && ['CONFIRMADA', 'DEVUELTA_PARCIAL'].includes(v.estado) ? `<button class="btn pri" data-a="vtdevolver" data-p="${esc(v.id)}">Registrar devolución</button>` : ''}</div>
     ${can('ventas_anular') && v.estado === 'CONFIRMADA' && !hayDev ? `<button class="link peligro" data-a="vtanular" data-p="${esc(v.id)}">Anular esta venta</button>` : ''}
+    <div class="btns"><button class="btn" data-a="x">Cerrar</button></div>`);
+}
+/* ===== Fórmulas de pacientes ===== */
+const EST_FOR = { PENDIENTE:'Por dispensar', PARCIAL:'Dispensada en parte', DISPENSADA:'Dispensada', ANULADA:'Anulada', VENCIDA:'Vencida' };
+const stockTotal = pid => ((S.d.stock || {}).stock || []).filter(s => s.producto_id === pid).reduce((a, s) => a + Number(s.cantidad), 0);
+COLS.fo = [{ k:'producto_id', l:'Producto (solo con existencias)', t:'sel', o:() => (S.d.productos || []).filter(p => on(p) && ['PRODUCTO_TERMINADO', 'REVENTA'].includes(p.tipo) && (restr() || (S.d.config || {}).formula_exige_stock === 'false' || stockTotal(p.id) > 0)).map(p => [p.id, restr() ? p.nombre : p.nombre + ' (hay ' + stockTotal(p.id) + ')']) }, { k:'cantidad', l:'Cantidad total formulada', t:'num' },
+  { k:'dosis', l:'Dosis (ej. 1 cápsula)' }, { k:'frecuencia', l:'Frecuencia (ej. cada 8 horas)' }, { k:'duracion', l:'Duración (ej. 30 días)' }];
+function vFormulas() {
+  const F = S.d.formulas || { items: [], necesario: [] }, ver = S.flt.formulas || 'ab';
+  const L = ver === 'todas' ? F.items : F.items.filter(f => ['PENDIENTE', 'PARCIAL'].includes(f.estado));
+  const falta = (F.necesario || []).filter(x => !x.alcanza);
+  return `<div class="chips">${[['ab', 'Por dispensar'], ['todas', 'Todas']].map(([k, l]) => `<button class="chip ${ver === k ? 'on' : ''}" data-a="flt" data-p="formulas|${k}">${l}</button>`).join('')}</div>`
+    + (falta.length ? `<div class="ia"><b>No alcanza para las fórmulas pendientes</b>${falta.map(x => `<div class="sub">${esc(nom('productos', x.producto_id))}: faltan ${Math.round((x.pendiente - x.en_stock) * 10000) / 10000} (pendiente ${x.pendiente}, hay ${x.en_stock})</div>`).join('')}</div>` : '')
+    + (L.length ? L.map(f => `<button class="item ${['ANULADA', 'VENCIDA'].includes(f.estado) ? 'off' : ''}" data-a="fordet" data-p="${esc(f.id)}"><span><b>${esc(f.numero)}</b> · ${esc(nom('clientes', f.cliente_id))}
+      <div class="sub">${esc(fechaCorta(f.fecha))} · vigente hasta ${esc(fechaCorta(f.vigente_hasta))} · ${f.detalle.length} ${f.detalle.length === 1 ? 'producto' : 'productos'}</div><div><span class="tag ${['PENDIENTE', 'PARCIAL'].includes(f.estado) ? 'f' : ''}">${EST_FOR[f.estado] || f.estado}</span></div></span><span class="sub">›</span></button>`).join('')
+      : `<div class="empty">${F.items.length ? 'No hay fórmulas por dispensar. Cambia a «Todas» para ver el historial.' : 'Todavía no hay fórmulas.' + (can('formulas_crear') ? ' Toca + para formular a un paciente.' : '')}</div>`);
+}
+function formFormula() {
+  if (!(S.d.clientes || []).some(on)) return toast('Primero crea al paciente en Más → Catálogos → Clientes.', true);
+  S.fil.fo = [{}]; const dias = (S.d.config || {}).formula_vigencia_dias || 30;
+  abrir(`<h2>Nueva fórmula</h2><div class="sub">La fórmula no descuenta inventario: se va dispensando cuando el paciente compra (todo o por partes).</div>
+    ${campo({ id:'fo_cli', l:'Paciente', t:'sel', o:() => (S.d.clientes || []).filter(on).map(c => [c.id, c.nombre + (c.nit ? ' · ' + c.nit : '') + (c.categoria_paciente ? ' · ' + c.categoria_paciente : '')]), r:1, ej:'Juan Pérez', ay:'Los pacientes son los clientes. Si no está, créalo en Catálogos → Clientes.' })}
+    <small class="ej" id="fo_catinfo"></small>
+    <h2 style="margin-top:16px">Productos formulados</h2><small class="ej">Si el producto tiene posología, la dosis y la cantidad se completan según la categoría del paciente; puedes cambiarlas.</small><div id="fil_fo">${filasHTML('fo')}</div><button type="button" class="btn mini" data-a="filaadd" data-p="fo" style="margin-top:8px">+ Agregar producto</button>
+    ${campo({ id:'fo_notas', l:'Indicaciones generales', ej:'Tomar con las comidas' })}
+    ${campo({ id:'fo_dias', l:'Vigencia (días)', t:'num', ej:String(dias), ay:'Pasado este tiempo la fórmula ya no se puede dispensar.' }, dias)}
+    <div class="btns"><button class="btn" data-a="x">Cancelar</button><button class="btn pri" data-a="forguardar">Guardar fórmula</button></div>`);
+}
+function forDet(id) {
+  const f = ((S.d.formulas || {}).items || []).find(x => x.id === id); if (!f) return;
+  const abierta = ['PENDIENTE', 'PARCIAL'].includes(f.estado), nada = f.detalle.every(l => !l.dispensado);
+  abrir(`<h2>${esc(f.numero)} · ${esc(nom('clientes', f.cliente_id))}</h2>
+    <div class="sub"><span class="tag ${abierta ? 'f' : ''}">${EST_FOR[f.estado] || f.estado}</span> · ${esc(fechaCorta(f.fecha))} · vigente hasta ${esc(fechaCorta(f.vigente_hasta))}${f.medico ? ' · ' + esc(f.medico) : ''}${f.categoria_paciente ? ' · Paciente ' + esc(f.categoria_paciente) : ''}</div>
+    ${f.notas ? `<div class="sub" style="margin-top:6px">${esc(f.notas)}</div>` : ''}
+    <div style="margin-top:10px">${f.detalle.map(l => `<div class="bd"><span>${esc(nom('productos', l.producto_id))}<div class="sub">${esc([l.dosis, l.frecuencia, l.duracion].filter(Boolean).join(' · '))}</div></span><span style="text-align:right"><b>${l.pendiente}</b> por dispensar<div class="sub">formulado ${l.cantidad} · dispensado ${l.dispensado}</div></span></div>`).join('')}</div>
+    ${can('formulas_anular') && abierta && nada ? campo({ id:'fo_motivo', l:'Motivo (para anular la fórmula)', ej:'El médico cambió el tratamiento' }) : ''}
+    <div class="btns">${abierta && can('ventas_crear') && usaPV() ? `<button class="btn pri" data-a="fordisp" data-p="${esc(f.id)}">Dispensar (vender)</button>` : ''}<button class="btn" data-a="forpdf" data-p="${esc(f.id)}">PDF</button><button class="btn" data-a="forpdfc" data-p="${esc(f.id)}">Compartir</button></div>
+    ${can('formulas_anular') && abierta && nada ? `<button class="link peligro" data-a="foranular" data-p="${esc(f.id)}">Anular esta fórmula</button>` : ''}
     <div class="btns"><button class="btn" data-a="x">Cerrar</button></div>`);
 }
 function formDevolucion(id) {
@@ -1382,7 +1468,7 @@ async function recargarTodo(silencioso) {
 }
 /* ===== Avisos (notificaciones) ===== */
 const nSin = () => (S.notif && S.notif.sin_leer) || 0;
-const ICO_AV = { COMPRA: '🛒', OP: '🏭', TRASLADO: '🚚', AJUSTE: '⚖️', PAGO: '💳', PLAN: '⏳', STOCK: '📉', VENCIMIENTOS: '📅', APROBACIONES: '✋' };
+const ICO_AV = { FORMULA: '💊', COMPRA: '🛒', OP: '🏭', TRASLADO: '🚚', AJUSTE: '⚖️', PAGO: '💳', PLAN: '⏳', STOCK: '📉', VENCIMIENTOS: '📅', APROBACIONES: '✋' };
 const icoAviso = t => ICO_AV[Object.keys(ICO_AV).find(k => String(t).startsWith(k))] || '🔔';
 function hace(iso) {
   const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
@@ -1413,6 +1499,7 @@ async function irAviso(id) {
     else if (mod === 'produccion') { S.tab = 'produccion'; render(); if ((S.d.prod || []).some(x => x.id === rid)) opDet(rid); }
     else if (mod === 'traslados') { S.tab = 'inventario'; S.inv = 'tr'; render(); trDet(rid); }
     else if (mod === 'ajustes') { S.tab = 'inventario'; S.inv = 'aj'; render(); ajDet(rid); }
+    else if (mod === 'formulas') { S.tab = 'ventas'; S.vsub = 'formulas'; render(); if (rid && ((S.d.formulas || {}).items || []).some(x => x.id === rid)) forDet(rid); }
     else if (mod === 'plan') { S.tab = 'ajustes'; S.aj = 'plan'; render(); }
     else if (n.tipo === 'STOCK_MINIMO') { S.tab = 'inventario'; render(); }
     else render();
@@ -1726,7 +1813,7 @@ document.addEventListener('click', e => {
     else if (a === 'paso') { const P = pasos(); ir(P.find(x => x.id === p).go); }
     else if (a === 'marcar') { await api('config.guardar', { clave: p, valor: 'true' }); await recargarConfig(); render(); }
     else if (a === 'nuevo') {
-      if (S.tab === 'ventas') formVenta();
+      if (S.tab === 'ventas') S.vsub === 'formulas' ? formFormula() : formVenta();
       else if (S.tab === 'inventario') S.inv === 'tr' ? formTraslado() : S.inv === 'aj' ? formAjuste() : formStockIni();
       else if (S.tab === 'compras') formCompra();
       else if (S.tab === 'produccion') formOP();
@@ -1764,9 +1851,27 @@ document.addEventListener('click', e => {
       const L = leerFilas('vt').filter(f => f.producto_id);
       if (!L.length) throw new Error('Agrega al menos un producto a la venta.');
       L.forEach(f => falta({ l: 'Cantidad', r: 1, ej: '2' }, f.cantidad));
-      const r = await api('ventas.guardar', { punto_venta_id: val('vt_pv'), cliente_id: val('vt_cli'), medio_pago: val('vt_medio') || 'EFECTIVO', descuento: val('vt_desc'), lineas: L });
-      await recargarInv(); cerrar(); render(); toast('Venta ' + r.numero + ' · total ' + fmt(r.total) + ' ' + moneda());
+      const r = await api('ventas.guardar', { punto_venta_id: val('vt_pv'), cliente_id: S.vtFormula ? '' : val('vt_cli'), formula_id: S.vtFormula || '', medio_pago: val('vt_medio') || 'EFECTIVO', descuento: val('vt_desc'), lineas: L });
+      S.vtFormula = ''; await recargarInv(); cerrar(); render(); toast('Venta ' + r.numero + ' · total ' + fmt(r.total) + ' ' + moneda());
     }
+    else if (a === 'cfgtxt') { const [k, id] = p.split('|'); await api('config.guardar', { clave: k, valor: val(id) }); await recargarConfig(); render(); toast('Guardado'); }
+    else if (a === 'vsub') { S.vsub = p; render(); }
+    else if (a === 'fordet') forDet(p);
+    else if (a === 'fordisp') formVenta(p);
+    else if (a === 'vtformula') {
+      const ab = ((S.d.formulas || {}).items || []).filter(f => ['PENDIENTE', 'PARCIAL'].includes(f.estado));
+      abrir(`<h2>¿Qué fórmula se dispensa?</h2>${ab.length ? ab.map(f => `<button class="item" data-a="fordisp" data-p="${esc(f.id)}"><span><b>${esc(f.numero)}</b> · ${esc(nom('clientes', f.cliente_id))}<div class="sub">vigente hasta ${esc(fechaCorta(f.vigente_hasta))} · ${f.detalle.filter(l => l.pendiente > 0).length} por dispensar</div></span><span class="sub">›</span></button>`).join('') : '<div class="empty">No hay fórmulas por dispensar.</div>'}`);
+    }
+    else if (a === 'forguardar') {
+      falta({ l: 'Paciente', r: 1, ej: 'Juan Pérez' }, val('fo_cli'));
+      const L = leerFilas('fo').filter(f => f.producto_id);
+      if (!L.length) throw new Error('Agrega al menos un producto a la fórmula.');
+      L.forEach(f => falta({ l: 'Cantidad', r: 1, ej: '30' }, f.cantidad));
+      const r = await api('formulas.guardar', { cliente_id: val('fo_cli'), notas: val('fo_notas'), vigencia_dias: val('fo_dias'), lineas: L });
+      await recargarInv(); cerrar(); render(); toast('Fórmula ' + r.numero + ' guardada');
+    }
+    else if (a === 'foranular') { falta({ l: 'Motivo', r: 1, ej: 'El médico cambió el tratamiento' }, val('fo_motivo').trim()); await api('formulas.anular', { id: p, motivo: val('fo_motivo') }); await recargarInv(); cerrar(); render(); toast('Fórmula anulada'); }
+    else if (a === 'forpdf' || a === 'forpdfc') await bajarPdf('formulas.pdf', { id: p }, a === 'forpdfc');
     else if (a === 'vtdevolver') formDevolucion(p);
     else if (a === 'vtdevolverya') {
       const v = S.d.ventas.find(x => x.id === p), L = v.detalle.map((l, i) => ({ producto_id: l.producto_id, cantidad: val('dvt_' + i) })).filter(x => Number(x.cantidad) > 0);

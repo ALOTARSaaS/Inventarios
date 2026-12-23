@@ -1,5 +1,5 @@
 /* Service worker: guarda la app para abrirla sin conexión. Las llamadas a la API nunca se cachean. */
-const CACHE = 'inventarios-v34';
+const CACHE = 'inventarios-v37';
 const BASE = ['./', 'index.html', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => {
