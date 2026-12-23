@@ -18,7 +18,7 @@ const tiposTxt = t => String(t || '').split(',').filter(Boolean).map(x => TIPOS[
 /** Categorías principales que aceptan un tipo de producto (las que no tienen tipos definidos aceptan todos). */
 const catsPara = tipo => (S.d.categorias || []).filter(c => on(c) && !c.padre_id && (!c.tipos || String(c.tipos).split(',').includes(tipo))).map(c => [c.id, c.nombre]);
 const FINS = { MATERIA_PRIMA:'Materias primas', PRODUCTO_TERMINADO:'Producto terminado', MERCANCIA:'Mercancía', MERMA_CUARENTENA:'Merma / cuarentena', TRANSITO:'En tránsito', OTRA:'Otra', EN_TERCEROS:'En poder de terceros' };
-const ROLN = { ADMIN:'Administrador', BODEGUERO:'Bodeguero', PRODUCCION:'Producción', VENDEDOR:'Vendedor / Cajero', AUDITOR:'Auditor (solo lectura)' };
+const ROLN = { ADMIN:'Administrador', BODEGUERO:'Bodeguero', PRODUCCION:'Producción', VENDEDOR:'Vendedor / Cajero', PROFESIONAL:'Profesional de salud', ASISTENTE:'Asistente clínico', AUDITOR:'Auditor (solo lectura)' };
 const CFG = {
   usa_produccion: ['Usa producción', 'Convierte materias primas en producto terminado. Ej.: una panadería que fabrica pan.'],
   usa_formulas: ['Usa fórmulas de pacientes', 'El médico formula a un paciente y la fórmula se va dispensando (total o por partes) al vender. Las ventas sin fórmula siguen funcionando.'],
@@ -292,6 +292,7 @@ function formEq(id) {
   abrir(m ? `<h2>${esc(m.nombre)}</h2><div class="sub">${esc(m.email)}</div>
       ${campo({id:'e_rol',l:'Rol',t:'sel',o:()=>Object.entries(ROLN),ay:'Define qué puede hacer esta persona.'}, m.rol)}
       ${campo({id:'e_pv',l:'Punto de venta (solo para vendedores)',t:'sel',o:()=>(S.d.puntos_venta || []).filter(on).map(p => [p.id, p.nombre]),v:'Ninguno',ay:'El vendedor solo podrá vender en este punto de venta.'}, m.punto_venta_id)}
+      ${campo({id:'e_reg',l:'Registro profesional (solo profesionales de salud)',ej:'RM 12345',ay:'Sale impreso en las fórmulas que firma.'}, m.registro_profesional || '')}
       <div class="btns"><button class="btn" data-a="x">Cancelar</button><button class="btn pri" data-a="eqact" data-p="${id}|">Guardar rol</button></div>
       <button class="link" data-a="eqact" data-p="${id}|${m.activo ? 0 : 1}">${m.activo ? 'Quitar acceso' : 'Restaurar acceso'}</button><button type="button" class="link peligro" data-a="eliminar" data-p="equipo|${id}">Eliminar de la empresa</button>`
     : `<h2>Agregar persona</h2>
@@ -300,6 +301,7 @@ function formEq(id) {
       ${campo({id:'e_clave',l:'Contraseña temporal',ej:'Temporal2026',ay:'Mínimo 8 caracteres. Solo si es una cuenta nueva; la persona la puede usar para entrar.'})}
       ${campo({id:'e_rol',l:'Rol',t:'sel',o:()=>Object.entries(ROLN),r:1,ej:'Bodeguero'}, 'BODEGUERO')}
       ${campo({id:'e_pv',l:'Punto de venta (solo para vendedores)',t:'sel',o:()=>(S.d.puntos_venta || []).filter(on).map(p => [p.id, p.nombre]),v:'Ninguno',ay:'El vendedor solo podrá vender en este punto de venta.'}, '')}
+      ${campo({id:'e_reg',l:'Registro profesional (solo profesionales de salud)',ej:'RM 12345',ay:'Sale impreso en las fórmulas que firma.'})}
       <div class="btns"><button class="btn" data-a="x">Cancelar</button><button class="btn pri" data-a="eqnuevo">Agregar</button></div>`);
 }
 
@@ -587,7 +589,7 @@ function vAlmacen() {
     <div class="btns"><button class="btn pri" data-a="almconectar">Conectar mi Google Sheets</button></div>`;
 }
 /* ===== Permisos por rol (solo administrador) ===== */
-const ROL_DESC = { BODEGUERO: 'Recibe, despacha y cuida el inventario.', PRODUCCION: 'Fabrica y pide materiales.', VENDEDOR: 'Vende en su punto de venta.', AUDITOR: 'Revisa; por defecto solo puede mirar.' };
+const ROL_DESC = { BODEGUERO: 'Recibe, despacha y cuida el inventario.', PRODUCCION: 'Fabrica y pide materiales.', VENDEDOR: 'Vende en su punto de venta.', PROFESIONAL: 'Médico, nutricionista u otro profesional que formula y firma. Ve sus fórmulas, a sus pacientes y las existencias, sin costos.', ASISTENTE: 'Prepara fórmulas como borrador a nombre de un profesional, que luego las firma. Ve solo lo que preparó.', AUDITOR: 'Revisa; por defecto solo puede mirar.' };
 function vPermisos() {
   const P = S.permisos;
   if (!P) { api('permisos.listar').then(x => { S.permisos = x; S.permRol = S.permRol || 'BODEGUERO'; render(); }).catch(e => toast(e.message, true)); return '<div class="empty">Cargando permisos…</div>'; }
@@ -599,7 +601,7 @@ function vPermisos() {
     <div class="sub" style="margin-top:14px">Si activas una acción (por ejemplo «Registrar ventas»), también se activa poder verla.</div>
     <div class="btns"><button class="btn" data-a="permreset">Volver a valores sugeridos</button><button class="btn pri" data-a="permguardar">Guardar permisos de ${esc(ROLN[rol])}</button></div>`;
 }
-const ROLES_PERM = ['BODEGUERO', 'PRODUCCION', 'VENDEDOR', 'AUDITOR'];
+const ROLES_PERM = ['BODEGUERO', 'PRODUCCION', 'VENDEDOR', 'PROFESIONAL', 'ASISTENTE', 'AUDITOR'];
 function vAj() {
   if (!adm()) { S.aj = 'cuenta'; if (S.firma === undefined) { S.firma = null; api('firma.mia').then(r => { S.firma = r.imagen; render(); }).catch(() => {}); } }
   const A = avance(), subs = adm() ? [['func','Funcionamiento'], ['equipo','Equipo y roles'], ...(A.equipo ? [['permisos','Permisos por rol']] : []), ...(modulo('google_propio') ? [['almacen','Mis datos en Google']] : []), ['plan','Plan y pago'], ...(basicoOk() ? [['vocab','Vocabulario']] : []), ['campos','Campos personalizados'], ['cuenta','Mi cuenta']] : [['cuenta','Mi cuenta']];
@@ -630,7 +632,7 @@ const navTabs = () => {
   const t = [['hoy', 'Inicio']];
   const A = avance();
   if (invChips().length && A.productos) t.push(['inventario', 'Inventario']);
-  if ((usaPV() && can('ventas_ver') && (A.pv || A.ventas)) || (usaFormulas() && can('formulas_ver'))) t.push(['ventas', 'Ventas']);
+  if ((usaPV() && can('ventas_ver') && (A.pv || A.ventas)) || (usaFormulas() && can('formulas_ver'))) t.push(['ventas', usaPV() && can('ventas_ver') ? 'Ventas' : 'Fórmulas']);
   if (can('compras_ver') && (A.proveedores || A.compras)) t.push(['compras', 'Compras']);
   if (usaProd() && can('prod_ver') && (A.recetas || A.prod)) t.push(['produccion', 'Producción']);
   t.push(['mas', 'Más']);
@@ -638,7 +640,7 @@ const navTabs = () => {
 };
 /** Secciones de Inventario que este rol puede abrir. */
 const invChips = () => { const A = avance(); return [['ex', 'Existencias', can('inv_ver')], ['mov', 'Movimientos', can('mov_ver') && A.movs], ['tr', 'Traslados', can('tras_ver') && (A.traslados || (A.bodegas > 1 && A.stock))], ['aj', 'Ajustes', can('aj_ver') && (A.ajustes || A.stock)], ['doc', 'Documentos', can('doc_ver') && A.movs], ['rep', 'Reportes', can('rep_ver') && A.movs], ['ter', 'En terceros', usaProd() && can('prod_ver') && A.maquila]].filter(c => c[2]).map(c => [c[0], c[1]]); };
-const primeraTab = () => adm() && !basicoOk() ? 'inicio' : (S.emp.rol === 'PRODUCCION' && navTabs().some(t => t[0] === 'produccion') ? 'produccion' : (S.emp.rol === 'VENDEDOR' && usaPV() && navTabs().some(t => t[0] === 'ventas') ? 'ventas' : 'hoy'));
+const primeraTab = () => adm() && !basicoOk() ? 'inicio' : (S.emp.rol === 'PRODUCCION' && navTabs().some(t => t[0] === 'produccion') ? 'produccion' : ((S.emp.rol === 'VENDEDOR' && usaPV()) || ['PROFESIONAL', 'ASISTENTE'].includes(S.emp.rol)) && navTabs().some(t => t[0] === 'ventas') ? 'ventas' : 'hoy');
 const puedeCargar = () => can('inv_inicial') && (S.d.config || {}).inv_inicial_cerrado !== 'true';
 function vMas() {
   const it = [[adm() || canAny('inv_ver', 'productos_editar', 'compras_crear', 'prod_crear', 'ventas_crear', 'aj_crear'), 'productos', 'Productos', 'Lo que compras, fabricas o vendes'],
@@ -649,7 +651,8 @@ function vMas() {
   return it.map(([k, t, d]) => `<button class="item" data-a="tab" data-p="${k}"><span><b>${t}</b><div class="sub">${d}</div></span><span class="sub">›</span></button>`).join('') + '<div class="btns"><button class="btn" data-a="salir">Cerrar sesión</button></div>';
 }
 function vShell() {
-  const nav = navTabs(), T = TABS.find(t => t[0] === S.tab) || TABS.find(t => t[0] === nav[0][0]);
+  const nav = navTabs(); let T = TABS.find(t => t[0] === S.tab) || TABS.find(t => t[0] === nav[0][0]);
+  if (T[0] === 'ventas' && !(usaPV() && can('ventas_ver'))) T = ['ventas', 'Fórmulas', 'Fórmulas', 'Las fórmulas de tus pacientes y cuánto falta por dispensar.'];
   const body = { inicio: vInicio, hoy: vHoy, inventario: vInv, ventas: vVentas, compras: vCompras, produccion: vProduccion, productos: vProd, bodegas: vBod, catalogos: vCat, ajustes: vAj, mas: vMas }[T[0]]();
   const fab = (T[0] === 'productos' && can('productos_editar')) || (T[0] === 'catalogos' && puedeEditarEnt(S.sub)) || (adm() && (T[0] === 'bodegas' || (T[0] === 'ajustes' && !['func', 'permisos', 'cuenta', 'almacen', 'vocab', 'plan'].includes(S.aj)))) || (T[0] === 'inventario' && fabInv()) || (T[0] === 'ventas' && (S.vsub === 'formulas' ? can('formulas_crear') : puedeVender())) || (T[0] === 'compras' && puedeComprar()) || (T[0] === 'produccion' && puedeProducir());
   const activo = k => operativo() && k === 'mas' ? GRUPO_MAS.includes(T[0]) : T[0] === k;
@@ -1391,41 +1394,47 @@ function vtDet(id) {
     <div class="btns"><button class="btn" data-a="x">Cerrar</button></div>`);
 }
 /* ===== Fórmulas de pacientes ===== */
-const EST_FOR = { PENDIENTE:'Por dispensar', PARCIAL:'Dispensada en parte', DISPENSADA:'Dispensada', ANULADA:'Anulada', VENCIDA:'Vencida' };
+const EST_FOR = { BORRADOR:'Borrador · por firmar', PENDIENTE:'Por dispensar', PARCIAL:'Dispensada en parte', DISPENSADA:'Dispensada', ANULADA:'Anulada', VENCIDA:'Vencida' };
 const stockTotal = pid => { const ok = new Set((S.d.bodegas || []).filter(b => on(b) && (['PRODUCTO_TERMINADO', 'MERCANCIA', 'OTRA'].includes(b.finalidad) || (S.d.puntos_venta || []).some(v => on(v) && v.bodega_id === b.id))).map(b => b.id)); return ((S.d.stock || {}).stock || []).filter(s => s.producto_id === pid && ok.has(s.bodega_id)).reduce((a, s) => a + Number(s.cantidad), 0); };
 COLS.fo = [{ k:'producto_id', l:'Producto (solo con existencias)', t:'sel', o:() => (S.d.productos || []).filter(p => on(p) && ['PRODUCTO_TERMINADO', 'REVENTA'].includes(p.tipo) && (restr() || (S.d.config || {}).formula_exige_stock === 'false' || stockTotal(p.id) > 0)).map(p => [p.id, restr() ? p.nombre : p.nombre + ' (hay ' + stockTotal(p.id) + ')']) }, { k:'cantidad', l:'Cantidad total formulada', t:'num' },
   { k:'dosis', l:'Dosis (ej. 1 cápsula)' }, { k:'frecuencia', l:'Frecuencia (ej. cada 8 horas)' }, { k:'duracion', l:'Duración (ej. 30 días)' }];
 function vFormulas() {
-  const F = S.d.formulas || { items: [], necesario: [] }, ver = S.flt.formulas || 'ab';
-  const L = ver === 'todas' ? F.items : F.items.filter(f => ['PENDIENTE', 'PARCIAL'].includes(f.estado));
+  const F = S.d.formulas || { items: [], necesario: [] }, nBor = F.items.filter(f => f.estado === 'BORRADOR').length;
+  const ver = S.flt.formulas || (can('formulas_emitir') && nBor ? 'bor' : can('ventas_crear') ? 'ab' : 'todas');
+  const L = ver === 'todas' ? F.items : ver === 'bor' ? F.items.filter(f => f.estado === 'BORRADOR') : F.items.filter(f => ['PENDIENTE', 'PARCIAL'].includes(f.estado));
   const falta = (F.necesario || []).filter(x => !x.alcanza);
-  return `<div class="chips">${[['ab', 'Por dispensar'], ['todas', 'Todas']].map(([k, l]) => `<button class="chip ${ver === k ? 'on' : ''}" data-a="flt" data-p="formulas|${k}">${l}</button>`).join('')}</div>`
+  return `<div class="chips">${[['ab', 'Por dispensar'], ...(nBor || can('formulas_emitir') ? [['bor', 'Por firmar' + (nBor ? ' (' + nBor + ')' : '')]] : []), ['todas', 'Todas']].map(([k, l]) => `<button class="chip ${ver === k ? 'on' : ''}" data-a="flt" data-p="formulas|${k}">${l}</button>`).join('')}</div>`
     + (falta.length ? `<div class="ia"><b>No alcanza para las fórmulas pendientes</b>${falta.map(x => `<div class="sub">${esc(nom('productos', x.producto_id))}: faltan ${Math.round((x.pendiente - x.en_stock) * 10000) / 10000} (pendiente ${x.pendiente}, hay ${x.en_stock})</div>`).join('')}</div>` : '')
     + (L.length ? L.map(f => `<button class="item ${['ANULADA', 'VENCIDA'].includes(f.estado) ? 'off' : ''}" data-a="fordet" data-p="${esc(f.id)}"><span><b>${esc(f.numero)}</b> · ${esc(nom('clientes', f.cliente_id))}
-      <div class="sub">${esc(fechaCorta(f.fecha))} · vigente hasta ${esc(fechaCorta(f.vigente_hasta))} · ${f.detalle.length} ${f.detalle.length === 1 ? 'producto' : 'productos'}</div><div><span class="tag ${['PENDIENTE', 'PARCIAL'].includes(f.estado) ? 'f' : ''}">${EST_FOR[f.estado] || f.estado}</span></div></span><span class="sub">›</span></button>`).join('')
-      : `<div class="empty">${F.items.length ? 'No hay fórmulas por dispensar. Cambia a «Todas» para ver el historial.' : 'Todavía no hay fórmulas.' + (can('formulas_crear') ? ' Toca + para formular a un paciente.' : '')}</div>`);
+      <div class="sub">${esc(fechaCorta(f.fecha))}${f.estado === 'BORRADOR' ? '' : ' · vigente hasta ' + esc(fechaCorta(f.vigente_hasta))} · ${f.detalle.length} ${f.detalle.length === 1 ? 'producto' : 'productos'}</div><div><span class="tag ${['PENDIENTE', 'PARCIAL', 'BORRADOR'].includes(f.estado) ? 'f' : ''}">${EST_FOR[f.estado] || f.estado}</span>${f.preparada_por && f.preparada_por !== f.medico ? `<span class="tag">Preparada por ${esc(f.preparada_por)}</span>` : ''}</div></span><span class="sub">›</span></button>`).join('')
+      : `<div class="empty">${F.items.length ? (ver === 'bor' ? 'No hay fórmulas esperando firma.' : 'No hay fórmulas por dispensar. Cambia a «Todas» para ver el historial.') : 'Todavía no hay fórmulas.' + (can('formulas_crear') ? ' Toca + para formular a un paciente.' : '')}</div>`);
 }
 function formFormula() {
   if (!(S.d.clientes || []).some(on)) return toast('Primero crea al paciente en Más → Catálogos → Clientes.', true);
   S.fil.fo = [{}]; const dias = (S.d.config || {}).formula_vigencia_dias || 30;
-  abrir(`<h2>Nueva fórmula</h2><div class="sub">La fórmula no descuenta inventario: se va dispensando cuando el paciente compra (todo o por partes).</div>
+  const firma = can('formulas_emitir'), profs = (S.d.formulas || {}).profesionales || [];
+  if (!firma && !profs.length) return toast('Aún no hay un profesional que pueda firmar. Pídele al administrador que agregue uno en Ajustes → Equipo (rol Profesional de salud).', true);
+  abrir(`<h2>${firma ? 'Nueva fórmula' : 'Preparar fórmula'}</h2><div class="sub">La fórmula no descuenta inventario: se va dispensando cuando el paciente compra (todo o por partes).${firma ? '' : ' Quedará como borrador a nombre del profesional que elijas; solo vale cuando él la firme.'}</div>
+    ${firma ? '' : campo({ id:'fo_med', l:'Profesional que firmará', t:'sel', o:() => profs.map(x => [x.id, x.nombre + (x.registro ? ' · ' + x.registro : '')]), r:1, ej:'Dr. Luis Pérez' }, profs.length === 1 ? profs[0].id : '')}
     ${campo({ id:'fo_cli', l:'Paciente', t:'sel', o:() => (S.d.clientes || []).filter(on).map(c => [c.id, c.nombre + (c.nit ? ' · ' + c.nit : '') + (c.categoria_paciente ? ' · ' + c.categoria_paciente : '')]), r:1, ej:'Juan Pérez', ay:'Los pacientes son los clientes. Si no está, créalo en Catálogos → Clientes.' })}
     <small class="ej" id="fo_catinfo"></small>
     <h2 style="margin-top:16px">Productos formulados</h2><small class="ej">Si el producto tiene posología, la dosis y la cantidad se completan según la categoría del paciente; puedes cambiarlas.</small><div id="fil_fo">${filasHTML('fo')}</div><button type="button" class="btn mini" data-a="filaadd" data-p="fo" style="margin-top:8px">+ Agregar producto</button>
     ${campo({ id:'fo_notas', l:'Indicaciones generales', ej:'Tomar con las comidas' })}
     ${campo({ id:'fo_dias', l:'Vigencia (días)', t:'num', ej:String(dias), ay:'Pasado este tiempo la fórmula ya no se puede dispensar.' }, dias)}
-    <div class="btns"><button class="btn" data-a="x">Cancelar</button><button class="btn pri" data-a="forguardar">Guardar fórmula</button></div>`);
+    <div class="btns"><button class="btn" data-a="x">Cancelar</button><button class="btn pri" data-a="forguardar">${firma ? 'Guardar fórmula' : 'Guardar borrador'}</button></div>`);
 }
 function forDet(id) {
   const f = ((S.d.formulas || {}).items || []).find(x => x.id === id); if (!f) return;
-  const abierta = ['PENDIENTE', 'PARCIAL'].includes(f.estado), nada = f.detalle.every(l => !l.dispensado);
+  const abierta = ['PENDIENTE', 'PARCIAL'].includes(f.estado), bor = f.estado === 'BORRADOR', nada = f.detalle.every(l => !l.dispensado), yo = S.usuario && S.usuario.id;
+  const puedeFirmar = bor && can('formulas_emitir') && (adm() || f.medico_id === yo), puedeAnular = ((can('formulas_anular') && (abierta || bor)) || (bor && f.creada_por === yo)) && nada;
   abrir(`<h2>${esc(f.numero)} · ${esc(nom('clientes', f.cliente_id))}</h2>
-    <div class="sub"><span class="tag ${abierta ? 'f' : ''}">${EST_FOR[f.estado] || f.estado}</span> · ${esc(fechaCorta(f.fecha))} · vigente hasta ${esc(fechaCorta(f.vigente_hasta))}${f.medico ? ' · ' + esc(f.medico) : ''}${f.categoria_paciente ? ' · Paciente ' + esc(f.categoria_paciente) : ''}</div>
+    <div class="sub"><span class="tag ${abierta || bor ? 'f' : ''}">${EST_FOR[f.estado] || f.estado}</span> · ${esc(fechaCorta(f.fecha))}${bor ? '' : ' · vigente hasta ' + esc(fechaCorta(f.vigente_hasta))}${f.medico ? ' · ' + esc(f.medico) : ''}${f.preparada_por && f.preparada_por !== f.medico ? ' · preparada por ' + esc(f.preparada_por) : ''}${f.categoria_paciente ? ' · Paciente ' + esc(f.categoria_paciente) : ''}</div>
     ${f.notas ? `<div class="sub" style="margin-top:6px">${esc(f.notas)}</div>` : ''}
     <div style="margin-top:10px">${f.detalle.map(l => `<div class="bd"><span>${esc(nom('productos', l.producto_id))}<div class="sub">${esc([l.dosis, l.frecuencia, l.duracion].filter(Boolean).join(' · '))}</div></span><span style="text-align:right"><b>${l.pendiente}</b> por dispensar<div class="sub">formulado ${l.cantidad} · dispensado ${l.dispensado}</div></span></div>`).join('')}</div>
-    ${can('formulas_anular') && abierta && nada ? campo({ id:'fo_motivo', l:'Motivo (para anular la fórmula)', ej:'El médico cambió el tratamiento' }) : ''}
-    <div class="btns">${abierta && can('ventas_crear') && usaPV() ? `<button class="btn pri" data-a="fordisp" data-p="${esc(f.id)}">Dispensar (vender)</button>` : ''}<button class="btn" data-a="forpdf" data-p="${esc(f.id)}">PDF</button><button class="btn" data-a="forpdfc" data-p="${esc(f.id)}">Compartir</button></div>
-    ${can('formulas_anular') && abierta && nada ? `<button class="link peligro" data-a="foranular" data-p="${esc(f.id)}">Anular esta fórmula</button>` : ''}
+    ${puedeAnular ? campo({ id:'fo_motivo', l:bor ? 'Motivo (para descartar el borrador)' : 'Motivo (para anular la fórmula)', ej:'El médico cambió el tratamiento' }) : ''}
+    ${puedeFirmar ? '<div class="ia"><b>Esta fórmula espera tu firma</b><small class="ej">Al firmarla queda a tu nombre, empieza su vigencia y ya se puede dispensar.</small></div>' : bor ? '<div class="sub" style="margin-top:8px">Borrador: aún no se puede dispensar.</div>' : ''}
+    <div class="btns">${puedeFirmar ? `<button class="btn pri" data-a="foremitir" data-p="${esc(f.id)}">Firmar y emitir</button>` : ''}${abierta && can('ventas_crear') && usaPV() ? `<button class="btn pri" data-a="fordisp" data-p="${esc(f.id)}">Dispensar (vender)</button>` : ''}<button class="btn" data-a="forpdf" data-p="${esc(f.id)}">PDF</button><button class="btn" data-a="forpdfc" data-p="${esc(f.id)}">Compartir</button></div>
+    ${puedeAnular ? `<button class="link peligro" data-a="foranular" data-p="${esc(f.id)}">${bor ? 'Descartar este borrador' : 'Anular esta fórmula'}</button>` : ''}
     <div class="btns"><button class="btn" data-a="x">Cerrar</button></div>`);
 }
 function formDevolucion(id) {
@@ -1495,6 +1504,7 @@ function vResumen() {
   { if (can('compras_aprobar')) kp.push([n(D.compras, ['SOLICITADA']), 'Compras por aprobar', 'compras', n(D.compras, ['SOLICITADA']) > 0]); if (can('aj_aprobar')) kp.push([n(D.ajustes, ['PENDIENTE']), 'Ajustes por aprobar', 'inventario|aj', n(D.ajustes, ['PENDIENTE']) > 0]);
     if (usaProd() && can('prod_aprobar')) kp.push([n(D.prod, ['SOLICITADA']), 'Órdenes por aprobar', 'produccion', n(D.prod, ['SOLICITADA']) > 0]); }
   if (usaFormulas() && can('formulas_ver')) { const nf = ((D.formulas || {}).items || []).filter(f => ['PENDIENTE', 'PARCIAL'].includes(f.estado)).length; kp.push([nf, 'Fórmulas por dispensar', 'ventas|formulas']); }
+  if (usaFormulas() && can('formulas_emitir')) { const nb = ((D.formulas || {}).items || []).filter(f => f.estado === 'BORRADOR' && (adm() || f.medico_id === (S.usuario || {}).id)).length; kp.unshift([nb, 'Fórmulas por firmar', 'ventas|formulas', nb > 0]); }
   if (can('compras_recibir')) kp.push([n(D.compras, ['APROBADA', 'RECIBIDA_PARCIAL']), 'Compras por recibir', 'compras']);
   if (can('tras_despachar')) kp.push([n(D.traslados, ['SOLICITADO']), 'Traslados por despachar', 'inventario|tr']);
   if (can('tras_recibir')) kp.push([n(D.traslados, ['EN_TRANSITO']), 'Traslados en tránsito', 'inventario|tr']);
@@ -1917,12 +1927,14 @@ document.addEventListener('click', e => {
     }
     else if (a === 'forguardar') {
       falta({ l: 'Paciente', r: 1, ej: 'Juan Pérez' }, val('fo_cli'));
+      if (!can('formulas_emitir')) falta({ l: 'Profesional que firmará', r: 1, ej: 'Dr. Luis Pérez' }, val('fo_med'));
       const L = leerFilas('fo').filter(f => f.producto_id);
       if (!L.length) throw new Error('Agrega al menos un producto a la fórmula.');
       L.forEach(f => falta({ l: 'Cantidad', r: 1, ej: '30' }, f.cantidad));
-      const r = await api('formulas.guardar', { cliente_id: val('fo_cli'), notas: val('fo_notas'), vigencia_dias: val('fo_dias'), lineas: L });
-      await recargarInv(); cerrar(); render(); toast('Fórmula ' + r.numero + ' guardada');
+      const r = await api('formulas.guardar', { cliente_id: val('fo_cli'), notas: val('fo_notas'), vigencia_dias: val('fo_dias'), medico_id: can('formulas_emitir') ? undefined : val('fo_med'), lineas: L });
+      await recargarInv(); cerrar(); render(); toast(r.estado === 'BORRADOR' ? 'Borrador ' + r.numero + ' enviado al profesional para su firma' : 'Fórmula ' + r.numero + ' guardada');
     }
+    else if (a === 'foremitir') { await api('formulas.emitir', { id: p }); await recargarInv(); cerrar(); render(); toast('Fórmula firmada y emitida'); }
     else if (a === 'foranular') { falta({ l: 'Motivo', r: 1, ej: 'El médico cambió el tratamiento' }, val('fo_motivo').trim()); await api('formulas.anular', { id: p, motivo: val('fo_motivo') }); await recargarInv(); cerrar(); render(); toast('Fórmula anulada'); }
     else if (a === 'forpdf' || a === 'forpdfc') await bajarPdf('formulas.pdf', { id: p }, a === 'forpdfc');
     else if (a === 'vtdevolver') formDevolucion(p);
@@ -2033,8 +2045,8 @@ document.addEventListener('click', e => {
       else { await api('maestro.estado', { entidad: p1, id: p2, activo: p3 === '1' }); S.d[p1] = await api('maestro.listar', { entidad: p1 }); }
       cerrar(); render();
     }
-    else if (a === 'eqnuevo') { falta({l:'Correo',r:1,ej:'ana@empresa.com'}, val('e_email')); await api('equipo.agregar', { email: val('e_email'), nombre: val('e_nombre'), clave: val('e_clave'), rol: val('e_rol'), punto_venta_id: val('e_pv') }); S.d.equipo = await api('equipo.listar'); cerrar(); render(); toast('Persona agregada'); }
-    else if (a === 'eqact') { const [id, act] = p.split('|'); await api('equipo.actualizar', act === '' ? { id, rol: val('e_rol'), punto_venta_id: val('e_pv') } : { id, activo: act === '1' }); S.d.equipo = await api('equipo.listar'); cerrar(); render(); toast('Actualizado'); }
+    else if (a === 'eqnuevo') { falta({l:'Correo',r:1,ej:'ana@empresa.com'}, val('e_email')); await api('equipo.agregar', { email: val('e_email'), nombre: val('e_nombre'), clave: val('e_clave'), rol: val('e_rol'), punto_venta_id: val('e_pv'), registro_profesional: val('e_reg') }); S.d.equipo = await api('equipo.listar'); cerrar(); render(); toast('Persona agregada'); }
+    else if (a === 'eqact') { const [id, act] = p.split('|'); await api('equipo.actualizar', act === '' ? { id, rol: val('e_rol'), punto_venta_id: val('e_pv'), registro_profesional: val('e_reg') } : { id, activo: act === '1' }); S.d.equipo = await api('equipo.listar'); cerrar(); render(); toast('Actualizado'); }
   });
 });
 document.addEventListener('change', e => {
