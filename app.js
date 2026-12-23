@@ -22,6 +22,7 @@ const ROLN = { ADMIN:'Administrador', BODEGUERO:'Bodeguero', PRODUCCION:'Producc
 const CFG = {
   usa_produccion: ['Usa producción', 'Convierte materias primas en producto terminado. Ej.: una panadería que fabrica pan.'],
   usa_formulas: ['Usa fórmulas de pacientes', 'El médico formula a un paciente y la fórmula se va dispensando (total o por partes) al vender. Las ventas sin fórmula siguen funcionando.'],
+  formula_muestra_valores: ['Mostrar valores en la fórmula', 'Cada producto formulado lleva su valor (precio × cantidad) y la fórmula un valor total, en pantalla y en el PDF. Si no lo activas, la fórmula no muestra precios.'],
   formula_exige_stock: ['Formular solo lo que hay en stock', 'No deja formular un producto sin existencias. Desactívalo si formulas productos que aún vas a producir.'],
   usa_puntos_venta: ['Usa puntos de venta', 'Vendes desde cajas o tiendas ligadas a una bodega. Ej.: la caja 1 de la tienda.'],
   usa_lotes: ['Controla lotes', 'Sabes de qué lote viene cada unidad. Ej.: lote L-2026-01.'],
@@ -1406,9 +1407,19 @@ function vFormulas() {
   return `<div class="chips">${[['ab', 'Por dispensar'], ...(nBor || can('formulas_emitir') ? [['bor', 'Por firmar' + (nBor ? ' (' + nBor + ')' : '')]] : []), ['todas', 'Todas']].map(([k, l]) => `<button class="chip ${ver === k ? 'on' : ''}" data-a="flt" data-p="formulas|${k}">${l}</button>`).join('')}</div>`
     + (falta.length ? `<div class="ia"><b>No alcanza para las fórmulas pendientes</b>${falta.map(x => `<div class="sub">${esc(nom('productos', x.producto_id))}: faltan ${Math.round((x.pendiente - x.en_stock) * 10000) / 10000} (pendiente ${x.pendiente}, hay ${x.en_stock})</div>`).join('')}</div>` : '')
     + (L.length ? L.map(f => `<button class="item ${['ANULADA', 'VENCIDA'].includes(f.estado) ? 'off' : ''}" data-a="fordet" data-p="${esc(f.id)}"><span><b>${esc(f.numero)}</b> · ${esc(nom('clientes', f.cliente_id))}
-      <div class="sub">${esc(fechaCorta(f.fecha))}${f.estado === 'BORRADOR' ? '' : ' · vigente hasta ' + esc(fechaCorta(f.vigente_hasta))} · ${f.detalle.length} ${f.detalle.length === 1 ? 'producto' : 'productos'}</div><div><span class="tag ${['PENDIENTE', 'PARCIAL', 'BORRADOR'].includes(f.estado) ? 'f' : ''}">${EST_FOR[f.estado] || f.estado}</span>${f.preparada_por && f.preparada_por !== f.medico ? `<span class="tag">Preparada por ${esc(f.preparada_por)}</span>` : ''}</div></span><span class="sub">›</span></button>`).join('')
+      <div class="sub">${esc(fechaCorta(f.fecha))}${f.estado === 'BORRADOR' ? '' : ' · vigente hasta ' + esc(fechaCorta(f.vigente_hasta))} · ${f.detalle.length} ${f.detalle.length === 1 ? 'producto' : 'productos'}${f.total != null ? ' · ' + esc(valFor(f.total)) : ''}</div><div><span class="tag ${['PENDIENTE', 'PARCIAL', 'BORRADOR'].includes(f.estado) ? 'f' : ''}">${EST_FOR[f.estado] || f.estado}</span>${f.preparada_por && f.preparada_por !== f.medico ? `<span class="tag">Preparada por ${esc(f.preparada_por)}</span>` : ''}</div></span><span class="sub">›</span></button>`).join('')
       : `<div class="empty">${F.items.length ? (ver === 'bor' ? 'No hay fórmulas esperando firma.' : 'No hay fórmulas por dispensar. Cambia a «Todas» para ver el historial.') : 'Todavía no hay fórmulas.' + (can('formulas_crear') ? ' Toca + para formular a un paciente.' : '')}</div>`);
 }
+const conValores = () => (S.d.config || {}).formula_muestra_valores === 'true';
+const valFor = n => '$' + fmt(n) + ' ' + moneda();
+/** Valor de cada producto formulado y total, mientras se llena la fórmula (precio × cantidad). */
+function foTotal() {
+  const box = $('#fo_total'); if (!box) return;
+  const L = []; for (let i = 0; $('#fo_' + i + '_producto_id'); i++) { const p = (S.d.productos || []).find(x => x.id === val('fo_' + i + '_producto_id')), c = Number(val('fo_' + i + '_cantidad')) || 0; if (p && c > 0) L.push({ p, c, v: Math.round(c * (Number(p.precio) || 0) * 10000) / 10000 }); }
+  const tot = Math.round(L.reduce((a, x) => a + x.v, 0) * 10000) / 10000;
+  box.innerHTML = L.length ? L.map(x => `<div class="bd"><span>${esc(x.p.nombre)}<div class="sub">${fmt(x.c)} × ${esc(valFor(Number(x.p.precio) || 0))}</div></span><b>${esc(valFor(x.v))}</b></div>`).join('') + `<div class="bd"><span><b>Valor total de lo formulado</b></span><b>${esc(valFor(tot))}</b></div>` : '<small class="ej">Aquí verás el valor de cada producto y el total de la fórmula.</small>';
+}
+['input', 'change', 'click'].forEach(ev => document.addEventListener(ev, () => { if ($('#fo_total')) setTimeout(foTotal, 0); }));
 function formFormula() {
   if (!(S.d.clientes || []).some(on)) return toast('Primero crea al paciente en Más → Catálogos → Clientes.', true);
   S.fil.fo = [{}]; const dias = (S.d.config || {}).formula_vigencia_dias || 30;
@@ -1419,6 +1430,7 @@ function formFormula() {
     ${campo({ id:'fo_cli', l:'Paciente', t:'sel', o:() => (S.d.clientes || []).filter(on).map(c => [c.id, c.nombre + (c.nit ? ' · ' + c.nit : '') + (c.categoria_paciente ? ' · ' + c.categoria_paciente : '')]), r:1, ej:'Juan Pérez', ay:'Los pacientes son los clientes. Si no está, créalo en Catálogos → Clientes.' })}
     <small class="ej" id="fo_catinfo"></small>
     <h2 style="margin-top:16px">Productos formulados</h2><small class="ej">Si el producto tiene posología, la dosis y la cantidad se completan según la categoría del paciente; puedes cambiarlas.</small><div id="fil_fo">${filasHTML('fo')}</div><button type="button" class="btn mini" data-a="filaadd" data-p="fo" style="margin-top:8px">+ Agregar producto</button>
+    ${conValores() ? '<div id="fo_total" class="ia" style="margin-top:12px"></div>' : ''}
     ${campo({ id:'fo_notas', l:'Indicaciones generales', ej:'Tomar con las comidas' })}
     ${campo({ id:'fo_dias', l:'Vigencia (días)', t:'num', ej:String(dias), ay:'Pasado este tiempo la fórmula ya no se puede dispensar.' }, dias)}
     <div class="btns"><button class="btn" data-a="x">Cancelar</button><button class="btn pri" data-a="forguardar">${firma ? 'Guardar fórmula' : 'Guardar borrador'}</button></div>`);
@@ -1430,7 +1442,7 @@ function forDet(id) {
   abrir(`<h2>${esc(f.numero)} · ${esc(nom('clientes', f.cliente_id))}</h2>
     <div class="sub"><span class="tag ${abierta || bor ? 'f' : ''}">${EST_FOR[f.estado] || f.estado}</span> · ${esc(fechaCorta(f.fecha))}${bor ? '' : ' · vigente hasta ' + esc(fechaCorta(f.vigente_hasta))}${f.medico ? ' · ' + esc(f.medico) : ''}${f.preparada_por && f.preparada_por !== f.medico ? ' · preparada por ' + esc(f.preparada_por) : ''}${f.categoria_paciente ? ' · Paciente ' + esc(f.categoria_paciente) : ''}</div>
     ${f.notas ? `<div class="sub" style="margin-top:6px">${esc(f.notas)}</div>` : ''}
-    <div style="margin-top:10px">${f.detalle.map(l => `<div class="bd"><span>${esc(nom('productos', l.producto_id))}<div class="sub">${esc([l.dosis, l.frecuencia, l.duracion].filter(Boolean).join(' · '))}</div></span><span style="text-align:right"><b>${l.pendiente}</b> por dispensar<div class="sub">formulado ${l.cantidad} · dispensado ${l.dispensado}</div></span></div>`).join('')}</div>
+    <div style="margin-top:10px">${f.detalle.map(l => `<div class="bd"><span>${esc(nom('productos', l.producto_id))}<div class="sub">${esc([l.dosis, l.frecuencia, l.duracion].filter(Boolean).join(' · '))}</div></span><span style="text-align:right"><b>${l.pendiente}</b> por dispensar<div class="sub">formulado ${l.cantidad} · dispensado ${l.dispensado}</div>${l.valor !== undefined ? `<div class="sub">${esc(valFor(l.precio))} c/u · <b>${esc(valFor(l.valor))}</b></div>` : ''}</span></div>`).join('')}${f.total != null ? `<div class="bd"><span><b>Valor total de lo formulado</b></span><b>${esc(valFor(f.total))}</b></div>` : ''}</div>
     ${puedeAnular ? campo({ id:'fo_motivo', l:bor ? 'Motivo (para descartar el borrador)' : 'Motivo (para anular la fórmula)', ej:'El médico cambió el tratamiento' }) : ''}
     ${puedeFirmar ? '<div class="ia"><b>Esta fórmula espera tu firma</b><small class="ej">Al firmarla queda a tu nombre, empieza su vigencia y ya se puede dispensar.</small></div>' : bor ? '<div class="sub" style="margin-top:8px">Borrador: aún no se puede dispensar.</div>' : ''}
     <div class="btns">${puedeFirmar ? `<button class="btn pri" data-a="foremitir" data-p="${esc(f.id)}">Firmar y emitir</button>` : ''}${abierta && can('ventas_crear') && usaPV() ? `<button class="btn pri" data-a="fordisp" data-p="${esc(f.id)}">Dispensar (vender)</button>` : ''}<button class="btn" data-a="forpdf" data-p="${esc(f.id)}">PDF</button><button class="btn" data-a="forpdfc" data-p="${esc(f.id)}">Compartir</button></div>
