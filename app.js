@@ -690,15 +690,16 @@ function cardConfig() {
   return `<div class="ia"><b>Configuración: ${P.filter(p => p.ok).length} de ${P.length} pasos listos</b><small class="ej">Siguiente: ${esc(sig.t)}</small>
     <div class="btns"><button class="btn mini pri" data-a="tab" data-p="inicio">Continuar configurando</button></div></div>`;
 }
+const ICO_NAV = { inicio:'🧭', hoy:'🏠', inventario:'📦', ventas:'🛒', compras:'📥', produccion:'🏭', mas:'☰', catalogos:'📚', bodegas:'🏬', productos:'🏷️', ajustes:'⚙️' };
 function vShell() {
   const nav = navTabs(); let T = TABS.find(t => t[0] === S.tab) || TABS.find(t => t[0] === nav[0][0]);
   if (T[0] === 'ventas' && !(usaPV() && can('ventas_ver'))) T = ['ventas', 'Fórmulas', 'Fórmulas', 'Las fórmulas de tus pacientes y cuánto falta por dispensar.'];
   const body = { inicio: vInicio, hoy: vHoy, inventario: vInv, ventas: vVentas, compras: vCompras, produccion: vProduccion, productos: vProd, bodegas: vBod, catalogos: vCat, ajustes: vAj, mas: vMas }[T[0]]();
   const fab = (T[0] === 'productos' && can('productos_editar')) || (T[0] === 'catalogos' && puedeEditarEnt(S.sub)) || (adm() && (T[0] === 'bodegas' || (T[0] === 'ajustes' && !['func', 'permisos', 'cuenta', 'almacen', 'vocab', 'plan'].includes(S.aj)))) || (T[0] === 'inventario' && fabInv()) || (T[0] === 'ventas' && (S.vsub === 'formulas' ? can('formulas_crear') : puedeVender())) || (T[0] === 'compras' && puedeComprar()) || (T[0] === 'produccion' && puedeProducir());
   const activo = k => operativo() && k === 'mas' ? GRUPO_MAS.includes(T[0]) : T[0] === k;
-  return `<div class="app"><header><div class="top"><img class="marca-hd" src="alotar-marca.jpg" alt="ALOTAR Inventory System" width="46" height="46"><div class="tit"><h1>${esc(T[2])}</h1><div class="sub">${S.logo ? `<img class="elogo" src="${esc(S.logo)}" alt="">` : ''}${esc(S.emp.nombre)} · ${esc(T[3])}</div></div><span class="rfs"><button class="rf camp" data-a="campana" aria-label="Avisos${nSin() ? ' (' + nSin() + ' sin leer)' : ''}" title="Avisos">🔔${nSin() ? `<i class="pt">${nSin() > 9 ? '9+' : nSin()}</i>` : ''}</button><button class="rf" data-a="refrescar" aria-label="Actualizar datos" title="Actualizar datos">↻</button></span></div>${quienSoy()}${bannerPlan()}</header><main>${franjaPaso()}${body}</main></div>
+  return `<div class="app"><header><div class="top"><img class="marca-hd" src="alotar-marca.jpg" alt="ALOTAR Inventory System" width="46" height="46"><div class="tit"><h1>${esc(T[2])}</h1><div class="sub">${S.logo ? `<img class="elogo" src="${esc(S.logo)}" alt="">` : ''}${esc(S.emp.nombre)}<span class="desc"> · ${esc(T[3])}</span></div></div><span class="rfs"><button class="rf camp" data-a="campana" aria-label="Avisos${nSin() ? ' (' + nSin() + ' sin leer)' : ''}" title="Avisos">🔔${nSin() ? `<i class="pt">${nSin() > 9 ? '9+' : nSin()}</i>` : ''}</button><button class="rf" data-a="refrescar" aria-label="Actualizar datos" title="Actualizar datos">↻</button></span></div><div class="meta">${quienSoy()}${bannerPlan()}</div></header><main>${franjaPaso()}${body}</main></div>
     ${fab && !planVencido() ? '<button class="fab" data-a="nuevo" aria-label="Nuevo">+</button>' : ''}
-    <nav>${nav.map(([k, l]) => `<button data-a="tab" data-p="${k}" class="${activo(k) ? 'on' : ''}">${l}</button>`).join('')}</nav>`;
+    <nav>${nav.map(([k, l]) => `<button data-a="tab" data-p="${k}" class="${activo(k) ? 'on' : ''}"><span class="ni" aria-hidden="true">${l === 'Fórmulas' ? '💊' : ICO_NAV[k] || '•'}</span><span>${l}</span></button>`).join('')}</nav>`;
 }
 
 /* ===== Vocabulario por tipo de negocio (se aplica a etiquetas, títulos, botones y ayudas; no a tus datos) ===== */
@@ -761,6 +762,8 @@ const vt = t => VT(t);
 
 function render() {
   $('#app').innerHTML = !S.api ? vSetup() : !S.token ? vAuth() : !S.emp ? vEmpresas() : vShell();
+  // filas de opciones (chips): en el celular se deslizan de lado; se centra la activa y se avisa con un degradado si hay más
+  document.querySelectorAll('.chips').forEach(c => { const a = c.querySelector('.chip.on'); c.classList.toggle('sc', c.scrollWidth > c.clientWidth + 4); if (a && c.scrollWidth > c.clientWidth) c.scrollLeft = Math.max(0, a.offsetLeft - (c.clientWidth - a.offsetWidth) / 2); });
   if ($('#fcv')) iniciarFirma();
 }
 
@@ -1550,8 +1553,8 @@ const vacio = (m, L0, msg) => `<div class="empty">${L0.length ? 'No hay nada con
 /* ===== Resumen: lo que requiere tu atención y las alertas ===== */
 const diasPara = f => Math.ceil((new Date(f + 'T00:00:00') - new Date(new Date().toDateString())) / 86400000);
 function vResumen() {
-  const D = S.d, rol = S.emp.rol, hoy = new Date().toDateString(), n = (arr, ok) => (arr || []).filter(x => ok.includes(x.estado)).length, kp = [];
-  if (usaPV() && can('ventas_ver') && avance().pv) { const vs = (D.ventas || []).filter(v => v.estado !== 'ANULADA' && new Date(v.fecha).toDateString() === hoy); kp.push([fmt(vs.reduce((a, v) => a + Number(v.total), 0)), `Ventas de hoy · ${vs.length}`, 'ventas', false, true]); }
+  const D = S.d, rol = S.emp.rol, hoy = new Date().toDateString(), n = (arr, ok) => (arr || []).filter(x => ok.includes(x.estado)).length, kp = []; let ventasHoy = null;
+  if (usaPV() && can('ventas_ver') && avance().pv) { const vs = (D.ventas || []).filter(v => v.estado !== 'ANULADA' && new Date(v.fecha).toDateString() === hoy); ventasHoy = [fmt(vs.reduce((a, v) => a + Number(v.total), 0)), `Ventas de hoy · ${vs.length} ${vs.length === 1 ? 'venta' : 'ventas'}`]; }
   { if (can('compras_aprobar')) kp.push([n(D.compras, ['SOLICITADA']), 'Compras por aprobar', 'compras', n(D.compras, ['SOLICITADA']) > 0]); if (can('aj_aprobar')) kp.push([n(D.ajustes, ['PENDIENTE']), 'Ajustes por aprobar', 'inventario|aj', n(D.ajustes, ['PENDIENTE']) > 0]);
     if (usaProd() && can('prod_aprobar')) kp.push([n(D.prod, ['SOLICITADA']), 'Órdenes por aprobar', 'produccion', n(D.prod, ['SOLICITADA']) > 0]); }
   if (usaFormulas() && can('formulas_ver')) { const nf = ((D.formulas || {}).items || []).filter(f => ['PENDIENTE', 'PARCIAL'].includes(f.estado)).length; kp.push([nf, 'Fórmulas por dispensar', 'ventas|formulas']); }
@@ -1566,7 +1569,7 @@ function vResumen() {
   const venc = st.map(s => ({ s, l: lotes.find(x => x.id === s.lote_id) })).filter(x => x.l && x.l.fecha_vencimiento && Number(x.s.cantidad) > 0).map(x => ({ ...x, dias: diasPara(x.l.fecha_vencimiento) })).filter(x => x.dias <= 30).sort((a, b) => a.dias - b.dias).slice(0, 8);
   const A = avance(), rap = [usaPV() && puedeVender() && A.pv && A.stock ? ['venta', '🛒', 'Vender'] : null, puedeComprar() && A.proveedores ? ['compra', '📥', 'Comprar'] : null, usaProd() && puedeProducir() && A.recetas ? ['prod', '🏭', 'Producir'] : null,
     usaFormulas() && can('formulas_crear') && A.clientes ? ['formula', '💊', 'Formular'] : null, can('tras_crear') && A.bodegas > 1 && A.stock ? ['traslado', '🔁', 'Trasladar'] : null, can('aj_crear') && A.stock ? ['ajuste', '🛠', 'Ajustar'] : null].filter(Boolean);
-  return (rap.length ? `<div class="rapidos">${rap.map(r => `<button class="rap" data-a="rapido" data-p="${r[0]}"><span>${r[1]}</span>${r[2]}</button>`).join('')}</div>` : '') + `${(() => { const act = kp.filter(k => k[4] || Number(k[0]) > 0); // solo lo que tiene algo pendiente; lo demás no estorba
+  return (rap.length ? `<div class="rapidos">${rap.map(r => `<button class="rap" data-a="rapido" data-p="${r[0]}"><span>${r[1]}</span>${r[2]}</button>`).join('')}</div>` : '') + `${ventasHoy ? `<button class="kpi" style="width:100%;margin-top:14px;text-align:left" data-a="ir" data-p="ventas"><b>${esc(ventasHoy[0])} ${esc(moneda())}</b><span>${esc(ventasHoy[1])}</span></button>` : ''}${(() => { const act = kp.filter(k => k[4] || Number(k[0]) > 0); // solo lo que tiene algo pendiente; lo demás no estorba
       return act.length ? `<h2 style="margin-top:18px">Requiere tu atención</h2><div class="kpis">${act.map(k => `<button class="kpi ${k[3] ? 'alerta' : ''}" data-a="ir" data-p="${k[2]}"><b>${esc(k[0])}</b><span>${esc(k[1])}</span></button>`).join('')}</div>` : !A.movs ? '' : '<div class="ia" style="margin-top:14px"><b>✓ Todo al día</b><small class="ej">No hay nada pendiente por aprobar, recibir o despachar.</small></div>'; })()}
     ${can('inv_ver') && A.stock ? '<h2 style="margin-top:22px">Alertas</h2>' : ''}
     ${bajos.length && (!alcanceBod() || restr()) ? `<div class="sub" style="margin-top:6px">Por reponer</div>${bajos.map(x => `<div class="al"><span>${esc(x.p.nombre)}<div class="sub">mínimo ${x.p.stock_minimo} ${esc(unidadCod(x.p))}</div></span><b class="${x.tot <= 0 ? 'err' : ''}" style="color:${x.tot <= 0 ? 'var(--bad)' : 'var(--warn)'}">${x.tot} ${esc(unidadCod(x.p))}</b></div>`).join('')}` : ''}
