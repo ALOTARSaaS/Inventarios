@@ -368,7 +368,7 @@ const pasosHoja = () => `<ol class="pasos-h"><li>Entra a Google con la <b>cuenta
   <li>Comparte esa <b>carpeta</b> con <b>${esc(S.servicioEmail || 'la cuenta del servicio')}</b> como <b>Editor</b>. Así el sistema puede guardar tus datos y tus PDF en tu Drive.</li>
   <li>Copia el enlace de la hoja y pégalo abajo.</li></ol>`;
 /* ===== Plataforma: todas las empresas (solo para el dueño del servicio) ===== */
-const fechaHora = f => f ? new Date(f).toLocaleDateString('es-CO') : '—';
+const fechaHora = f => f ? fechaDia(f).toLocaleDateString('es-CO') : '—';
 const dinero = (v, m) => v > 0 ? '$' + Number(v).toLocaleString('es-CO', { maximumFractionDigits: 2 }) + ' ' + (m || 'COP') : 'Sin valor asignado';
 function vPlat() {
   const L = S.plat || [], act = L.filter(e => e.activa).length;
@@ -504,7 +504,7 @@ function tarjetaPlan(x, mods, actual) {
 function vPlan() {
   const P = S.plan; if (!P) return '<div class="empty">Cargando…</div>';
   if (!S.planes) { api('planes.listar').then(x => { S.planes = x; render(); }).catch(e => toast(e.message, true)); return '<div class="empty">Cargando…</div>'; }
-  const pg = P.pago || {}, f = x => new Date(x).toLocaleDateString('es-CO', { day: 'numeric', month: 'long', year: 'numeric' });
+  const pg = P.pago || {}, f = x => fechaDia(x).toLocaleDateString('es-CO', { day: 'numeric', month: 'long', year: 'numeric' });
   const tit = P.estado === 'DEMO' ? `Tu prueba gratuita termina el ${f(P.hasta)}` : P.estado === 'PAGADA' ? `Tu plan está activo hasta el ${f(P.hasta)}` : `${P.alguna_vez_pago ? 'Tu plan venció' : 'Tu prueba terminó'} el ${f(P.hasta)}`;
   const pend = (P.pagos || []).some(x => x.estado === 'REPORTADO');
   return `<div class="ia"><b>${esc(ESTPLAN[P.estado])} · ${P.dias} ${P.dias === 1 ? 'día' : 'días'}</b><small class="ej">${esc(tit)}.${P.estado === 'VENCIDA' ? ' Mientras tanto puedes consultar todo lo que ya registraste; no se borra nada.' : ' Cada empresa tiene su propio plan.'}</small></div>
@@ -1036,7 +1036,9 @@ function formStockIni() {
 /* ===== Compras: solicitud → orden → recepción ===== */
 const EST_OC = { SOLICITADA:'Por aprobar', APROBADA:'Por recibir', RECIBIDA_PARCIAL:'Recibida en parte', RECIBIDA:'Recibida', RECHAZADA:'Rechazada', ANULADA:'Anulada' };
 const fmt = n => Number(n || 0).toLocaleString('es-CO', { maximumFractionDigits: 2 });
-const fechaCorta = f => f ? new Date(f).toLocaleDateString('es-CO') : '';
+/** Las fechas sin hora (AAAA-MM-DD, como un vencimiento) se muestran tal cual; con new Date() saldrían un día antes en Colombia. */
+const fechaDia = f => /^\d{4}-\d{2}-\d{2}$/.test(String(f)) ? new Date(+f.slice(0, 4), +f.slice(5, 7) - 1, +f.slice(8, 10)) : new Date(f);
+const fechaCorta = f => f ? fechaDia(f).toLocaleDateString('es-CO') : '';
 const moneda = () => (S.emp && S.emp.moneda) || 'COP';
 const ocOpts = () => { const b = (S.d.bodegas || []).find(x => x.id === val('oc_bod')); return b ? (S.d.productos || []).filter(p => on(p) && p.tipo !== 'PRODUCTO_TERMINADO' && b.categorias.includes(p.categoria_id)).map(p => [p.id, `${p.nombre} (${unidadCod(p)})`]) : []; };
 COLS.oc = [{ k:'producto_id', l:'Producto', t:'sel', o:ocOpts }, { k:'cantidad', l:'Cantidad', t:'num' }, { k:'costo', l:'Costo por unidad', t:'num' }];
@@ -1341,7 +1343,7 @@ function vtDet(id) {
 }
 /* ===== Fórmulas de pacientes ===== */
 const EST_FOR = { PENDIENTE:'Por dispensar', PARCIAL:'Dispensada en parte', DISPENSADA:'Dispensada', ANULADA:'Anulada', VENCIDA:'Vencida' };
-const stockTotal = pid => ((S.d.stock || {}).stock || []).filter(s => s.producto_id === pid).reduce((a, s) => a + Number(s.cantidad), 0);
+const stockTotal = pid => { const ok = new Set((S.d.bodegas || []).filter(b => on(b) && (['PRODUCTO_TERMINADO', 'MERCANCIA', 'OTRA'].includes(b.finalidad) || (S.d.puntos_venta || []).some(v => on(v) && v.bodega_id === b.id))).map(b => b.id)); return ((S.d.stock || {}).stock || []).filter(s => s.producto_id === pid && ok.has(s.bodega_id)).reduce((a, s) => a + Number(s.cantidad), 0); };
 COLS.fo = [{ k:'producto_id', l:'Producto (solo con existencias)', t:'sel', o:() => (S.d.productos || []).filter(p => on(p) && ['PRODUCTO_TERMINADO', 'REVENTA'].includes(p.tipo) && (restr() || (S.d.config || {}).formula_exige_stock === 'false' || stockTotal(p.id) > 0)).map(p => [p.id, restr() ? p.nombre : p.nombre + ' (hay ' + stockTotal(p.id) + ')']) }, { k:'cantidad', l:'Cantidad total formulada', t:'num' },
   { k:'dosis', l:'Dosis (ej. 1 cápsula)' }, { k:'frecuencia', l:'Frecuencia (ej. cada 8 horas)' }, { k:'duracion', l:'Duración (ej. 30 días)' }];
 function vFormulas() {
@@ -1443,6 +1445,7 @@ function vResumen() {
   if (usaPV() && can('ventas_ver')) { const vs = (D.ventas || []).filter(v => v.estado !== 'ANULADA' && new Date(v.fecha).toDateString() === hoy); kp.push([fmt(vs.reduce((a, v) => a + Number(v.total), 0)), `Ventas de hoy · ${vs.length}`, 'ventas', false, true]); }
   { if (can('compras_aprobar')) kp.push([n(D.compras, ['SOLICITADA']), 'Compras por aprobar', 'compras', n(D.compras, ['SOLICITADA']) > 0]); if (can('aj_aprobar')) kp.push([n(D.ajustes, ['PENDIENTE']), 'Ajustes por aprobar', 'inventario|aj', n(D.ajustes, ['PENDIENTE']) > 0]);
     if (usaProd() && can('prod_aprobar')) kp.push([n(D.prod, ['SOLICITADA']), 'Órdenes por aprobar', 'produccion', n(D.prod, ['SOLICITADA']) > 0]); }
+  if (usaFormulas() && can('formulas_ver')) { const nf = ((D.formulas || {}).items || []).filter(f => ['PENDIENTE', 'PARCIAL'].includes(f.estado)).length; kp.push([nf, 'Fórmulas por dispensar', 'ventas|formulas']); }
   if (can('compras_recibir')) kp.push([n(D.compras, ['APROBADA', 'RECIBIDA_PARCIAL']), 'Compras por recibir', 'compras']);
   if (can('tras_despachar')) kp.push([n(D.traslados, ['SOLICITADO']), 'Traslados por despachar', 'inventario|tr']);
   if (can('tras_recibir')) kp.push([n(D.traslados, ['EN_TRANSITO']), 'Traslados en tránsito', 'inventario|tr']);
@@ -1452,7 +1455,7 @@ function vResumen() {
   const bajos = (D.productos || []).filter(p => on(p) && Number(p.stock_minimo) > 0).map(p => ({ p, tot: restr() ? Number(((D.stock || {}).bajos || []).find(x => x.producto_id === p.id)?.total ?? Infinity) : st.filter(s => s.producto_id === p.id).reduce((a, s) => a + Number(s.cantidad), 0) })).filter(x => x.tot <= Number(x.p.stock_minimo)).sort((a, b) => a.tot - b.tot).slice(0, 6);
   const venc = st.map(s => ({ s, l: lotes.find(x => x.id === s.lote_id) })).filter(x => x.l && x.l.fecha_vencimiento && Number(x.s.cantidad) > 0).map(x => ({ ...x, dias: diasPara(x.l.fecha_vencimiento) })).filter(x => x.dias <= 30).sort((a, b) => a.dias - b.dias).slice(0, 8);
   const rap = [usaPV() && puedeVender() ? ['venta', '🛒', 'Vender'] : null, puedeComprar() ? ['compra', '📥', 'Comprar'] : null, usaProd() && puedeProducir() ? ['prod', '🏭', 'Producir'] : null,
-    can('tras_crear') ? ['traslado', '🔁', 'Trasladar'] : null, can('aj_crear') ? ['ajuste', '🛠', 'Ajustar'] : null].filter(Boolean);
+    usaFormulas() && can('formulas_crear') ? ['formula', '💊', 'Formular'] : null, can('tras_crear') ? ['traslado', '🔁', 'Trasladar'] : null, can('aj_crear') ? ['ajuste', '🛠', 'Ajustar'] : null].filter(Boolean);
   return (rap.length ? `<div class="rapidos">${rap.map(r => `<button class="rap" data-a="rapido" data-p="${r[0]}"><span>${r[1]}</span>${r[2]}</button>`).join('')}</div>` : '') + `${(() => { const act = kp.filter(k => k[4] || Number(k[0]) > 0); // solo lo que tiene algo pendiente; lo demás no estorba
       return act.length ? `<h2 style="margin-top:18px">Requiere tu atención</h2><div class="kpis">${act.map(k => `<button class="kpi ${k[3] ? 'alerta' : ''}" data-a="ir" data-p="${k[2]}"><b>${esc(k[0])}</b><span>${esc(k[1])}</span></button>`).join('')}</div>` : '<div class="ia" style="margin-top:14px"><b>✓ Todo al día</b><small class="ej">No hay nada pendiente por aprobar, recibir o despachar.</small></div>'; })()}
     ${can('inv_ver') ? '<h2 style="margin-top:22px">Alertas</h2>' : ''}
@@ -1594,7 +1597,7 @@ async function entrar(e) {
   S.tab = primeraTab(); S.aj = 'func'; cerrar(); render();
   if (S.avisoServ) toast('El servidor está desactualizado: ' + S.avisoServ, true);
 }
-function ir([tab, sub]) { S.tab = tab; if (tab === 'produccion' && sub) S.prodVista = sub; if (tab === 'inventario' && sub) S.inv = sub; if (tab === 'catalogos' && sub) S.sub = sub; if (tab === 'ajustes') S.aj = sub || 'func'; render(); }
+function ir([tab, sub]) { S.tab = tab; if (tab === 'ventas' && sub) S.vsub = sub; if (tab === 'produccion' && sub) S.prodVista = sub; if (tab === 'inventario' && sub) S.inv = sub; if (tab === 'catalogos' && sub) S.sub = sub; if (tab === 'ajustes') S.aj = sub || 'func'; render(); }
 
 /* ===== Fase 5: documentos (ver, PDF, compartir) y reportes ===== */
 const nf = (n, dec) => Number(n || 0).toLocaleString('es-CO', { maximumFractionDigits: dec === undefined ? 4 : dec });
@@ -1796,7 +1799,7 @@ document.addEventListener('click', e => {
     else if (a === 'notifcorreo') { S.notifCorreo = (await api('notif.preferencias', { correo: p === '1' })).correo; render(); toast(S.notifCorreo ? 'Recibirás por correo lo que requiere tu acción' : 'Solo verás los avisos en la app'); }
     else if (a === 'refrescar') { const b = $('.rf'); if (b) b.classList.add('gira'); try { await recargarTodo(); } finally { const c = $('.rf'); if (c) c.classList.remove('gira'); } }
     else if (a === 'ir') ir([p1, p2]);
-    else if (a === 'rapido') { const m = { venta: ['ventas', null, formVenta], compra: ['compras', null, formCompra], prod: ['produccion', null, formOP], traslado: ['inventario', 'tr', formTraslado], ajuste: ['inventario', 'aj', formAjuste], stockini: ['inventario', 'ex', formStockIni] }[p]; ir([m[0], m[1]]); m[2](); }
+    else if (a === 'rapido') { const m = { venta: ['ventas', 'ventas', formVenta], formula: ['ventas', 'formulas', formFormula], compra: ['compras', null, formCompra], prod: ['produccion', null, formOP], traslado: ['inventario', 'tr', formTraslado], ajuste: ['inventario', 'aj', formAjuste], stockini: ['inventario', 'ex', formStockIni] }[p]; ir([m[0], m[1]]); m[2](); }
     else if (a === 'instalar') { if (S.instalar) { S.instalar.prompt(); await S.instalar.userChoice; S.instalar = null; render(); } }
     else if (a === 'flt') { S.flt[p1] = p2; render(); }
     else if (a === 'tema') { LS.set('tema', p); aplicarTema(); render(); }

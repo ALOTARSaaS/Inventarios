@@ -33,7 +33,7 @@ input,select,textarea{width:100%;padding:12px;border:1px solid var(--line);borde
 input[type=checkbox]{width:20px;height:20px;padding:0;flex:none}
 :focus-visible{outline:3px solid var(--warn);outline-offset:1px}
 main{flex:1;padding:6px 16px 120px}
-.chips{display:flex;gap:8px;margin:10px 0;overflow-x:auto}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
 .chip{flex:none;padding:7px 14px;border:1px solid var(--line);border-radius:99px;background:var(--card);cursor:pointer}
 .chip.on{background:var(--ink);color:var(--paper);border-color:var(--ink)}
 .item{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;text-align:left;padding:14px;margin-top:10px;background:var(--card);border:1px solid var(--line);border-radius:12px;cursor:pointer}
