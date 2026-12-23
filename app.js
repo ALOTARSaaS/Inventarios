@@ -138,6 +138,24 @@ function comprimir(file, max = 1024) {
   });
 }
 
+/** Logo ALOTAR grande (pantallas de acceso y de empresas). Siempre es la marca principal. */
+const marcaGrande = (w = 210) => `<img class="marca-gr" src="alotar-logo.jpg" alt="ALOTAR Inventory System" width="${w}" height="${w}">`;
+/** Reduce el logo de la empresa a ≤ 44 000 caracteres (PNG con transparencia; si pesa mucho, JPG). */
+function logoComprimir(file) {
+  return new Promise((ok, ko) => {
+    const img = new Image(), u = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(u);
+      const dibuja = (max, mime, q) => { const k = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
+        const g = c.getContext('2d'); if (mime === 'image/jpeg') { g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); } g.drawImage(img, 0, 0, c.width, c.height); return c.toDataURL(mime, q); };
+      for (const [m, mime, q] of [[256, 'image/png'], [192, 'image/png'], [256, 'image/jpeg', .82], [192, 'image/jpeg', .7], [128, 'image/jpeg', .7]]) { const d = dibuja(m, mime, q); if (d.length <= 44000) return ok(d); }
+      ko(new Error('El logo es muy pesado. Prueba con una imagen más simple o más pequeña.'));
+    };
+    img.onerror = () => ko(new Error('No se pudo leer la imagen. Usa un archivo PNG o JPG.'));
+    img.src = u;
+  });
+}
+
 /* ===== Definición de los catálogos (formularios generados) ===== */
 const ENT = {
   categorias: { t:'Categorías', s:'categoría', ti:r=>(r.padre_id ? '↳ ' : '') + r.nombre,
@@ -343,13 +361,13 @@ function vInicio() {
 
 /* ===== Vistas ===== */
 function vSetup() {
-  return `<div class="center"><div class="emblema">I</div><h1>Conectar con el servidor</h1><p class="sub" style="margin:8px 0">Pega la URL de tu Web App de Apps Script.</p>
+  return `<div class="center">${marcaGrande()}<h1>Conectar con el servidor</h1><p class="sub" style="margin:8px 0">Pega la URL de tu Web App de Apps Script.</p>
     ${campo({id:'url',l:'URL del servidor',r:1,ej:'https://script.google.com/macros/s/AKfycb.../exec',x:'inputmode="url" autocapitalize="none"'}, S.api)}
     <div class="btns"><button class="btn pri" data-a="url">Guardar</button></div></div>`;
 }
 function vAuth() {
   const reg = S.modo === 'registro';
-  return `<div class="center"><div class="emblema">I</div><h1>Inventarios</h1><p class="sub" style="margin:4px 0 8px">${reg ? 'Crea tu cuenta' : 'Inicia sesión'}</p>
+  return `<div class="center">${marcaGrande()}<p class="sub" style="margin:4px 0 8px">${reg ? 'Crea tu cuenta' : 'Inicia sesión'}</p>
     ${reg ? campo({id:'a_nombre',l:'Tu nombre',r:1,ej:'Ana Gómez',x:'autocomplete="name"'}) : ''}
     ${campo({id:'a_email',l:'Correo',r:1,ej:'ana@empresa.com',x:'type="email" autocapitalize="none" autocomplete="email"'})}
     ${campo({id:'a_clave',l:'Contraseña',r:1,ej:reg ? 'Mínimo 8 caracteres, por ejemplo: Inventario2026' : '',x:`type="password" autocomplete="${reg ? 'new-password' : 'current-password'}"`})}
@@ -358,7 +376,7 @@ function vAuth() {
     <button class="link" data-a="cambiarurl">Cambiar servidor</button></div>`;
 }
 function vEmpresas() {
-  return `<div class="center"><div class="emblema">I</div><h1>Tus empresas</h1><p class="sub">Hola, ${esc(S.usuario.nombre)}</p>
+  return `<div class="center">${marcaGrande(150)}<h1>Tus empresas</h1><p class="sub">Hola, ${esc(S.usuario.nombre)}</p>
     ${S.empresas.map(e => `<button class="item" data-a="empresa" data-p="${esc(e.id)}"><span><b>${esc(e.nombre)}${e.sin_leer ? ` <span class="tag peligro">${e.sin_leer} ${e.sin_leer === 1 ? 'aviso' : 'avisos'}</span>` : ''}</b><div class="sub">${esc(ROLN[e.rol])}${e.plan === 'DEMO' ? ' · Prueba: ' + e.plan_dias + (e.plan_dias === 1 ? ' día' : ' días') : e.plan === 'VENCIDA' ? ' · <b>Plan vencido</b>' : ''}</div></span><span class="sub">›</span></button>`).join('') || '<div class="empty">Aún no tienes empresas. Crea la primera.</div>'}
     <div class="btns"><button class="btn pri" data-a="empnueva">Nueva empresa</button></div>${S.super ? '<div class="btns"><button class="btn" data-a="plat">Panel de la plataforma' + (S.platSin ? ' (' + S.platSin + ' por atender)' : '') + '</button></div>' : ''}<button class="link" data-a="salir">Cerrar sesión</button></div>`;
 }
@@ -460,6 +478,9 @@ function vCampos() {
 function vFunc() {
   const c = S.d.config || {};
   return `<h2 style="margin-top:12px">${esc(S.emp.nombre)}</h2><div class="sub">${esc(ROLN[S.emp.rol])} · ${esc(S.usuario.email)}</div>
+    ${adm() ? `<h2 style="margin-top:20px">Logo de tu empresa</h2><small class="ej">Aparece junto al nombre de tu empresa en la app y en tus documentos, en tamaño pequeño; la marca ALOTAR siempre va en primer plano. Usa una imagen cuadrada o apaisada (PNG o JPG).</small>
+      <div class="logo-fila">${S.logo ? `<img class="logo-prev" src="${esc(S.logo)}" alt="Logo de ${esc(S.emp.nombre)}">` : '<div class="sub">Aún no has subido un logo.</div>'}
+      <label class="btn mini" style="cursor:pointer">${S.logo ? 'Cambiar logo' : 'Subir logo'}<input type="file" accept="image/png,image/jpeg,image/webp" data-logo="1" hidden></label>${S.logo ? '<button class="link peligro" data-a="logoquitar">Quitar</button>' : ''}</div>` : ''}
     <h2 style="margin-top:20px">Cómo trabaja esta empresa</h2>
     ${Object.keys(CFG).map(k => `<div class="sw"><span><b>${esc(CFG[k][0])}</b><small class="ej">${esc(CFG[k][1])}</small></span><input type="checkbox" data-cfg="${k}" ${c[k] === 'true' || (k === 'formula_exige_stock' && c[k] === undefined) ? 'checked' : ''} ${adm() ? '' : 'disabled'}></div>`).join('')}
     <div class="sw"><span><b>Salida de lotes</b><small class="ej">FIFO saca primero lo que entró primero. FEFO saca primero lo que vence primero (ideal para alimentos y medicinas).</small></span>
@@ -616,7 +637,7 @@ function vShell() {
   const body = { inicio: vInicio, hoy: vHoy, inventario: vInv, ventas: vVentas, compras: vCompras, produccion: vProduccion, productos: vProd, bodegas: vBod, catalogos: vCat, ajustes: vAj, mas: vMas }[T[0]]();
   const fab = (T[0] === 'productos' && can('productos_editar')) || (T[0] === 'catalogos' && puedeEditarEnt(S.sub)) || (adm() && (T[0] === 'bodegas' || (T[0] === 'ajustes' && !['func', 'permisos', 'cuenta', 'almacen', 'vocab', 'plan'].includes(S.aj)))) || (T[0] === 'inventario' && fabInv()) || (T[0] === 'ventas' && (S.vsub === 'formulas' ? can('formulas_crear') : puedeVender())) || (T[0] === 'compras' && puedeComprar()) || (T[0] === 'produccion' && puedeProducir());
   const activo = k => operativo() && k === 'mas' ? GRUPO_MAS.includes(T[0]) : T[0] === k;
-  return `<div class="app"><header><div class="top"><div><h1>${esc(T[2])}</h1><div class="sub">${esc(S.emp.nombre)} · ${esc(T[3])}</div></div><span class="rfs"><button class="rf camp" data-a="campana" aria-label="Avisos${nSin() ? ' (' + nSin() + ' sin leer)' : ''}" title="Avisos">🔔${nSin() ? `<i class="pt">${nSin() > 9 ? '9+' : nSin()}</i>` : ''}</button><button class="rf" data-a="refrescar" aria-label="Actualizar datos" title="Actualizar datos">↻</button></span></div>${quienSoy()}${bannerPlan()}</header><main>${body}</main></div>
+  return `<div class="app"><header><div class="top"><img class="marca-hd" src="alotar-marca.jpg" alt="ALOTAR Inventory System" width="46" height="46"><div class="tit"><h1>${esc(T[2])}</h1><div class="sub">${S.logo ? `<img class="elogo" src="${esc(S.logo)}" alt="">` : ''}${esc(S.emp.nombre)} · ${esc(T[3])}</div></div><span class="rfs"><button class="rf camp" data-a="campana" aria-label="Avisos${nSin() ? ' (' + nSin() + ' sin leer)' : ''}" title="Avisos">🔔${nSin() ? `<i class="pt">${nSin() > 9 ? '9+' : nSin()}</i>` : ''}</button><button class="rf" data-a="refrescar" aria-label="Actualizar datos" title="Actualizar datos">↻</button></span></div>${quienSoy()}${bannerPlan()}</header><main>${body}</main></div>
     ${fab && !planVencido() ? '<button class="fab" data-a="nuevo" aria-label="Nuevo">+</button>' : ''}
     <nav>${nav.map(([k, l]) => `<button data-a="tab" data-p="${k}" class="${activo(k) ? 'on' : ''}">${l}</button>`).join('')}</nav>`;
 }
@@ -845,7 +866,7 @@ async function recargarInv() {
   if (S.mv) S.mv.datos = null;
   const x = await traerTodo(); S.perm = x.perm; S.ia = !!x.ia;
   S.d = Object.assign(S.d || {}, x); delete S.d.perm; delete S.d.ia; S.ult = Date.now();
-  S.notif = x.notif || S.notif || { sin_leer: 0, items: [] }; S.plan = x.plan || null; S.voc = x.vocab || S.voc; vocabIniciar(S.voc); // la pantalla usa el vocabulario del tipo de negocio
+  S.logo = x.logo || ''; S.notif = x.notif || S.notif || { sin_leer: 0, items: [] }; S.plan = x.plan || null; S.voc = x.vocab || S.voc; vocabIniciar(S.voc); // la pantalla usa el vocabulario del tipo de negocio
 }
 function refrescarBodegasIni() {
   const s = $('#si_bod'); if (!s) return;
@@ -1857,6 +1878,7 @@ document.addEventListener('click', e => {
       const r = await api('ventas.guardar', { punto_venta_id: val('vt_pv'), cliente_id: S.vtFormula ? '' : val('vt_cli'), formula_id: S.vtFormula || '', medio_pago: val('vt_medio') || 'EFECTIVO', descuento: val('vt_desc'), lineas: L });
       S.vtFormula = ''; await recargarInv(); cerrar(); render(); toast('Venta ' + r.numero + ' · total ' + fmt(r.total) + ' ' + moneda());
     }
+    else if (a === 'logoquitar') { await api('logo.guardar', { imagen: '' }); S.logo = ''; render(); toast('Logo quitado'); }
     else if (a === 'cfgtxt') { const [k, id] = p.split('|'); await api('config.guardar', { clave: k, valor: val(id) }); await recargarConfig(); render(); toast('Guardado'); }
     else if (a === 'vsub') { S.vsub = p; render(); }
     else if (a === 'fordet') forDet(p);
@@ -2015,6 +2037,11 @@ document.addEventListener('change', e => {
   }
   if (t.id === 'c_tipo') { $('#c_opw').style.display = t.value === 'lista' ? '' : 'none'; return; }
   if (t.dataset.iafoto !== undefined) { const f = t.files[0]; t.value = ''; if (f) run(() => iaLlenar(f)); return; }
+  if (t.dataset.logo !== undefined) { // logo de la empresa
+    const file = t.files[0]; t.value = ''; if (!file) return;
+    run(async () => { const img = await logoComprimir(file); const r = await api('logo.guardar', { imagen: img }); S.logo = r.logo; render(); toast('Logo guardado'); });
+    return;
+  }
   if (t.dataset.cmp !== undefined) { // comprobante de pago: foto (se reduce) o PDF
     const file = t.files[0]; if (!file) return;
     run(async () => {
