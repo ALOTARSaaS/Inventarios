@@ -241,6 +241,7 @@ function sugerirCatsBodega(fin) {
 function formEnt(ent, id, tipoPre) {
   const E0 = ENT[ent], E = ent === 'productos' && !can('costos_ver') ? Object.assign({}, E0, { f: E0.f.filter(c => c.k !== 'costo_promedio') }) : E0, r = Object.assign({}, (S.d[ent] || []).find(x => x.id === id) || {}, ent === 'productos' && !id && tipoPre ? { tipo: tipoPre } : {}), ex = parseExtra(r);
   if (ent === 'productos' && !principales().length && !tipoPre) return toast('Primero crea una categoría en Catálogos → Categorías.', true);
+  if (ent === 'productos' && !id) { const cf = S.d.config || {}; if (r.maneja_lote === undefined) r.maneja_lote = cf.usa_lotes === 'true'; if (r.maneja_vencimiento === undefined) r.maneja_vencimiento = cf.usa_vencimientos === 'true'; } // lo que la empresa dijo que controla, viene marcado
   S.tipoSel = r.tipo || ''; S.editId = id || '';
   if (ent === 'productos' && !id && tipoPre) { const cs = catsPara(tipoPre); if (cs.length === 1) r.categoria_id = cs[0][0]; }
   S.catSel = r.categoria_id || '';
@@ -900,7 +901,7 @@ function sugerir() {
 }
 
 /* ===== Inventario: existencias, movimientos, kardex y stock inicial ===== */
-const TIPO_MOV = { ENVIO_MAQUILA:'Envío a maquilador', DEVOLUCION_MAQUILA:'Devolución del maquilador', ENTRADA_INICIAL:'Stock inicial', ENTRADA_COMPRA:'Compra', SALIDA_PRODUCCION:'Salida a producción', ENTRADA_PRODUCCION:'Producción terminada', SALIDA_TRASLADO:'Traslado (sale)',
+const TIPO_MOV = { ENVIO_MAQUILA:'Envío a maquilador', DEVOLUCION_MAQUILA:'Devolución del maquilador', DEVOLUCION_PRODUCCION:'Material sobrante devuelto', ENTRADA_INICIAL:'Stock inicial', ENTRADA_COMPRA:'Compra', SALIDA_PRODUCCION:'Salida a producción', ENTRADA_PRODUCCION:'Producción terminada', SALIDA_TRASLADO:'Traslado (sale)',
   ENTRADA_TRASLADO:'Traslado (entra)', SALIDA_VENTA:'Venta', ENTRADA_DEVOLUCION:'Devolución', AJUSTE_POSITIVO:'Ajuste (+)', AJUSTE_NEGATIVO:'Ajuste (−)', ANULACION:'Anulación' };
 const unidadCod = p => ((S.d.unidades || []).find(x => x.id === p.unidad_id) || {}).codigo || '';
 const bodegasPara = cat => (S.d.bodegas || []).filter(b => on(b) && b.categorias.includes(cat)).map(b => [b.id, b.nombre]);
@@ -1298,7 +1299,7 @@ function opDet(id) {
   const plan = o.solicitud.detalle || [], cons = o.consumo ? o.consumo.lineas || [] : [], docs = (S.d.movs || []).filter(m => m.origen_id === o.id), res = o.consumo && o.consumo.resumen;
   const desp = c => cons.filter(x => x.componente_id === c).reduce((a, x) => a + x.cantidad, 0), unidad = esc(unidadCod(p)), pasoAnular = ['SOLICITADA', 'APROBADA'].includes(o.estado);
   const comps = [...new Set(cons.map(l => l.componente_id))], nombreC = c => (S.d.productos || []).find(x => x.id === c) || {};
-  const costoU = o.consumo && o.cantidad_producida ? ((o.consumo.costo_consumido !== undefined ? o.consumo.costo_consumido + (Number(o.costo_servicio) || 0) : o.consumo.costo_total) / o.cantidad_producida) : 0;
+  const costoU = o.consumo && o.cantidad_producida ? ((o.consumo.costo_consumido !== undefined ? o.consumo.costo_consumido + (Number(o.costo_servicio) || 0) + (Number(o.consumo.costo_adicional) || 0) : o.consumo.costo_total) / o.cantidad_producida) : 0;
   const envio = (S.d.movs || []).find(m => m.tipo === 'ENVIO_MAQUILA' && m.origen_id === o.id);
   abrir(`<h2>${esc(o.numero)} · ${esc(p.nombre || '')}</h2>
     <div class="sub">${esc(estOP(o))} · ${o.cantidad_planificada} ${unidad}${mq ? ` · <b>Maquila: ${esc(ter)}</b>` : ''}<br>Materiales de «${esc(nom('bodegas', o.bodega_mp_id))}» → ${mq ? 'maquilador → ' : ''}producto en «${esc(nom('bodegas', o.bodega_pt_id))}»${o.notas ? '<br>' + esc(o.notas) : ''}</div>
@@ -1314,11 +1315,14 @@ function opDet(id) {
     <div class="btns">${can('prod_aprobar') && o.estado === 'SOLICITADA' ? `<button class="btn pri" data-a="opaprobar" data-p="${esc(o.id)}|1">Aprobar solicitud</button><button class="btn" data-a="opaprobar" data-p="${esc(o.id)}|0">Rechazar</button>` : ''}
       ${o.estado === 'APROBADA' && can('prod_despachar') ? `<button class="btn pri" data-a="opdespachar" data-p="${esc(o.id)}">${mq ? 'Enviar materiales al maquilador' : 'Despachar materiales'}</button>` : ''}</div>
     ${o.estado === 'DESPACHADA' && can('prod_cerrar') ? `<h2 style="margin-top:14px">${mq ? 'Recibir el producto del maquilador' : 'Registrar la producción'}</h2>
-      ${campo({ id:'op_prod', l:'Cantidad producida', t:'num', r:1, ej:'19', ay:mq ? 'Unidades buenas que entrega el maquilador. Escribe 0 si lo devolvió todo.' : 'Unidades buenas que ingresan a la bodega.' }, o.cantidad_planificada)}
+      ${campo({ id:'op_prod', l:'Cantidad producida', t:'num', r:1, ej:'19', ay:mq ? 'Unidades buenas que entrega el maquilador. Escribe 0 si lo devolvió todo.' : 'Unidades buenas que ingresan a la bodega. Escribe 0 si el lote se perdió: lo despachado queda como pérdida.' }, o.cantidad_planificada)}
       ${campo({ id:'op_merma', l:'Merma (unidades perdidas)', t:'num', ej:'1' })}
       ${mq ? `<h2 style="margin-top:14px">Material que devolvió el maquilador</h2><small class="ej">Lo que no esté devuelto se toma como consumido. Si no devolvió nada, déjalo en 0.</small>
         ${comps.map((c, i) => campo({ id:'dv_' + i, l:`${nombreC(c).nombre} devuelto (de ${desp(c)} ${unidadCod(nombreC(c))} enviados)`, t:'num', ej:'1.5' }, 0)).join('')}
         ${campo({ id:'op_cs', l:'Costo del servicio (total)', t:'num', ej:'50000', ay:'Ajústalo según la factura del maquilador. Se suma al costo del producto.' }, o.costo_servicio || 0)}` : ''}
+      ${!mq ? `<h2 style="margin-top:14px">Material que sobró (opcional)</h2><small class="ej">Si no se usó todo lo despachado, anota lo que regresa a la bodega: así el costo del producto es el real. Lo que no anotes se toma como consumido.</small>
+        ${comps.map((c, i) => campo({ id:'dv_' + i, l:`${nombreC(c).nombre} que sobró (de ${desp(c)} ${unidadCod(nombreC(c))} despachados)`, t:'num', ej:'1.5' }, 0)).join('')}
+        ${campo({ id:'op_cx', l:'Otros costos de fabricación (total, opcional)', t:'num', ej:'30000', ay:'Mano de obra, energía u otros costos de esta orden. Se suman al costo del producto.' }, 0)}` : ''}
       ${campo({ id:'op_lote', l:'Lote del producto (opcional)', ej:o.numero, ay:'Si lo dejas vacío usamos el número de la orden.' })}
       ${campo({ id:'op_venc', l:'Vencimiento' + (p.maneja_vencimiento ? '' : ' (si aplica)'), t:'date', r:p.maneja_vencimiento, ej:'2026-12-30' })}
       ${campo({ id:'op_notas', l:'Notas', ej:'Salió un lote pequeño' })}
@@ -2068,8 +2072,8 @@ document.addEventListener('click', e => {
     else if (a === 'opdespachar') { const r = await api('produccion.despachar', { id: p }); await seguir(opDet, p, 'Materiales despachados · ' + r.numero + '. Falta registrar la producción'); }
     else if (a === 'opcerrar') {
       falta({ l: 'Cantidad producida', r: 1, ej: '19' }, val('op_prod'));
-      const oc = (S.d.prod || []).find(x => x.id === p), mq = oc.modalidad === 'MAQUILA', comps = mq ? [...new Set(oc.consumo.lineas.map(l => l.componente_id))] : [];
-      const r = await api('produccion.cerrar', { id: p, costo_servicio: mq ? val('op_cs') : undefined, devueltos: comps.map((c, i) => ({ componente_id: c, cantidad: val('dv_' + i) })), cantidad_producida: val('op_prod'), merma: val('op_merma'), lote: val('op_lote'), vencimiento: val('op_venc'), notas: val('op_notas') });
+      const oc = (S.d.prod || []).find(x => x.id === p), mq = oc.modalidad === 'MAQUILA', comps = [...new Set(oc.consumo.lineas.map(l => l.componente_id))];
+      const r = await api('produccion.cerrar', { id: p, costo_servicio: mq ? val('op_cs') : undefined, costo_adicional: mq ? undefined : val('op_cx'), devueltos: comps.map((c, i) => ({ componente_id: c, cantidad: val('dv_' + i) })), cantidad_producida: val('op_prod'), merma: val('op_merma'), lote: val('op_lote'), vencimiento: val('op_venc'), notas: val('op_notas') });
       await recargarInv(); cerrar(); render(); toast('Producción registrada · ' + r.numero);
     }
     else if (a === 'opanular') { falta({ l: 'Motivo', r: 1, ej: 'Se canceló el pedido' }, val('op_motivo').trim()); await api('produccion.anular', { id: p, motivo: val('op_motivo') }); await recargarInv(); cerrar(); render(); toast('Orden anulada'); }
