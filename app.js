@@ -229,6 +229,24 @@ function camposForm(ent, E, r, id, tipoPre) {
     E.f.filter(f => f.k !== 'tipo').map(f => campo(f, r[f.k])).join('');
 }
 
+/** Creación rápida dentro del formulario de producto: categoría, unidad y bodega sin salir de él. */
+const FIN_DE_TIPO = { MATERIA_PRIMA: 'MATERIA_PRIMA', INSUMO: 'MATERIA_PRIMA', PRODUCTO_TERMINADO: 'PRODUCTO_TERMINADO', REVENTA: 'MERCANCIA' };
+function crearRapidaUI() {
+  if (!adm()) return;
+  [['f_categoria_id', 'categoria', 'Crear una categoría nueva'], ['f_unidad_id', 'unidad', 'Crear una unidad de medida nueva'], ['si_bod', 'bodega', 'Crear una bodega nueva']].forEach(([id, k, t]) => {
+    const sel = $('#' + id); if (!sel || $('#qcb_' + k)) return;
+    (sel.closest('label') || sel).insertAdjacentHTML('afterend', `<button type="button" class="link" id="qcb_${k}" data-a="qc" data-p="${k}">＋ ${t}</button><div id="qc_${k}"></div>`);
+  });
+}
+function crearRapidaForm(k) {
+  const tipo = val('f_tipo'), ok = (p, t) => `<div class="btns"><button type="button" class="btn mini" data-a="qcok" data-p="${p}">${t}</button></div>`;
+  if (k === 'categoria') return `<div class="ia">${campo({ id: 'qc_nom', l: 'Nombre de la categoría', r: 1, ej: NOMCAT[tipo] || 'Alimentos' }, NOMCAT[tipo] || '')}<small class="ej">Guardará productos de tipo «${esc(TIPOS[tipo] || '')}».</small>${ok('categoria', 'Crear categoría')}</div>`;
+  if (k === 'unidad') return `<div class="ia">${campo({ id: 'qc_cod', l: 'Código corto', r: 1, ej: 'kg' })}${campo({ id: 'qc_nom', l: 'Nombre', r: 1, ej: 'Kilogramo' })}${ok('unidad', 'Crear unidad')}</div>`;
+  const fin = FIN_DE_TIPO[tipo] || 'MATERIA_PRIMA';
+  return `<div class="ia">${campo({ id: 'qc_nom', l: 'Nombre de la bodega', r: 1, ej: FINS[fin] }, FINS[fin])}${campo({ id: 'qc_fin', l: 'Finalidad', t: 'sel', o: () => Object.entries(FINS).filter(([x]) => !['EN_TERCEROS', 'TRANSITO'].includes(x)), r: 1 }, fin)}<small class="ej">Guardará la categoría que elegiste arriba. Podrás agregarle más categorías en Bodegas → Editar.</small>${ok('bodega', 'Crear bodega')}</div>`;
+}
+/** Vuelve a llenar una lista desplegable sin perder lo demás que el usuario ya escribió. */
+function llenarSel(id, ops, sel) { const el = $('#' + id); if (!el) return; el.innerHTML = '<option value="">— elige —</option>' + opc(ops, sel); el.value = sel; el.dispatchEvent(new Event('change', { bubbles: true })); }
 /** Debajo de «Categoría» del producto: en qué bodegas podrá guardarse (o aviso si ninguna la acepta). */
 function hintCat() {
   const sel = $('#f_categoria_id'); if (!sel) return;
@@ -258,7 +276,7 @@ function formEnt(ent, id, tipoPre) {
     ${extraForm(ent)}${defsDe(ent).map(c => campo(defCampo(c), ex[c.clave])).join('')}
     <div class="btns"><button class="btn" data-a="x">Cancelar</button><button class="btn pri" data-a="guardar" data-p="${ent}|${id || ''}">Guardar</button></div>
     ${id ? `<button class="link" data-a="estado" data-p="${ent}|${id}|${on(r) ? 0 : 1}">${on(r) ? 'Desactivar' : 'Activar'} ${E.s}</button><button type="button" class="link peligro" data-a="eliminar" data-p="${ent}|${id}">Eliminar ${E.s}</button>` : ''}`);
-  if (ent === 'productos') hintCat();
+  if (ent === 'productos') { hintCat(); crearRapidaUI(); }
 }
 async function guardarEnt(ent, id) {
   const reg = { id: id || undefined }, extra = {};
@@ -1128,7 +1146,6 @@ function bloquesProd(r, id) {
     <div id="cp_aviso" class="sub" style="margin-top:10px"></div>
     <small class="ej">Si aún no ves el ingrediente o el insumo, créalo primero. La merma es el porcentaje que se pierde al fabricar. Ej.: 5.</small></div>`;
   if (!id) h += cerrado ? '<small class="ej">El inventario inicial ya está cerrado: registra existencias con una compra o un ajuste.</small>'
-    : !(S.d.bodegas || []).some(on) ? '<small class="ej">Aún no tienes bodegas. Cuando las crees, podrás cargar el stock inicial en el paso «Carga tu stock inicial».</small>'
     : `<h2 style="margin-top:20px">Stock inicial (opcional)</h2><small class="ej">Si ya tienes unidades de este producto, regístralas aquí: desde esta cantidad empieza el control.</small>
     <label>Bodega donde está<select id="si_bod"><option value="">— elige —</option>${opc(op, op.length === 1 ? op[0][0] : '')}</select><small class="ej">Solo aparecen las bodegas que guardan la categoría del producto.</small></label>
     <div class="row">${campo({ id:'si_cant', l:'Cantidad', t:'num', ej:'100' })}${campo({ id:'si_costo', l:'Costo por unidad', t:'num', ej:'2800' })}</div>
@@ -2247,6 +2264,24 @@ document.addEventListener('click', e => {
     }
     else if (a === 'tipo') formEnt('productos', null, p);
     else if (a === 'cambiartipo') formTipoProd();
+    else if (a === 'qc') { const box = $('#qc_' + p); if (box.innerHTML) { box.innerHTML = ''; return; } if (p === 'bodega' && !val('f_categoria_id')) return toast('Primero elige (o crea) la categoría del producto: la bodega guardará esa categoría.', true); box.innerHTML = crearRapidaForm(p); }
+    else if (a === 'qcok') {
+      const tipo = val('f_tipo');
+      if (p === 'categoria') {
+        const n = val('qc_nom').trim(); falta({ l: 'Nombre de la categoría', r: 1, ej: 'Alimentos' }, n);
+        const r = await api('maestro.guardar', { entidad: 'categorias', registro: { nombre: n, tipos: tipo, padre_id: '', descripcion: '', extra: {} } });
+        S.d.categorias = await api('maestro.listar', { entidad: 'categorias' }); S.catSel = r.id; llenarSel('f_categoria_id', catsPara(tipo), r.id); toast('Categoría creada');
+      } else if (p === 'unidad') {
+        const c = val('qc_cod').trim(), n = val('qc_nom').trim(); falta({ l: 'Código corto', r: 1, ej: 'kg' }, c); falta({ l: 'Nombre', r: 1, ej: 'Kilogramo' }, n);
+        const r = await api('maestro.guardar', { entidad: 'unidades', registro: { codigo: c, nombre: n, extra: {} } });
+        S.d.unidades = await api('maestro.listar', { entidad: 'unidades' }); llenarSel('f_unidad_id', S.d.unidades.filter(on).map(x => [x.id, x.nombre]), r.id); toast('Unidad creada');
+      } else {
+        const n = val('qc_nom').trim(); falta({ l: 'Nombre de la bodega', r: 1, ej: 'Materias primas' }, n); falta({ l: 'Finalidad', r: 1, ej: 'Materias primas' }, val('qc_fin'));
+        const r = await api('bodegas.guardar', { nombre: n, finalidad: val('qc_fin'), descripcion: '', responsable_id: '', extra: {}, categorias: [val('f_categoria_id')] });
+        S.d.bodegas = await api('bodegas.listar'); llenarSel('si_bod', bodegasPara(S.catSel), r.id); toast('Bodega creada');
+      }
+      $('#qc_' + p).innerHTML = '';
+    }
     else if (a === 'catrapida') {
       const n = val('cr_nombre').trim(); falta({ l: 'Nombre de la categoría', r: 1, ej: NOMCAT[p] }, n);
       await api('maestro.guardar', { entidad: 'categorias', registro: { nombre: n, tipos: p, padre_id: '', descripcion: '', extra: {} } });
