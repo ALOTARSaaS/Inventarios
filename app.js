@@ -101,6 +101,7 @@ const abrir = h => {
   S.sucio = false;
   sh.querySelectorAll('select[data-auto]').forEach(x => x.dispatchEvent(new Event('change', { bubbles: true }))); // para que lo que depende de esa opción se actualice
   if (sh.querySelector('label .rq')) { const h = sh.querySelector('h2'); if (h) h.insertAdjacentHTML('afterend', '<div class="nota-rq">Los campos con <span class="rq">*</span> son obligatorios.</div>'); }
+  if (typeof crearRapidaUI === 'function') crearRapidaUI();
   const f = sh.querySelector('input:not([type=hidden]):not([type=checkbox]):not([type=file]),select,textarea'); if (f && !/Mobi|Android/i.test(navigator.userAgent)) f.focus();
 };
 /** Tras una acción, deja abierto el documento para que el siguiente paso quede a un toque. */
@@ -229,24 +230,33 @@ function camposForm(ent, E, r, id, tipoPre) {
     E.f.filter(f => f.k !== 'tipo').map(f => campo(f, r[f.k])).join('');
 }
 
-/** Creación rápida dentro del formulario de producto: categoría, unidad y bodega sin salir de él. */
+/** Crear lo que falte sin salir del formulario: junto a cada lista aparece «＋ Crear …» con un mini formulario. */
 const FIN_DE_TIPO = { MATERIA_PRIMA: 'MATERIA_PRIMA', INSUMO: 'MATERIA_PRIMA', PRODUCTO_TERMINADO: 'PRODUCTO_TERMINADO', REVENTA: 'MERCANCIA' };
+const QC = { f_categoria_id: ['categoria', 'una categoría nueva'], f_unidad_id: ['unidad', 'una unidad de medida nueva'], si_bod: ['bodega', 'una bodega nueva'], f_bodega_id: ['bodega', 'una bodega nueva'],
+  oc_prov: ['proveedor', 'un proveedor nuevo'], oc_bod: ['bodega', 'una bodega nueva'], tr_d: ['bodega', 'una bodega nueva'], aj_bod: ['bodega', 'una bodega nueva'],
+  vt_cli: ['cliente', 'un cliente nuevo'], fo_cli: ['cliente', 'un paciente nuevo'], vt_pv: ['pv', 'un punto de venta nuevo'] };
+const puedeQC = k => (k === 'proveedor' || k === 'cliente') ? can('terceros_editar') : adm();
 function crearRapidaUI() {
-  if (!adm()) return;
-  [['f_categoria_id', 'categoria', 'Crear una categoría nueva'], ['f_unidad_id', 'unidad', 'Crear una unidad de medida nueva'], ['si_bod', 'bodega', 'Crear una bodega nueva']].forEach(([id, k, t]) => {
-    const sel = $('#' + id); if (!sel || $('#qcb_' + k)) return;
-    (sel.closest('label') || sel).insertAdjacentHTML('afterend', `<button type="button" class="link" id="qcb_${k}" data-a="qc" data-p="${k}">＋ ${t}</button><div id="qc_${k}"></div>`);
+  Object.entries(QC).forEach(([id, [k, t]]) => {
+    const sel = $('#' + id); if (!sel || $('#qcb_' + id) || !puedeQC(k)) return;
+    (sel.closest('label') || sel).insertAdjacentHTML('afterend', `<button type="button" class="link" id="qcb_${id}" data-a="qc" data-p="${k}|${id}">＋ Crear ${t}</button><div id="qc_${id}"></div>`);
   });
 }
-function crearRapidaForm(k) {
-  const tipo = val('f_tipo'), ok = (p, t) => `<div class="btns"><button type="button" class="btn mini" data-a="qcok" data-p="${p}">${t}</button></div>`;
-  if (k === 'categoria') return `<div class="ia">${campo({ id: 'qc_nom', l: 'Nombre de la categoría', r: 1, ej: NOMCAT[tipo] || 'Alimentos' }, NOMCAT[tipo] || '')}<small class="ej">Guardará productos de tipo «${esc(TIPOS[tipo] || '')}».</small>${ok('categoria', 'Crear categoría')}</div>`;
-  if (k === 'unidad') return `<div class="ia">${campo({ id: 'qc_cod', l: 'Código corto', r: 1, ej: 'kg' })}${campo({ id: 'qc_nom', l: 'Nombre', r: 1, ej: 'Kilogramo' })}${ok('unidad', 'Crear unidad')}</div>`;
-  const fin = FIN_DE_TIPO[tipo] || 'MATERIA_PRIMA';
-  return `<div class="ia">${campo({ id: 'qc_nom', l: 'Nombre de la bodega', r: 1, ej: FINS[fin] }, FINS[fin])}${campo({ id: 'qc_fin', l: 'Finalidad', t: 'sel', o: () => Object.entries(FINS).filter(([x]) => !['EN_TERCEROS', 'TRANSITO'].includes(x)), r: 1 }, fin)}<small class="ej">Guardará la categoría que elegiste arriba. Podrás agregarle más categorías en Bodegas → Editar.</small>${ok('bodega', 'Crear bodega')}</div>`;
+function crearRapidaForm(k, id) {
+  const tipo = val('f_tipo'), ok = `<div class="btns"><button type="button" class="btn mini" data-a="qcok" data-p="${k}|${id}">Crear y usar</button></div>`;
+  if (k === 'categoria') return `<div class="ia">${campo({ id: 'qc_nom', l: 'Nombre de la categoría', r: 1, ej: NOMCAT[tipo] || 'Alimentos' }, NOMCAT[tipo] || '')}<small class="ej">Guardará productos de tipo «${esc(TIPOS[tipo] || '')}».</small>${ok}</div>`;
+  if (k === 'unidad') return `<div class="ia">${campo({ id: 'qc_cod', l: 'Código corto', r: 1, ej: 'kg' })}${campo({ id: 'qc_nom', l: 'Nombre', r: 1, ej: 'Kilogramo' })}${ok}</div>`;
+  if (k === 'proveedor') return `<div class="ia">${campo({ id: 'qc_nom', l: 'Nombre del proveedor', r: 1, ej: 'Distribuidora La Sabana' })}${campo({ id: 'qc_tel', l: 'Teléfono (opcional)', ej: '3001234567' })}${ok}</div>`;
+  if (k === 'cliente') return `<div class="ia">${campo({ id: 'qc_nom', l: 'Nombre', r: 1, ej: 'Juan Pérez' })}${campo({ id: 'qc_nit', l: 'Documento (opcional)', ej: '1020304050' })}${ok}</div>`;
+  if (k === 'pv') return !bodegasActivas().length ? '<div class="ia"><small class="ej">Un punto de venta descuenta el inventario de una bodega. Primero crea una bodega (Inventario → Bodegas).</small></div>'
+    : `<div class="ia">${campo({ id: 'qc_nom', l: 'Nombre del punto de venta', r: 1, ej: 'Caja 1' })}${campo({ id: 'qc_bod', l: 'Bodega de la que descuenta', t: 'sel', o: bodegasActivas, r: 1 }, bodegasActivas().length === 1 ? bodegasActivas()[0][0] : '')}${ok}</div>`;
+  const fin = FIN_DE_TIPO[tipo] || 'MATERIA_PRIMA', cat = val('f_categoria_id'), cats = (S.d.categorias || []).filter(c => on(c) && !c.padre_id);
+  if (!cat && !cats.length) return '<div class="ia"><small class="ej">Una bodega guarda categorías: primero crea al menos una categoría (en Productos → Categorías).</small></div>';
+  return `<div class="ia">${campo({ id: 'qc_nom', l: 'Nombre de la bodega', r: 1, ej: FINS[fin] }, FINS[fin])}${campo({ id: 'qc_fin', l: 'Finalidad', t: 'sel', o: () => Object.entries(FINS).filter(([x]) => !['EN_TERCEROS', 'TRANSITO'].includes(x)), r: 1 }, fin)}
+    ${cat ? '<small class="ej">Guardará la categoría que elegiste arriba. Podrás agregarle más en Inventario → Bodegas.</small>' : `<label>Categorías que guardará <span class="rq">*</span></label>${cats.map(c => `<label class="chk"><input type="checkbox" class="qcc" value="${esc(c.id)}"><span>${esc(c.nombre)}</span></label>`).join('')}`}${ok}</div>`;
 }
-/** Vuelve a llenar una lista desplegable sin perder lo demás que el usuario ya escribió. */
-function llenarSel(id, ops, sel) { const el = $('#' + id); if (!el) return; el.innerHTML = '<option value="">— elige —</option>' + opc(ops, sel); el.value = sel; el.dispatchEvent(new Event('change', { bubbles: true })); }
+/** Agrega la opción recién creada a la lista y la deja elegida, sin tocar lo demás que ya escribiste. */
+function agregarOpc(id, valor, texto) { const el = $('#' + id); if (!el) return; el.insertAdjacentHTML('beforeend', `<option value="${esc(valor)}">${esc(texto)}</option>`); el.value = valor; el.dispatchEvent(new Event('change', { bubbles: true })); }
 /** Debajo de «Categoría» del producto: en qué bodegas podrá guardarse (o aviso si ninguna la acepta). */
 function hintCat() {
   const sel = $('#f_categoria_id'); if (!sel) return;
@@ -276,7 +286,7 @@ function formEnt(ent, id, tipoPre) {
     ${extraForm(ent)}${defsDe(ent).map(c => campo(defCampo(c), ex[c.clave])).join('')}
     <div class="btns"><button class="btn" data-a="x">Cancelar</button><button class="btn pri" data-a="guardar" data-p="${ent}|${id || ''}">Guardar</button></div>
     ${id ? `<button class="link" data-a="estado" data-p="${ent}|${id}|${on(r) ? 0 : 1}">${on(r) ? 'Desactivar' : 'Activar'} ${E.s}</button><button type="button" class="link peligro" data-a="eliminar" data-p="${ent}|${id}">Eliminar ${E.s}</button>` : ''}`);
-  if (ent === 'productos') { hintCat(); crearRapidaUI(); }
+  if (ent === 'productos') hintCat();
 }
 async function guardarEnt(ent, id) {
   const reg = { id: id || undefined }, extra = {};
@@ -1315,8 +1325,8 @@ function vCompras() {
     : vacio('compras', L0, 'Todavía no hay compras. Toca + para pedirle a un proveedor.'));
 }
 function formCompra(pidPre, cantPre) {
-  if (!(S.d.proveedores || []).some(on)) return toast('Primero crea un proveedor en Compras → Proveedores.', true);
-  if (!(S.d.bodegas || []).some(on)) return toast('Primero crea una bodega.', true);
+  if (!(S.d.proveedores || []).some(on) && !puedeQC('proveedor')) return toast('Aún no hay proveedores: pídele al administrador que cree uno.', true);
+  if (!(S.d.bodegas || []).some(on) && !adm()) return toast('Aún no hay bodegas: pídele al administrador que cree una.', true);
   S.fil.oc = [pidPre ? { producto_id: pidPre, cantidad: cantPre } : {}];
   const conAprob = (S.d.config || {}).aprobar_compras === 'true';
   abrir(`<h2>Nueva compra</h2><div class="sub">Pide productos a un proveedor. ${conAprob ? 'Un administrador la aprobará antes de pedirla.' : 'Quedará lista para recibir en la bodega.'}</div>
@@ -1509,7 +1519,7 @@ function vTraslados() {
     : vacio('traslados', L0, 'Todavía no hay traslados. Toca + para mover productos de una bodega a otra.'));
 }
 function formTraslado() {
-  if (bodegasActivas().length < 2) return toast('Necesitas al menos dos bodegas para hacer un traslado.', true);
+  if (bodegasActivas().length < 2 && !adm()) return toast('Necesitas al menos dos bodegas para hacer un traslado.', true);
   S.fil.tr = [{}];
   abrir(`<h2>Nuevo traslado</h2><div class="sub">Mueve productos de una bodega a otra. Sale con una guía de remisión y queda «en tránsito» hasta que la otra bodega lo recibe.</div>
     ${campo({ id:'tr_o', l:'Bodega de origen', t:'sel', o:bodegasActivas, r:1, ej:'Producto terminado' })}
@@ -1568,7 +1578,7 @@ function vVentasLista() {
     : vacio('ventas', L0, 'Todavía no hay ventas. Toca + para registrar la primera.'));
 }
 function formVenta(fid) {
-  if (!pvActivos().length) return toast('Primero crea un punto de venta en Ventas → Puntos de venta.', true);
+  if (!pvActivos().length && !adm()) return toast('Aún no hay puntos de venta: pídele al administrador que cree uno.', true);
   const fo = fid ? ((S.d.formulas || {}).items || []).find(x => x.id === fid) : null; S.vtFormula = fo ? fo.id : '';
   S.fil.vt = fo ? fo.detalle.filter(l => l.pendiente > 0).map(l => ({ producto_id: l.producto_id, cantidad: l.pendiente, precio: ((S.d.productos || []).find(p => p.id === l.producto_id) || {}).precio })) : [{}];
   abrir(`<h2>${fo ? 'Dispensar fórmula ' + esc(fo.numero) : 'Nueva venta'}</h2>
@@ -1628,7 +1638,7 @@ function foTotal() {
 }
 ['input', 'change', 'click'].forEach(ev => document.addEventListener(ev, () => { if ($('#fo_total')) setTimeout(foTotal, 0); }));
 function formFormula() {
-  if (!(S.d.clientes || []).some(on)) return toast('Primero crea al paciente en Ventas → Clientes.', true);
+  if (!(S.d.clientes || []).some(on) && !puedeQC('cliente')) return toast('Aún no hay pacientes registrados.', true);
   S.fil.fo = [{}]; const dias = (S.d.config || {}).formula_vigencia_dias || 30;
   const firma = can('formulas_emitir'), profs = (S.d.formulas || {}).profesionales || [];
   if (!firma && !profs.length) return toast('Aún no hay un profesional que pueda firmar. Pídele al administrador que agregue uno en Configuración → Equipo (rol Profesional de salud).', true);
@@ -1684,7 +1694,7 @@ function vAjustes() {
     : vacio('ajustes', L0, 'Todavía no hay ajustes. Toca + para registrar una merma, un daño, un sobrante o un conteo físico.'));
 }
 function formAjuste() {
-  if (!bodegasActivas().length) return toast('Primero crea una bodega.', true);
+  if (!bodegasActivas().length && !adm()) return toast('Aún no hay bodegas: pídele al administrador que cree una.', true);
   S.fil.aj = [{}];
   const conAprob = (S.d.config || {}).aprobar_ajustes !== 'false';
   abrir(`<h2>Nuevo ajuste de inventario</h2><div class="sub">Corrige diferencias entre lo que dice el sistema y lo que hay de verdad. ${conAprob ? 'Un administrador debe aprobarlo antes de que cambie el inventario.' : 'Se aplica al guardar.'}</div>
@@ -1994,7 +2004,7 @@ document.addEventListener('click', e => {
   if (!validarBox(box)) { e.stopImmediatePropagation(); e.preventDefault(); }
 }, true);
 /* Al salir de un campo obligatorio se avisa al momento; al corregirlo, el aviso desaparece */
-document.addEventListener('focusout', e => { const l = e.target.closest && e.target.closest('label'); if (l && l.querySelector('.rq') && e.target.matches('input,select,textarea') && e.relatedTarget && !e.relatedTarget.closest('[data-a="x"]')) marcarErr({ l, c: e.target }); });
+document.addEventListener('focusout', e => { const l = e.target.closest && e.target.closest('label'); if (l && l.querySelector('.rq') && e.target.matches('input,select,textarea') && e.relatedTarget && !e.relatedTarget.closest('[data-a="x"],[data-a="qc"],[data-a="qcok"]')) marcarErr({ l, c: e.target }); });
 ['input', 'change'].forEach(ev => document.addEventListener(ev, e => { const l = e.target.closest && e.target.closest('label.inv'); if (l && !errCampo(e.target)) limpiarErr(l); }));
 /* Enter pasa al siguiente campo (no envía a medias); en el último, pulsa el botón principal. Si el actual es obligatorio y está vacío, se queda ahí */
 document.addEventListener('keydown', e => {
@@ -2264,23 +2274,23 @@ document.addEventListener('click', e => {
     }
     else if (a === 'tipo') formEnt('productos', null, p);
     else if (a === 'cambiartipo') formTipoProd();
-    else if (a === 'qc') { const box = $('#qc_' + p); if (box.innerHTML) { box.innerHTML = ''; return; } if (p === 'bodega' && !val('f_categoria_id')) return toast('Primero elige (o crea) la categoría del producto: la bodega guardará esa categoría.', true); box.innerHTML = crearRapidaForm(p); }
+    else if (a === 'qc') { const box = $('#qc_' + p2); if (box.innerHTML) { box.innerHTML = ''; return; } box.innerHTML = crearRapidaForm(p1, p2); }
     else if (a === 'qcok') {
-      const tipo = val('f_tipo');
-      if (p === 'categoria') {
-        const n = val('qc_nom').trim(); falta({ l: 'Nombre de la categoría', r: 1, ej: 'Alimentos' }, n);
-        const r = await api('maestro.guardar', { entidad: 'categorias', registro: { nombre: n, tipos: tipo, padre_id: '', descripcion: '', extra: {} } });
-        S.d.categorias = await api('maestro.listar', { entidad: 'categorias' }); S.catSel = r.id; llenarSel('f_categoria_id', catsPara(tipo), r.id); toast('Categoría creada');
-      } else if (p === 'unidad') {
-        const c = val('qc_cod').trim(), n = val('qc_nom').trim(); falta({ l: 'Código corto', r: 1, ej: 'kg' }, c); falta({ l: 'Nombre', r: 1, ej: 'Kilogramo' }, n);
-        const r = await api('maestro.guardar', { entidad: 'unidades', registro: { codigo: c, nombre: n, extra: {} } });
-        S.d.unidades = await api('maestro.listar', { entidad: 'unidades' }); llenarSel('f_unidad_id', S.d.unidades.filter(on).map(x => [x.id, x.nombre]), r.id); toast('Unidad creada');
-      } else {
-        const n = val('qc_nom').trim(); falta({ l: 'Nombre de la bodega', r: 1, ej: 'Materias primas' }, n); falta({ l: 'Finalidad', r: 1, ej: 'Materias primas' }, val('qc_fin'));
-        const r = await api('bodegas.guardar', { nombre: n, finalidad: val('qc_fin'), descripcion: '', responsable_id: '', extra: {}, categorias: [val('f_categoria_id')] });
-        S.d.bodegas = await api('bodegas.listar'); llenarSel('si_bod', bodegasPara(S.catSel), r.id); toast('Bodega creada');
+      const tipo = val('f_tipo'), nom_ = val('qc_nom').trim(); let r, texto = nom_;
+      falta({ l: 'Nombre', r: 1, ej: 'Caja 1' }, nom_);
+      if (p1 === 'categoria') { r = await api('maestro.guardar', { entidad: 'categorias', registro: { nombre: nom_, tipos: tipo, padre_id: '', descripcion: '', extra: {} } }); S.d.categorias = await api('maestro.listar', { entidad: 'categorias' }); S.catSel = r.id; }
+      else if (p1 === 'unidad') { const c = val('qc_cod').trim(); falta({ l: 'Código corto', r: 1, ej: 'kg' }, c); r = await api('maestro.guardar', { entidad: 'unidades', registro: { codigo: c, nombre: nom_, extra: {} } }); S.d.unidades = await api('maestro.listar', { entidad: 'unidades' }); }
+      else if (p1 === 'proveedor') { r = await api('maestro.guardar', { entidad: 'proveedores', registro: { nombre: nom_, telefono: val('qc_tel'), extra: {} } }); S.d.proveedores = await api('maestro.listar', { entidad: 'proveedores' }); }
+      else if (p1 === 'cliente') { const nit = val('qc_nit').trim(); r = await api('maestro.guardar', { entidad: 'clientes', registro: { nombre: nom_, nit, extra: {} } }); S.d.clientes = await api('maestro.listar', { entidad: 'clientes' }); if (nit && p2 === 'fo_cli') texto += ' · ' + nit; }
+      else if (p1 === 'pv') { falta({ l: 'Bodega', r: 1, ej: 'Tienda' }, val('qc_bod')); r = await api('maestro.guardar', { entidad: 'puntos_venta', registro: { nombre: nom_, bodega_id: val('qc_bod'), responsable_id: '', extra: {} } }); S.d.puntos_venta = await api('maestro.listar', { entidad: 'puntos_venta' }); }
+      else {
+        falta({ l: 'Finalidad', r: 1, ej: 'Materias primas' }, val('qc_fin'));
+        const cats = val('f_categoria_id') ? [val('f_categoria_id')] : [...document.querySelectorAll('.qcc:checked')].map(c => c.value);
+        if (!cats.length) return toast('Marca al menos una categoría que guardará esta bodega.', true);
+        r = await api('bodegas.guardar', { nombre: nom_, finalidad: val('qc_fin'), descripcion: '', responsable_id: '', extra: {}, categorias: cats }); S.d.bodegas = await api('bodegas.listar');
       }
-      $('#qc_' + p).innerHTML = '';
+      agregarOpc(p2, r.id, texto);
+      $('#qc_' + p2).innerHTML = ''; toast('Creado y seleccionado');
     }
     else if (a === 'catrapida') {
       const n = val('cr_nombre').trim(); falta({ l: 'Nombre de la categoría', r: 1, ej: NOMCAT[p] }, n);
