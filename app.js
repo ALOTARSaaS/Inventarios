@@ -18,6 +18,14 @@ const tiposTxt = t => String(t || '').split(',').filter(Boolean).map(x => TIPOS[
 /** Categorías principales que aceptan un tipo de producto (las que no tienen tipos definidos aceptan todos). */
 const catsPara = tipo => (S.d.categorias || []).filter(c => on(c) && !c.padre_id && (!c.tipos || String(c.tipos).split(',').includes(tipo))).map(c => [c.id, c.nombre]);
 const FINS = { MATERIA_PRIMA:'Materias primas', PRODUCTO_TERMINADO:'Producto terminado', MERCANCIA:'Mercancía', MERMA_CUARENTENA:'Merma / cuarentena', TRANSITO:'En tránsito', OTRA:'Otra', EN_TERCEROS:'En poder de terceros' };
+/** Nombre visible de un rol: Administrador es fijo; los demás los crea cada empresa (S.d.roles). */
+function rolNombre(id) {
+  if (id === 'ADMIN') return 'Administrador';
+  const R = ((S.d || {}).roles || {}).roles || [], x = R.find(r => r.id === id);
+  if (x) return x.nombre;
+  if (S.emp && id === S.emp.rol && S.d && S.d.rol_nombre) return S.d.rol_nombre;
+  return ROLN[id] || 'Rol eliminado';
+}
 const ROLN = { ADMIN:'Administrador', BODEGUERO:'Bodeguero', PRODUCCION:'Producción', VENDEDOR:'Vendedor / Cajero', PROFESIONAL:'Profesional de salud', ASISTENTE:'Asistente clínico', AUDITOR:'Auditor (solo lectura)' };
 const CFG = {
   usa_produccion: ['Usa producción', 'Convierte materias primas en producto terminado. Ej.: una panadería que fabrica pan.'],
@@ -307,21 +315,25 @@ async function guardarBod(id) {
 }
 
 /* ===== Equipo ===== */
+/** Roles que se pueden asignar: Administrador + los que creó la empresa. */
+const opcRoles = () => [['ADMIN', 'Administrador'], ...((((S.d || {}).roles || {}).roles) || []).map(r => [r.id, r.nombre])];
 function formEq(id) {
+  if (!S.d.roles && adm()) { api('roles.listar').then(x => { S.d.roles = x; formEq(id); }).catch(e => toast(e.message, true)); return; }
+  if (adm() && !(S.d.roles.roles || []).length && !id) { abrir(`<h2>Primero crea un rol</h2><div class="sub">Cada persona entra con un rol que define qué ve y qué puede hacer. Aún no has creado ninguno (solo existe Administrador).</div><div class="btns"><button class="btn" data-a="x">Cancelar</button><button class="btn pri" data-a="aj" data-p="roles">Crear roles</button></div>`); return; }
   const m = (S.d.equipo || []).find(x => x.id === id);
   abrir(m ? `<h2>${esc(m.nombre)}</h2><div class="sub">${esc(m.email)}</div>
-      ${campo({id:'e_rol',l:'Rol',t:'sel',o:()=>Object.entries(ROLN),ay:'Define qué puede hacer esta persona.'}, m.rol)}
-      ${campo({id:'e_pv',l:'Punto de venta (solo para vendedores)',t:'sel',o:()=>(S.d.puntos_venta || []).filter(on).map(p => [p.id, p.nombre]),v:'Ninguno',ay:'El vendedor solo podrá vender en este punto de venta.'}, m.punto_venta_id)}
-      ${campo({id:'e_reg',l:'Registro profesional (solo profesionales de salud)',ej:'RM 12345',ay:'Sale impreso en las fórmulas que firma.'}, m.registro_profesional || '')}
+      ${campo({id:'e_rol',l:'Rol',t:'sel',o:opcRoles,ay:'Define qué puede hacer esta persona. Los roles los creas en Ajustes → Roles y permisos.'}, m.rol)}
+      ${campo({id:'e_pv',l:'Punto de venta (si este rol vende)',t:'sel',o:()=>(S.d.puntos_venta || []).filter(on).map(p => [p.id, p.nombre]),v:'Ninguno',ay:'El vendedor solo podrá vender en este punto de venta.'}, m.punto_venta_id)}
+      ${campo({id:'e_reg',l:'Registro profesional (si este rol firma fórmulas)',ej:'RM 12345',ay:'Sale impreso en las fórmulas que firma.'}, m.registro_profesional || '')}
       <div class="btns"><button class="btn" data-a="x">Cancelar</button><button class="btn pri" data-a="eqact" data-p="${id}|">Guardar rol</button></div>
       <button class="link" data-a="eqact" data-p="${id}|${m.activo ? 0 : 1}">${m.activo ? 'Quitar acceso' : 'Restaurar acceso'}</button><button type="button" class="link peligro" data-a="eliminar" data-p="equipo|${id}">Eliminar de la empresa</button>`
     : `<h2>Agregar persona</h2>
       ${campo({id:'e_email',l:'Correo',r:1,ej:'ana@empresa.com',x:'type="email" autocapitalize="none"'})}
       ${campo({id:'e_nombre',l:'Nombre',r:1,ej:'Ana Gómez',ay:'Solo si la persona aún no tiene cuenta.'})}
       ${campo({id:'e_clave',l:'Contraseña temporal',ej:'Temporal2026',ay:'Mínimo 8 caracteres. Solo si es una cuenta nueva; la persona la puede usar para entrar.'})}
-      ${campo({id:'e_rol',l:'Rol',t:'sel',o:()=>Object.entries(ROLN),r:1,ej:'Bodeguero'}, 'BODEGUERO')}
-      ${campo({id:'e_pv',l:'Punto de venta (solo para vendedores)',t:'sel',o:()=>(S.d.puntos_venta || []).filter(on).map(p => [p.id, p.nombre]),v:'Ninguno',ay:'El vendedor solo podrá vender en este punto de venta.'}, '')}
-      ${campo({id:'e_reg',l:'Registro profesional (solo profesionales de salud)',ej:'RM 12345',ay:'Sale impreso en las fórmulas que firma.'})}
+      ${campo({id:'e_rol',l:'Rol',t:'sel',o:opcRoles,r:1,ej:'Elige un rol'}, (opcRoles().find(x => x[0] !== 'ADMIN') || ['ADMIN'])[0])}
+      ${campo({id:'e_pv',l:'Punto de venta (si este rol vende)',t:'sel',o:()=>(S.d.puntos_venta || []).filter(on).map(p => [p.id, p.nombre]),v:'Ninguno',ay:'El vendedor solo podrá vender en este punto de venta.'}, '')}
+      ${campo({id:'e_reg',l:'Registro profesional (si este rol firma fórmulas)',ej:'RM 12345',ay:'Sale impreso en las fórmulas que firma.'})}
       <div class="btns"><button class="btn" data-a="x">Cancelar</button><button class="btn pri" data-a="eqnuevo">Agregar</button></div>`);
 }
 
@@ -432,9 +444,9 @@ function pasos() {
     { id:'bodegas', t:'Crea tus bodegas y elige qué categorías guarda cada una', d:'Ya tienes categorías y productos: ahora define dónde se guardan. Ej.: la bodega X guarda Alimentos y Medicamentos; la bodega Y solo Alimentos. Necesitas las categorías del paso anterior. También te sugerimos bodegas según tu tipo de negocio.', req:1, man:'paso_bodegas', crea:'bodegas', ok:(D.bodegas || []).some(b => on(b) && b.categorias.length) && (cf('paso_bodegas') || uso), go:['bodegas'] },
     { id:'terceros', t:usaF ? 'Registra proveedores y pacientes (opcional)' : 'Registra proveedores y clientes (opcional)', d:usaF ? 'Los proveedores los usarás en compras; los pacientes (clientes) en las fórmulas y ventas. Puedes hacerlo más adelante.' : 'Los usarás en compras y ventas. Puedes hacerlo más adelante.', man:'paso_terceros', ok:c.paso_terceros === 'true' || (D.proveedores || []).length > 0 || (D.clientes || []).length > 0, go:['catalogos','proveedores'] },
     ...(usaV ? [{ id:'pv', t:'Crea tus puntos de venta (opcional)', d:'Cada caja o tienda descuenta el inventario de una bodega (la que creaste antes). Los necesitas para registrar ventas.', man:'paso_pv', ok:c.paso_pv === 'true' || (D.puntos_venta || []).length > 0, go:['catalogos','puntos_venta'] }] : []),
-    { id:'equipo', t:'Invita a tu equipo (opcional)', d:usaF ? 'Cada persona entra con su cuenta y un rol: bodeguero, producción, vendedor, auditor, y para las fórmulas, el profesional de salud (con su registro) y su asistente.' : 'Cada persona entra con su cuenta y un rol: bodeguero, producción, vendedor o auditor.', man:'paso_equipo', ok:c.paso_equipo === 'true' || A.equipo, go:['ajustes','equipo'] },
+    { id:'roles', t:'Crea los roles de tu equipo (opcional)', d:'Solo «Administrador» viene fijo. Crea los roles que necesites (por ejemplo bodeguero, cajero, operario) y marca qué puede hacer cada uno; te sugerimos algunos según tu tipo de negocio.', man:'paso_roles', ok:c.paso_roles === 'true' || ((D.roles || {}).roles || []).length > 0, go:['ajustes','roles'] },
+    { id:'equipo', t:'Invita a tu equipo (opcional)', d:usaF ? 'Cada persona entra con su cuenta y uno de los roles que creaste (por ejemplo, para las fórmulas: el profesional de salud con su registro y su asistente).' : 'Cada persona entra con su cuenta y uno de los roles que creaste.', man:'paso_equipo', ok:c.paso_equipo === 'true' || A.equipo, go:['ajustes','equipo'] },
     ...(A.equipo ? [
-      { id:'permisos', t:'Revisa los permisos de cada rol (opcional)', d:'Ya hay personas en tu equipo: decide qué ve y qué puede hacer cada rol. Los valores sugeridos sirven para empezar.', man:'paso_permisos', ok:c.paso_permisos === 'true', go:['ajustes','permisos'] },
       { id:'resp', t:'Asigna responsables (opcional)', d:'Cada bodega y punto de venta puede tener una persona responsable, identificada por su correo. Solo ella o un administrador podrá despachar, recibir y ajustar allí.', man:'paso_resp', ok:c.paso_resp === 'true' || (D.bodegas || []).some(b => b.responsable_id) || (D.puntos_venta || []).some(p => p.responsable_id), go:['bodegas'] }] : []),
     ...(usaP ? [{ id:'receta', t:'Define de qué está hecho tu producto terminado (opcional)', d:'En Productos → producto terminado → «¿De qué está hecho?». Con la composición podrás crear órdenes de producción y ver el panel de producción.', man:'paso_receta', ok:c.paso_receta === 'true' || A.recetas, go:['productos'] }] : []),
     { id:'stockini', t:'Carga tu stock inicial', d:'Registra las existencias que tienes hoy en cada bodega. Desde ahí el sistema lleva el control. También puedes hacerlo al crear cada producto.', man:'paso_stockini', ok:c.paso_stockini === 'true' || (D.movs || []).some(m => m.tipo === 'ENTRADA_INICIAL' && m.estado === 'CONFIRMADO') || c.inv_inicial_cerrado === 'true', go:['inventario'] },
@@ -501,7 +513,7 @@ function vAuth() {
 }
 function vEmpresas() {
   return `<div class="center">${marcaGrande(150)}<h1>Tus empresas</h1><p class="sub">Hola, ${esc(S.usuario.nombre)}</p>
-    ${S.empresas.map(e => `<button class="item" data-a="empresa" data-p="${esc(e.id)}"><span><b>${esc(e.nombre)}${e.sin_leer ? ` <span class="tag peligro">${e.sin_leer} ${e.sin_leer === 1 ? 'aviso' : 'avisos'}</span>` : ''}</b><div class="sub">${esc(ROLN[e.rol])}${e.plan === 'DEMO' ? ' · Prueba: ' + e.plan_dias + (e.plan_dias === 1 ? ' día' : ' días') : e.plan === 'VENCIDA' ? ' · <b>Plan vencido</b>' : ''}</div></span><span class="sub">›</span></button>`).join('') || '<div class="empty">Aún no tienes empresas. Crea la primera.</div>'}
+    ${S.empresas.map(e => `<button class="item" data-a="empresa" data-p="${esc(e.id)}"><span><b>${esc(e.nombre)}${e.sin_leer ? ` <span class="tag peligro">${e.sin_leer} ${e.sin_leer === 1 ? 'aviso' : 'avisos'}</span>` : ''}</b><div class="sub">${esc(e.rol === 'ADMIN' ? 'Administrador' : (e.rol_nombre || ROLN[e.rol] || 'Miembro'))}${e.plan === 'DEMO' ? ' · Prueba: ' + e.plan_dias + (e.plan_dias === 1 ? ' día' : ' días') : e.plan === 'VENCIDA' ? ' · <b>Plan vencido</b>' : ''}</div></span><span class="sub">›</span></button>`).join('') || '<div class="empty">Aún no tienes empresas. Crea la primera.</div>'}
     <div class="btns"><button class="btn pri" data-a="empnueva">Nueva empresa</button></div>${S.super ? '<div class="btns"><button class="btn" data-a="plat">Panel de la plataforma' + (S.platSin ? ' (' + S.platSin + ' por atender)' : '') + '</button></div>' : ''}<button class="link" data-a="salir">Cerrar sesión</button></div>`;
 }
 /** Pasos para tener los datos en el Google Sheets propio de la empresa. */
@@ -609,7 +621,7 @@ function vBod() {
     ${b.responsable_id ? `<div class="sub">Responsable: ${esc(quien(b.responsable_id))}</div>` : ''}
     <div>${b.categorias.map(c => `<span class="tag">${esc(nom('categorias', c))}</span>`).join('')}</div></span><span class="sub">${adm() && !['EN_TERCEROS', 'TRANSITO'].includes(b.finalidad) ? 'Editar' : ''}</span></button>`).join('') || '<div class="empty">Aún no hay bodegas. Toca + para crear la primera.</div>';
 }
-const vEq = () => (avance().equipo ? '' : '<div class="ia"><b>Aún no has invitado a nadie</b><small class="ej">Toca + para agregar a una persona y elegir su rol (bodeguero, producción, vendedor o auditor). Cuando lo hagas, aparecerá «Permisos por rol» para decidir qué ve y qué puede hacer cada rol.</small></div>') + (S.d.equipo || []).map(m => `<button class="item ${m.activo ? '' : 'off'}" data-a="eqedit" data-p="${esc(m.id)}"><span><b>${esc(m.nombre)}</b><div class="sub">${esc(m.email)}</div></span><span class="tag f">${esc(ROLN[m.rol])}</span></button>`).join('');
+const vEq = () => (avance().equipo ? '' : '<div class="ia"><b>Aún no has invitado a nadie</b><small class="ej">Antes de agregar personas crea los roles que necesite tu empresa en «Roles y permisos». Luego toca + para invitar a alguien y elegir su rol.</small></div>') + (S.d.equipo || []).map(m => `<button class="item ${m.activo ? '' : 'off'}" data-a="eqedit" data-p="${esc(m.id)}"><span><b>${esc(m.nombre)}</b><div class="sub">${esc(m.email)}</div></span><span class="tag f">${esc(rolNombre(m.rol))}</span></button>`).join('');
 function vCampos() {
   const L = S.d.campos || [];
   const intro = '<div class="sub">Agrega a cada sección los datos que tu empresa necesita, por ejemplo el color de un producto o su foto. Aparecen en el formulario de esa sección.</div>';
@@ -622,7 +634,7 @@ function vCampos() {
 }
 function vFunc() {
   const c = S.d.config || {};
-  return `<h2 style="margin-top:12px">${esc(S.emp.nombre)}</h2><div class="sub">${esc(ROLN[S.emp.rol])} · ${esc(S.usuario.email)}</div>
+  return `<h2 style="margin-top:12px">${esc(S.emp.nombre)}</h2><div class="sub">${esc(rolNombre(S.emp.rol))} · ${esc(S.usuario.email)}</div>
     ${adm() ? `<h2 style="margin-top:20px">Logo de tu empresa</h2><small class="ej">Aparece junto al nombre de tu empresa en la app y en tus documentos, en tamaño pequeño; la marca ALOTAR siempre va en primer plano. Usa una imagen cuadrada o apaisada (PNG o JPG).</small>
       <div class="logo-fila">${S.logo ? `<img class="logo-prev" src="${esc(S.logo)}" alt="Logo de ${esc(S.emp.nombre)}">` : '<div class="sub">Aún no has subido un logo.</div>'}
       <label class="btn mini" style="cursor:pointer">${S.logo ? 'Cambiar logo' : 'Subir logo'}<input type="file" accept="image/png,image/jpeg,image/webp" data-logo="1" hidden></label>${S.logo ? '<button class="link peligro" data-a="logoquitar">Quitar</button>' : ''}</div>` : ''}
@@ -652,8 +664,8 @@ function quienSoy() {
   // Bodegas y puntos de venta de los que esta persona es responsable
   const bods = (S.d.bodegas || []).filter(b => b.responsable_id === id && on(b)).map(b => b.nombre), pvs = (S.d.puntos_venta || []).filter(p => p.responsable_id === id && on(p)).map(p => p.nombre);
   const resp = [bods.length ? (bods.length > 1 ? 'Bodegas: ' : 'Bodega: ') + bods.join(', ') : '', pvs.length ? (pvs.length > 1 ? 'Puntos de venta: ' : 'Punto de venta: ') + pvs.join(', ') : ''].filter(Boolean).join(' · ')
-    || (S.emp.rol === 'BODEGUERO' ? 'Sin bodega asignada' : '');
-  return `<button class="yo" data-a="yo" title="${esc(n)} · ${esc(ROLN[S.emp.rol])}${resp ? ' · ' + esc(resp) : ''}" aria-label="Sesión de ${esc(n)}"><span class="av">${esc(ini)}</span><span class="yt"><span><b>${esc(n)}</b><small>&nbsp;· ${esc(ROLN[S.emp.rol])}</small></span>${resp ? `<small class="rs">${esc(resp)}</small>` : ''}</span></button>`;
+    || (!adm() && can('solo_mis_bodegas') ? 'Sin bodega asignada' : '');
+  return `<button class="yo" data-a="yo" title="${esc(n)} · ${esc(rolNombre(S.emp.rol))}${resp ? ' · ' + esc(resp) : ''}" aria-label="Sesión de ${esc(n)}"><span class="av">${esc(ini)}</span><span class="yt"><span><b>${esc(n)}</b><small>&nbsp;· ${esc(rolNombre(S.emp.rol))}</small></span>${resp ? `<small class="rs">${esc(resp)}</small>` : ''}</span></button>`;
 }
 /* ===== Plan y pago (solo administrador) ===== */
 const ESTPLAN = { DEMO: 'Versión de prueba', PAGADA: 'Plan activo', VENCIDA: 'Vencido' };
@@ -717,25 +729,31 @@ function vAlmacen() {
     <div class="sub">Al conectar, copiamos a tu hoja los datos que ya tengas y los quitamos de la hoja central.</div>
     <div class="btns"><button class="btn pri" data-a="almconectar">Conectar mi Google Sheets</button></div>`;
 }
-/* ===== Permisos por rol (solo administrador) ===== */
-const ROL_DESC = { BODEGUERO: 'Recibe, despacha y cuida el inventario.', PRODUCCION: 'Fabrica y pide materiales.', VENDEDOR: 'Vende en su punto de venta.', PROFESIONAL: 'Médico, nutricionista u otro profesional que formula y firma. Ve sus fórmulas, a sus pacientes y las existencias, sin costos.', ASISTENTE: 'Prepara fórmulas como borrador a nombre de un profesional, que luego las firma. Ve solo lo que preparó.', AUDITOR: 'Revisa; por defecto solo puede mirar.' };
-function vPermisos() {
-  const P = S.permisos;
-  if (!P) { api('permisos.listar').then(x => { S.permisos = x; S.permRol = S.permRol || 'BODEGUERO'; render(); }).catch(e => toast(e.message, true)); return '<div class="empty">Cargando permisos…</div>'; }
-  const rolesEq = ROLES_PERM.filter(r => (S.d.equipo || []).some(m => m.rol === r && m.activo !== false)), rol = rolesEq.includes(S.permRol) ? S.permRol : (rolesEq[0] || 'BODEGUERO'), act = new Set(S.permEdit || P.roles[rol]), _fijo = (S.permRol = rol), grupos = [...new Set(P.catalogo.map(c => c.grupo))];
-  return `<div class="sub">Tú decides qué ve y qué puede hacer cada rol. El Administrador siempre puede todo. Los cambios se aplican a toda la empresa, la próxima vez que cada persona abra o actualice la app.</div>
-    <div class="chips" style="margin-top:10px">${(rolesEq.length ? rolesEq : ROLES_PERM).map(r => `<button class="chip ${rol === r ? 'on' : ''}" data-a="permrol" data-p="${r}">${ROLN[r]}</button>`).join('')}</div>
-    <div class="sub" style="margin:6px 0 4px"><b>${esc(ROLN[rol])}</b>: ${esc(ROL_DESC[rol])} ${P.personalizado[rol] ? '<span class="tag f">Personalizado</span>' : '<span class="tag">Valores sugeridos</span>'}</div>
-    ${grupos.map(g => `<h2 style="margin-top:16px">${esc(g)}</h2>${P.catalogo.filter(c => c.grupo === g).map(c => `<div class="sw"><span><b>${esc(c.etiqueta)}</b>${c.ayuda ? `<small class="ej">${esc(c.ayuda)}</small>` : ''}</span><input type="checkbox" data-perm="${c.id}" ${act.has(c.id) ? 'checked' : ''}></div>`).join('')}`).join('')}
-    <div class="sub" style="margin-top:14px">Si activas una acción (por ejemplo «Registrar ventas»), también se activa poder verla.</div>
-    <div class="btns"><button class="btn" data-a="permreset">Volver a valores sugeridos</button><button class="btn pri" data-a="permguardar">Guardar permisos de ${esc(ROLN[rol])}</button></div>`;
+/* ===== Roles y permisos (solo administrador): cada empresa crea los suyos; solo «Administrador» viene fijo ===== */
+function vRoles() {
+  const R = S.d.roles;
+  if (!R) { api('roles.listar').then(x => { S.d.roles = x; render(); }).catch(e => toast(e.message, true)); return '<div class="empty">Cargando roles…</div>'; }
+  const sel = S.rolSel === 'nuevo' ? null : (R.roles.find(r => r.id === S.rolSel) || null), nuevo = S.rolSel === 'nuevo' || (!sel && !R.roles.length), grupos = [...new Set(R.catalogo.map(c => c.grupo))];
+  const act = new Set(sel ? sel.permisos : (S.rolBase || [])), cuerpo = (sel || nuevo) ? `
+    <h2 style="margin-top:14px">${sel ? esc(sel.nombre) : 'Nuevo rol'}</h2>
+    ${campo({ id: 'r_nom', l: 'Nombre del rol', r: 1, ej: 'Jefe de bodega, Cajero, Operario de planta…', ay: 'Ponle el nombre que usa tu equipo.' }, sel ? sel.nombre : (S.rolNom || ''))}
+    ${campo({ id: 'r_desc', l: 'Para qué sirve (opcional)', ej: 'Recibe mercancía y despacha pedidos' }, sel ? sel.descripcion : '')}
+    <div class="sub" style="margin:8px 0 0">Marca lo que este rol puede ver y hacer. Lo que no marques, no lo verá.</div>
+    ${grupos.map(g => `<h2 style="margin-top:16px">${esc(g)}</h2>${R.catalogo.filter(c => c.grupo === g).map(c => `<div class="sw"><span><b>${esc(c.etiqueta)}</b>${c.ayuda ? `<small class="ej">${esc(c.ayuda)}</small>` : ''}</span><input type="checkbox" data-perm="${c.id}" ${act.has(c.id) ? 'checked' : ''}></div>`).join('')}`).join('')}
+    <div class="btns">${sel ? `<button class="btn peligro" data-a="roleliminar" data-p="${esc(sel.id)}">Eliminar rol</button>` : ''}<button class="btn pri" data-a="rolguardar" data-p="${sel ? esc(sel.id) : ''}">${sel ? 'Guardar cambios' : 'Crear rol'}</button></div>
+    ${sel && sel.miembros ? `<div class="sub">${sel.miembros} ${sel.miembros === 1 ? 'persona usa' : 'personas usan'} este rol. Para eliminarlo, cámbiales el rol primero.</div>` : ''}` : '';
+  const sug = R.plantillas.slice().sort((a, b) => (b.sugerido ? 1 : 0) - (a.sugerido ? 1 : 0));
+  return `<div class="ia"><b>Los roles los defines tú</b><small class="ej">Solo «Administrador» viene fijo (puede todo). Crea los roles que tu empresa necesite y elige qué puede hacer cada uno. Cada persona del equipo tendrá uno de estos roles.</small></div>
+    <div class="chips" style="margin-top:10px">${R.roles.map(r => `<button class="chip ${sel && sel.id === r.id ? 'on' : ''}" data-a="rolsel" data-p="${esc(r.id)}">${esc(r.nombre)}${r.miembros ? ' · ' + r.miembros : ''}</button>`).join('')}<button class="chip ${nuevo ? 'on' : ''}" data-a="rolsel" data-p="nuevo">＋ Nuevo rol</button></div>
+    ${sug.length ? `<details style="margin-top:12px" ${R.roles.length ? '' : 'open'}><summary><b>Roles sugeridos</b> <span class="sub">(punto de partida, los puedes editar)</span></summary>${sug.map(p => `<button class="item" data-a="rolplant" data-p="${esc(p.id)}"><span><b>${esc(p.nombre)}${p.sugerido ? ' <span class="tag f">Para tu negocio</span>' : ''}</b><div class="sub">${esc(p.descripcion)}</div></span><span class="sub">＋ Agregar</span></button>`).join('')}</details>` : ''}
+    ${cuerpo || (R.roles.length ? '<div class="empty">Toca un rol para ver o editar sus permisos.</div>' : '')}`;
 }
 const ROLES_PERM = ['BODEGUERO', 'PRODUCCION', 'VENDEDOR', 'PROFESIONAL', 'ASISTENTE', 'AUDITOR'];
 function vAj() {
   if (!adm()) { S.aj = 'cuenta'; if (S.firma === undefined) { S.firma = null; api('firma.mia').then(r => { S.firma = r.imagen; render(); }).catch(() => {}); } }
-  const A = avance(), subs = adm() ? [['func','Funcionamiento'], ['equipo','Equipo y roles'], ...(A.equipo ? [['permisos','Permisos por rol']] : []), ...(modulo('google_propio') ? [['almacen','Mis datos en Google']] : []), ['plan','Plan y pago'], ...(basicoOk() ? [['vocab','Vocabulario']] : []), ['campos','Campos personalizados'], ['cuenta','Mi cuenta']] : [['cuenta','Mi cuenta']];
+  const A = avance(), subs = adm() ? [['func','Funcionamiento'], ['roles','Roles y permisos'], ['equipo','Equipo'], ...(modulo('google_propio') ? [['almacen','Mis datos en Google']] : []), ['plan','Plan y pago'], ...(basicoOk() ? [['vocab','Vocabulario']] : []), ['campos','Campos personalizados'], ['cuenta','Mi cuenta']] : [['cuenta','Mi cuenta']];
   if (!subs.some(x => x[0] === S.aj)) S.aj = subs[0][0];
-  const body = { func: vFunc, equipo: vEq, permisos: vPermisos, almacen: vAlmacen, plan: vPlan, vocab: vVocab, campos: vCampos, cuenta: vCuenta }[S.aj]();
+  const body = { func: vFunc, equipo: vEq, roles: vRoles, almacen: vAlmacen, plan: vPlan, vocab: vVocab, campos: vCampos, cuenta: vCuenta }[S.aj]();
   return `<div class="chips">${subs.map(([k, l]) => `<button class="chip ${S.aj === k ? 'on' : ''}" data-a="aj" data-p="${k}">${l}</button>`).join('')}</div>` + body;
 }
 const TABS = [['hoy','Inicio','Hoy en tu negocio','Lo que necesita tu atención y accesos rápidos.'],
@@ -772,13 +790,20 @@ const navTabs = () => {
 };
 /** Secciones de Inventario que este rol puede abrir. */
 const invChips = () => { const A = avance(); return [['ex', 'Existencias', can('inv_ver')], ['mov', 'Movimientos', can('mov_ver') && A.movs], ['tr', 'Traslados', can('tras_ver') && (A.traslados || (A.bodegas > 1 && A.stock))], ['aj', 'Ajustes', can('aj_ver') && (A.ajustes || A.stock)], ['doc', 'Documentos', can('doc_ver') && A.movs], ['rep', 'Reportes', can('rep_ver') && A.movs], ['ter', 'En terceros', usaProd() && can('prod_ver') && A.maquila]].filter(c => c[2]).map(c => [c[0], c[1]]); };
-const primeraTab = () => adm() && !basicoOk() ? 'inicio' : (S.emp.rol === 'PRODUCCION' && navTabs().some(t => t[0] === 'produccion') ? 'produccion' : ((S.emp.rol === 'VENDEDOR' && usaPV()) || ['PROFESIONAL', 'ASISTENTE'].includes(S.emp.rol)) && navTabs().some(t => t[0] === 'ventas') ? 'ventas' : 'hoy');
+const primeraTab = () => {
+  if (adm() && !basicoOk()) return 'inicio';
+  const hay = k => navTabs().some(t => t[0] === k);
+  if (adm()) return 'hoy';
+  if (can('prod_ver') && can('prod_crear') && !can('ventas_crear') && hay('produccion')) return 'produccion';   // quien fabrica empieza en Producción
+  if ((can('formulas_emitir') || can('formulas_crear') || (can('ventas_crear') && !can('compras_crear') && usaPV())) && hay('ventas')) return 'ventas';   // quien vende o formula empieza en Ventas
+  return 'hoy';
+};
 const puedeCargar = () => can('inv_inicial') && (S.d.config || {}).inv_inicial_cerrado !== 'true';
 function vMas() {
   const it = [[adm() || canAny('inv_ver', 'productos_editar', 'compras_crear', 'prod_crear', 'ventas_crear', 'aj_crear'), 'productos', 'Productos', 'Lo que compras, fabricas o vendes'],
     [adm() || can('inv_ver'), 'bodegas', 'Bodegas', 'Dónde guardas el inventario'],
     [adm() || can('terceros_editar'), 'catalogos', 'Catálogos', 'Categorías, unidades, proveedores y clientes'],
-    [true, 'ajustes', adm() ? 'Ajustes' : 'Mi cuenta', adm() ? 'Funcionamiento, equipo, permisos y campos propios' : 'Tu firma, tu sesión y cómo instalar la app'],
+    [true, 'ajustes', adm() ? 'Ajustes' : 'Mi cuenta', adm() ? 'Funcionamiento, roles, equipo y campos propios' : 'Tu firma, tu sesión y cómo instalar la app'],
     [adm(), 'inicio', 'Configuración inicial', 'Guía paso a paso']].filter(x => x[0]).map(x => x.slice(1));
   return it.map(([k, t, d]) => `<button class="item" data-a="tab" data-p="${k}"><span><b>${t}</b><div class="sub">${d}</div></span><span class="sub">›</span></button>`).join('') + '<div class="btns"><button class="btn" data-a="salir">Cerrar sesión</button></div>';
 }
@@ -802,7 +827,7 @@ function vShell() {
   const nav = navTabs(); let T = TABS.find(t => t[0] === S.tab) || TABS.find(t => t[0] === nav[0][0]);
   if (T[0] === 'ventas' && !(usaPV() && can('ventas_ver'))) T = ['ventas', 'Fórmulas', 'Fórmulas', 'Las fórmulas de tus pacientes y cuánto falta por dispensar.'];
   const body = { inicio: vInicio, hoy: vHoy, inventario: vInv, ventas: vVentas, compras: vCompras, produccion: vProduccion, productos: vProd, bodegas: vBod, catalogos: vCat, ajustes: vAj, mas: vMas }[T[0]]();
-  const fab = (T[0] === 'productos' && can('productos_editar')) || (T[0] === 'catalogos' && puedeEditarEnt(S.sub)) || (adm() && (T[0] === 'bodegas' || (T[0] === 'ajustes' && !['func', 'permisos', 'cuenta', 'almacen', 'vocab', 'plan'].includes(S.aj)))) || (T[0] === 'inventario' && fabInv()) || (T[0] === 'ventas' && (S.vsub === 'formulas' ? can('formulas_crear') : puedeVender())) || (T[0] === 'compras' && puedeComprar()) || (T[0] === 'produccion' && puedeProducir());
+  const fab = (T[0] === 'productos' && can('productos_editar')) || (T[0] === 'catalogos' && puedeEditarEnt(S.sub)) || (adm() && (T[0] === 'bodegas' || (T[0] === 'ajustes' && !['func', 'roles', 'cuenta', 'almacen', 'vocab', 'plan'].includes(S.aj)))) || (T[0] === 'inventario' && fabInv()) || (T[0] === 'ventas' && (S.vsub === 'formulas' ? can('formulas_crear') : puedeVender())) || (T[0] === 'compras' && puedeComprar()) || (T[0] === 'produccion' && puedeProducir());
   const activo = k => operativo() && k === 'mas' ? GRUPO_MAS.includes(T[0]) : T[0] === k;
   return `<div class="app"><header><div class="top"><img class="marca-hd" src="alotar-marca.jpg" alt="ALOTAR Inventory System" width="46" height="46"><div class="tit"><h1>${esc(T[2])}</h1><div class="sub">${S.logo ? `<img class="elogo" src="${esc(S.logo)}" alt="">` : ''}${esc(S.emp.nombre)}<span class="desc"> · ${esc(T[3])}</span></div></div><span class="rfs"><button class="rf camp" data-a="campana" aria-label="Avisos${nSin() ? ' (' + nSin() + ' sin leer)' : ''}" title="Avisos">🔔${nSin() ? `<i class="pt">${nSin() > 9 ? '9+' : nSin()}</i>` : ''}</button><button class="rf" data-a="refrescar" aria-label="Actualizar datos" title="Actualizar datos">↻</button></span></div><div class="meta">${quienSoy()}${bannerPlan()}</div></header><main>${franjaPaso()}${body}</main></div>
     ${fab && !planVencido() ? '<button class="fab" data-a="nuevo" aria-label="Nuevo">+</button>' : ''}
@@ -1026,6 +1051,7 @@ async function traerClasico() {
     adm() ? api('ia.estado').catch(() => ({ activa: false })) : { activa: false }, seguro(pedir(['prod_ver', 'productos_editar'], 'recetas.listar', {}, []), []), seguro(pedir('inv_ver', 'stock.listar', {}, { stock: [], lotes: [] }), { stock: [], lotes: [] }), seguro(pedir('mov_ver', 'movimientos.listar', {}, []), []), seguro(pedir('compras_ver', 'compras.listar', {}, []), []), seguro(pedir('prod_ver', 'produccion.listar', {}, []), []), seguro(pedir('tras_ver', 'traslados.listar', {}, []), []), seguro(pedir('ventas_ver', 'ventas.listar', {}, []), []), seguro(pedir('aj_ver', 'ajustes.listar', {}, []), []), seguro(api('equipo.directorio'), []), ...ents.map(x => api('maestro.listar', { entidad: x }))]);
   const o = { perm, bodegas, config, equipo, campos, recetas, stock, movs, compras, prod, traslados, ventas, ajustes, directorio, ia: !!iaE.activa };
   ents.forEach((x, i) => { o[x] = r[i]; });
+  o.rol_nombre = (await api('roles.mio').catch(() => ({}))).nombre || ''; if (adm()) o.roles = await api('roles.listar').catch(() => null);
   o.vocab = await api('vocab.obtener').catch(() => null); o.plan = await api('plan.estado').catch(() => null);
   S.d.config = config; S.d.productos = o.productos; // para que usaProd() y can() funcionen al pedir el panel
   o.panel = usaProd() && can('prod_ver') ? await api('produccion.panel').catch(() => null) : null;
@@ -1766,7 +1792,7 @@ window.addEventListener('appinstalled', () => { S.instalar = null; toast('¡App 
 const esiOS = /iPhone|iPad|iPod/.test(navigator.userAgent), yaInstalada = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
 function vCuenta() {
   const t = LS.get('tema') || 'oscuro';
-  return `<h2 style="margin-top:12px">${esc(S.usuario.nombre)}</h2><div class="sub">${esc(S.usuario.email)} · ${esc(ROLN[S.emp.rol])}</div>
+  return `<h2 style="margin-top:12px">${esc(S.usuario.nombre)}</h2><div class="sub">${esc(S.usuario.email)} · ${esc(rolNombre(S.emp.rol))}</div>
     <h2 style="margin-top:20px">Mi firma</h2><small class="ej">Tu firma dibujada acompañará los documentos que emitas. Si tu empresa exige firma digital, además confirmarás con tu contraseña.</small>
     <div style="margin:8px 0">${S.firma ? `<img class="firma-img" alt="Mi firma" src="${esc(S.firma)}"><button class="link peligro" data-a="firmaquitar">Quitar mi firma</button>` : '<div class="sub">Aún no has registrado tu firma.</div>'}</div>
     <canvas id="fcv" class="fcv" width="360" height="140" aria-label="Dibuja tu firma aquí"></canvas>
@@ -2013,12 +2039,14 @@ document.addEventListener('click', e => {
     else if (a === 'pvista') { S.prodVista = p; render(); }
     else if (a === 'opdesde') { formOP(p1, p2); }
     else if (a === 'compradesde') { formCompra(p1, p2); }
-    else if (a === 'permrol') { S.permRol = p; S.permEdit = null; render(); }
-    else if (a === 'permguardar') {
+    else if (a === 'rolsel') { S.rolSel = p; S.rolBase = null; S.rolNom = ''; render(); }
+    else if (a === 'rolplant') { const r = await api('roles.guardar', { plantilla: p }); S.d.roles = await api('roles.listar'); S.rolSel = r.id; await marcarPaso('paso_roles'); toast('Rol agregado. Ajusta sus permisos si quieres.'); render(); }
+    else if (a === 'rolguardar') {
       const L = Array.from(document.querySelectorAll('[data-perm]')).filter(x => x.checked).map(x => x.dataset.perm);
-      const r = await api('permisos.guardar', { rol: S.permRol, permisos: L }); S.permisos = null; S.permEdit = null; await marcarPaso('paso_permisos'); toast('Permisos de ' + ROLN[S.permRol] + ' guardados'); render();
+      falta({ l: 'Nombre del rol', r: 1, ej: 'Cajero' }, val('r_nom'));
+      const r = await api('roles.guardar', { id: p || undefined, nombre: val('r_nom'), descripcion: val('r_desc'), permisos: L }); S.d.roles = await api('roles.listar'); S.rolSel = r.id; await marcarPaso('paso_roles'); toast('Rol guardado'); render();
     }
-    else if (a === 'permreset') { if (!confirm('¿Volver a los permisos sugeridos para ' + ROLN[S.permRol] + '?')) return; await api('permisos.guardar', { rol: S.permRol, permisos: [], restablecer: true }); S.permisos = null; S.permEdit = null; toast('Permisos restablecidos'); render(); }
+    else if (a === 'roleliminar') { if (!confirm('¿Eliminar este rol?')) return; await api('roles.eliminar', { id: p }); S.d.roles = await api('roles.listar'); S.rolSel = null; toast('Rol eliminado'); render(); }
     else if (a === 'aj') { S.aj = p; render(); if (p === 'cuenta') { if (S.firma === undefined) { S.firma = (await api('firma.mia')).imagen; } S.notifCorreo = (await api('notif.preferencias', {})).correo; render(); } }
     else if (a === 'campana') { abrirCampana(); }
     else if (a === 'notifir') { await irAviso(p); }
@@ -2222,8 +2250,8 @@ document.addEventListener('click', e => {
       else { await api('maestro.estado', { entidad: p1, id: p2, activo: p3 === '1' }); S.d[p1] = await api('maestro.listar', { entidad: p1 }); }
       cerrar(); render();
     }
-    else if (a === 'eqnuevo') { falta({l:'Correo',r:1,ej:'ana@empresa.com'}, val('e_email')); await api('equipo.agregar', { email: val('e_email'), nombre: val('e_nombre'), clave: val('e_clave'), rol: val('e_rol'), punto_venta_id: val('e_pv'), registro_profesional: val('e_reg') }); S.d.equipo = await api('equipo.listar'); cerrar(); render(); toast('Persona agregada'); }
-    else if (a === 'eqact') { const [id, act] = p.split('|'); await api('equipo.actualizar', act === '' ? { id, rol: val('e_rol'), punto_venta_id: val('e_pv'), registro_profesional: val('e_reg') } : { id, activo: act === '1' }); S.d.equipo = await api('equipo.listar'); cerrar(); render(); toast('Actualizado'); }
+    else if (a === 'eqnuevo') { falta({l:'Correo',r:1,ej:'ana@empresa.com'}, val('e_email')); await api('equipo.agregar', { email: val('e_email'), nombre: val('e_nombre'), clave: val('e_clave'), rol: val('e_rol'), punto_venta_id: val('e_pv'), registro_profesional: val('e_reg') }); S.d.equipo = await api('equipo.listar'); S.d.roles = await api('roles.listar'); cerrar(); render(); toast('Persona agregada'); }
+    else if (a === 'eqact') { const [id, act] = p.split('|'); await api('equipo.actualizar', act === '' ? { id, rol: val('e_rol'), punto_venta_id: val('e_pv'), registro_profesional: val('e_reg') } : { id, activo: act === '1' }); S.d.equipo = await api('equipo.listar'); S.d.roles = await api('roles.listar'); cerrar(); render(); toast('Actualizado'); }
   });
 });
 document.addEventListener('change', e => {
