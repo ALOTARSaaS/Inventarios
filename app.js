@@ -354,15 +354,15 @@ async function guardarCampo(id) {
 function pasos() {
   // Orden lógico: cómo trabaja la empresa → unidades, categorías y campos propios → productos (con su categoría) → bodegas (según las categorías)
   // → terceros, puntos de venta y equipo → permisos y responsables (solo si ya hay equipo) → composición → stock inicial → vocabulario.
-  const c = S.d.config || {}, D = S.d, A = avance(), usaF = c.usa_formulas === 'true', usaP = c.usa_produccion === 'true', usaV = c.usa_puntos_venta === 'true';
+  const c = S.d.config || {}, D = S.d, A = avance(), cf = k => c[k] === 'true', uso = A.movs || A.compras || A.prod || A.ventas || A.traslados || A.ajustes || A.formulas, usaF = c.usa_formulas === 'true', usaP = c.usa_produccion === 'true', usaV = c.usa_puntos_venta === 'true';
   return [
     { id:'ajustes', t:'Define cómo trabaja tu empresa (recomendado)', d:'Activa solo lo que necesitas: producción, lotes, vencimientos, puntos de venta, fórmulas de pacientes. Ya viene una configuración sugerida para tu tipo de negocio. Hazlo primero: de esto depende qué pasos y pantallas verás después.', man:'paso_ajustes', ok:c.paso_ajustes === 'true', go:['ajustes','func'] },
-    { id:'unidades', t:'Revisa las unidades de medida', d:'Ya cargamos las más comunes (kg, litro, unidad). Agrega las que falten: cada producto necesita una.', req:1, ok:(D.unidades || []).some(on), go:['catalogos','unidades'] },
-    { id:'categorias', t:'Crea tus categorías', d:'Agrupan tus productos y definen qué guarda cada bodega. Te sugerimos las de tu tipo de negocio: puedes usarlas, elegir cuáles o crear las tuyas desde cero. Cada categoría puede aceptar solo ciertos tipos: insumos, ingredientes, productos terminados o mercancía de reventa.', req:1, ok:principales().length > 0, go:['catalogos','categorias'] },
+    { id:'unidades', t:'Revisa las unidades de medida', d:'Ya cargamos las más comunes (kg, litro, unidad). Agrega las que falten: cada producto necesita una.', req:1, man:'paso_unidades', crea:'unidades', ok:cf('paso_unidades') || principales().length > 0 || uso, go:['catalogos','unidades'] },
+    { id:'categorias', t:'Crea tus categorías', d:'Agrupan tus productos y definen qué guarda cada bodega. Te sugerimos las de tu tipo de negocio: puedes usarlas, elegir cuáles o crear las tuyas desde cero. Cada categoría puede aceptar solo ciertos tipos: insumos, ingredientes, productos terminados o mercancía de reventa.', req:1, man:'paso_categorias', crea:'categorias', ok:principales().length > 0 && (cf('paso_categorias') || A.productos || uso), go:['catalogos','categorias'] },
     { id:'campos', t:'Crea campos propios (opcional)', d:'Si necesitas datos que el sistema no trae, como el color de un producto o su foto, créalos ahora para que salgan en los formularios que llenarás a continuación.', man:'paso_campos', ok:c.paso_campos === 'true' || (D.campos || []).length > 0, go:['ajustes','campos'] },
     ...(usaF ? [{ id:'pacientes', t:'Configura las fórmulas (opcional)', d:'Define las categorías de paciente (Adulto, Niño…), los días de vigencia de una fórmula y si muestra valores. Después podrás dar la posología de cada producto por categoría.', man:'paso_formulas', ok:c.paso_formulas === 'true', go:['ajustes','func'] }] : []),
-    { id:'productos', t:'Crea tus primeros productos', d:'Con las categorías ya creadas, registra tus productos: cada uno necesita una categoría, un tipo y una unidad de medida' + (usaF ? '; si los formulas, puedes definir su posología.' : '.') + ' Todavía no necesitas bodegas: las creas en el siguiente paso, según las categorías de tus productos.', req:1, ok:(D.productos || []).length > 0, go:['productos'] },
-    { id:'bodegas', t:'Crea tus bodegas y elige qué categorías guarda cada una', d:'Ya tienes categorías y productos: ahora define dónde se guardan. Ej.: la bodega X guarda Alimentos y Medicamentos; la bodega Y solo Alimentos. Necesitas las categorías del paso anterior. También te sugerimos bodegas según tu tipo de negocio.', req:1, ok:(D.bodegas || []).some(b => on(b) && b.categorias.length), go:['bodegas'] },
+    { id:'productos', t:'Crea tus primeros productos', d:'Con las categorías ya creadas, registra tus productos: cada uno necesita una categoría, un tipo y una unidad de medida' + (usaF ? '; si los formulas, puedes definir su posología.' : '.') + ' Todavía no necesitas bodegas: las creas en el siguiente paso, según las categorías de tus productos.', req:1, man:'paso_productos', crea:'productos', ok:A.productos && (cf('paso_productos') || A.bodegas > 0 || uso), go:['productos'] },
+    { id:'bodegas', t:'Crea tus bodegas y elige qué categorías guarda cada una', d:'Ya tienes categorías y productos: ahora define dónde se guardan. Ej.: la bodega X guarda Alimentos y Medicamentos; la bodega Y solo Alimentos. Necesitas las categorías del paso anterior. También te sugerimos bodegas según tu tipo de negocio.', req:1, man:'paso_bodegas', crea:'bodegas', ok:(D.bodegas || []).some(b => on(b) && b.categorias.length) && (cf('paso_bodegas') || uso), go:['bodegas'] },
     { id:'terceros', t:usaF ? 'Registra proveedores y pacientes (opcional)' : 'Registra proveedores y clientes (opcional)', d:usaF ? 'Los proveedores los usarás en compras; los pacientes (clientes) en las fórmulas y ventas. Puedes hacerlo más adelante.' : 'Los usarás en compras y ventas. Puedes hacerlo más adelante.', man:'paso_terceros', ok:c.paso_terceros === 'true' || (D.proveedores || []).length > 0 || (D.clientes || []).length > 0, go:['catalogos','proveedores'] },
     ...(usaV ? [{ id:'pv', t:'Crea tus puntos de venta (opcional)', d:'Cada caja o tienda descuenta el inventario de una bodega (la que creaste antes). Los necesitas para registrar ventas.', man:'paso_pv', ok:c.paso_pv === 'true' || (D.puntos_venta || []).length > 0, go:['catalogos','puntos_venta'] }] : []),
     { id:'equipo', t:'Invita a tu equipo (opcional)', d:usaF ? 'Cada persona entra con su cuenta y un rol: bodeguero, producción, vendedor, auditor, y para las fórmulas, el profesional de salud (con su registro) y su asistente.' : 'Cada persona entra con su cuenta y un rol: bodeguero, producción, vendedor o auditor.', man:'paso_equipo', ok:c.paso_equipo === 'true' || A.equipo, go:['ajustes','equipo'] },
@@ -386,6 +386,16 @@ const avance = () => {
     minimos: act(D.productos).some(p => Number(p.stock_minimo) > 0) };
 };
 const basicoOk = () => pasos().filter(p => p.req).every(p => p.ok);
+/** Paso de «crear cosas»: se crean aquí mismo, se ve lo ya creado y se avanza con «Listo, continuar» (no se sale de Inicio). */
+function bloqueCrea(sig) {
+  const D = S.d, nombres = { unidades: () => (D.unidades || []).filter(on).map(x => x.nombre), categorias: () => principales().map(x => x[1]), productos: () => (D.productos || []).filter(on).map(x => x.nombre),
+    bodegas: () => (D.bodegas || []).filter(b => on(b) && !['EN_TERCEROS', 'TRANSITO'].includes(b.finalidad)).map(x => x.nombre) }[sig.crea]();
+  const rot = { unidades: ['unidad', 'Agregar una unidad'], categorias: ['categoría', 'Crear una categoría'], productos: ['producto', 'Crear un producto'], bodegas: ['bodega', 'Crear una bodega'] }[sig.crea];
+  const lis = nombres.length ? `<div class="sub" style="margin-top:10px">Ya tienes ${nombres.length} ${nombres.length === 1 ? rot[0] : rot[0] + 's'}:</div><div class="chips" style="margin:6px 0">${nombres.slice(0, 12).map(n => `<span class="tag f">${esc(n)}</span>`).join('')}${nombres.length > 12 ? `<span class="sub">+${nombres.length - 12} más</span>` : ''}</div>` : '';
+  return lis + `<div class="pb"><button class="btn mini pri" data-a="crear" data-p="${sig.crea}">＋ ${rot[1]}</button>
+    ${nombres.length ? `<button class="btn mini" data-a="marcar" data-p="${sig.man}">Listo, continuar</button>` : ''}</div>
+    <small class="ej">${nombres.length ? 'Puedes crear más; cuando termines, toca «Listo, continuar».' : 'Obligatorio. Empieza creando la primera.'}</small>`;
+}
 function vInicio() {
   // Asistente: se muestra un solo paso a la vez, en orden. Al completarlo (o al omitir uno opcional) aparece el siguiente.
   const P = pasos(), n = P.length, sig = P.find(p => !p.ok), hechos = P.filter(p => p.ok), reqPend = P.filter(p => p.req && !p.ok).length;
@@ -397,8 +407,8 @@ function vInicio() {
   const quedan = P.length - hechos.length - 1;
   return barra + prev + `<div class="paso sig" style="margin-top:12px"><div class="num">${P.indexOf(sig) + 1}</div><div class="pc"><b>${esc(sig.t)}</b>
       <div class="sub">${esc(sig.d)}</div>${['categorias', 'bodegas'].includes(sig.id) ? cajaSugerencia(sig.id) : ''}
-      <div class="pb"><span class="tag f">${sig.req ? 'Obligatorio' : 'Opcional'}</span><button class="btn mini pri" data-a="paso" data-p="${sig.id}">Ir al paso</button>
-      ${sig.man ? `<button class="btn mini" data-a="marcar" data-p="${sig.man}">${sig.req ? 'Marcar como hecho' : 'Omitir por ahora'}</button>` : ''}</div></div></div>
+      ${sig.crea ? bloqueCrea(sig) : `<div class="pb"><span class="tag f">${sig.req ? 'Obligatorio' : 'Opcional'}</span><button class="btn mini pri" data-a="paso" data-p="${sig.id}">Ir al paso</button>
+      ${sig.man ? `<button class="btn mini" data-a="marcar" data-p="${sig.man}">${sig.req ? 'Marcar como hecho' : 'Omitir por ahora'}</button>` : ''}</div>`}</div></div>
     ${quedan > 0 ? `<div class="sub" style="margin-top:10px;text-align:center">Después siguen ${quedan} ${quedan === 1 ? 'paso más' : 'pasos más'}. Te los mostramos uno a uno.</div>` : ''}`;
 }
 
@@ -1960,6 +1970,7 @@ document.addEventListener('click', e => {
     else if (a === 'firmaok') { const v = val('fm_clave'); if (!v) throw new Error('Escribe tu contraseña para firmar.'); $('#sig').classList.remove('on'); S.firmaP.ok(v); }
     else if (a === 'firmano') { $('#sig').classList.remove('on'); S.firmaP.ko(new Error('Firma cancelada: no se registró nada.')); }
     else if (a === 'paso') { const P = pasos(); S.pasoActivo = p; ir(P.find(x => x.id === p).go); }
+    else if (a === 'crear') { if (p === 'productos') formTipoProd(); else if (p === 'bodegas') formBod(); else formEnt(p); }
     else if (a === 'marcar') { await api('config.guardar', { clave: p, valor: 'true' }); await recargarConfig(); render(); }
     else if (a === 'nuevo') {
       if (S.tab === 'ventas') S.vsub === 'formulas' ? formFormula() : formVenta();
