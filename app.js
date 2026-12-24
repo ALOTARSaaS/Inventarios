@@ -799,7 +799,7 @@ const navTabs = () => {
   return t;
 };
 /** Secciones de Inventario que este rol puede abrir. */
-const invChips = () => { const A = avance(); return [['ex', 'Existencias', can('inv_ver')], ['mov', 'Movimientos', can('mov_ver') && A.movs], ['tr', 'Traslados', can('tras_ver') && (A.traslados || (A.bodegas > 1 && A.stock))], ['aj', 'Ajustes', can('aj_ver') && (A.ajustes || A.stock)], ['doc', 'Documentos', can('doc_ver') && A.movs], ['rep', 'Reportes', can('rep_ver') && A.movs], ['ter', 'En terceros', usaProd() && can('prod_ver') && A.maquila]].filter(c => c[2]).map(c => [c[0], c[1]]); };
+const invChips = () => { const A = avance(); return [['ex', 'Existencias', can('inv_ver')], ['bod', 'Bodegas', can('inv_ver')], ['mov', 'Movimientos', can('mov_ver') && A.movs], ['tr', 'Traslados', can('tras_ver') && (A.traslados || (A.bodegas > 1 && A.stock))], ['aj', 'Ajustes', can('aj_ver') && (A.ajustes || A.stock)], ['doc', 'Documentos', can('doc_ver') && A.movs], ['rep', 'Reportes', can('rep_ver') && A.movs], ['ter', 'En terceros', usaProd() && can('prod_ver') && A.maquila]].filter(c => c[2]).map(c => [c[0], c[1]]); };
 const primeraTab = () => {
   if (adm() && !basicoOk()) return 'inicio';
   const hay = k => navTabs().some(t => t[0] === k);
@@ -836,7 +836,7 @@ function vShell() {
   const nav = navTabs(); let T = TABS.find(t => t[0] === S.tab) || TABS.find(t => t[0] === nav[0][0]);
   if (T[0] === 'ventas' && !(usaPV() && can('ventas_ver'))) T = ['ventas', 'Fórmulas', 'Fórmulas', 'Las fórmulas de tus pacientes y cuánto falta por dispensar.'];
   const body = { inicio: vInicio, hoy: vHoy, inventario: vInv, ventas: vVentas, compras: () => conListas('compras', 'Compras', vCompras), produccion: vProduccion, productos: () => conListas('productos', 'Productos', vProd), bodegas: vBod, ajustes: vAj, mas: vMas }[T[0]]();
-  const fab = (T[0] === 'productos' && (embActivo('productos') ? puedeEditarEnt(embActivo('productos')) : can('productos_editar'))) || (adm() && (T[0] === 'bodegas' || (T[0] === 'ajustes' && !['func', 'roles', 'cuenta', 'almacen', 'vocab', 'plan'].includes(S.aj)))) || (T[0] === 'inventario' && fabInv()) || (T[0] === 'ventas' && (embActivo('ventas') ? puedeEditarEnt(embActivo('ventas')) : S.vsub === 'formulas' ? can('formulas_crear') : puedeVender())) || (T[0] === 'compras' && (embActivo('compras') ? puedeEditarEnt(embActivo('compras')) : puedeComprar())) || (T[0] === 'produccion' && puedeProducir());
+  const fab = (T[0] === 'productos' && (embActivo('productos') ? puedeEditarEnt(embActivo('productos')) : can('productos_editar'))) || (adm() && (T[0] === 'bodegas' || (T[0] === 'ajustes' && !['func', 'roles', 'cuenta', 'almacen', 'vocab', 'plan'].includes(S.aj)))) || (T[0] === 'inventario' && (S.inv === 'bod' ? adm() : fabInv())) || (T[0] === 'ventas' && (embActivo('ventas') ? puedeEditarEnt(embActivo('ventas')) : S.vsub === 'formulas' ? can('formulas_crear') : puedeVender())) || (T[0] === 'compras' && (embActivo('compras') ? puedeEditarEnt(embActivo('compras')) : puedeComprar())) || (T[0] === 'produccion' && puedeProducir());
   const activo = k => operativo() && k === 'mas' ? GRUPO_MAS.includes(T[0]) : T[0] === k;
   return `<div class="app"><header><div class="top"><img class="marca-hd" src="alotar-marca.jpg" alt="ALOTAR Inventory System" width="46" height="46"><div class="tit"><h1>${esc(T[2])}</h1><div class="sub">${S.logo ? `<img class="elogo" src="${esc(S.logo)}" alt="">` : ''}${esc(S.emp.nombre)}<span class="desc"> · ${esc(T[3])}</span></div></div><span class="rfs"><button class="rf camp" data-a="campana" aria-label="Avisos${nSin() ? ' (' + nSin() + ' sin leer)' : ''}" title="Avisos">🔔${nSin() ? `<i class="pt">${nSin() > 9 ? '9+' : nSin()}</i>` : ''}</button><button class="rf" data-a="refrescar" aria-label="Actualizar datos" title="Actualizar datos">↻</button></span></div><div class="meta">${quienSoy()}${bannerPlan()}</div></header><main>${franjaPaso()}${body}</main></div>
     ${fab && !planVencido() ? '<button class="fab" data-a="nuevo" aria-label="Nuevo">+</button>' : ''}
@@ -1232,7 +1232,7 @@ function vInv() {
   const banner = bannerIni();
   const IC = invChips(); if (!IC.some(c => c[0] === S.inv)) S.inv = (IC[0] || ['ex'])[0];
   const chips = IC.length < 2 ? '' : `<div class="chips">${IC.map(([k, l]) => `<button class="chip ${S.inv === k ? 'on' : ''}" data-a="invsub" data-p="${k}">${l}</button>`).join('')}</div>`;
-  return banner + chips + (S.inv === 'res' ? vResumen() : S.inv === 'mov' ? vMovs() : S.inv === 'tr' ? vTraslados() : S.inv === 'aj' ? vAjustes() : S.inv === 'doc' ? vDocs() : S.inv === 'rep' ? vRep() : S.inv === 'ter' ? vTer() : `<input id="qi" type="search" placeholder="Buscar producto. Ej.: harina"><div id="lista_i">${listaExist()}</div>`);
+  return banner + chips + (S.inv === 'bod' ? vBod() : S.inv === 'res' ? vResumen() : S.inv === 'mov' ? vMovs() : S.inv === 'tr' ? vTraslados() : S.inv === 'aj' ? vAjustes() : S.inv === 'doc' ? vDocs() : S.inv === 'rep' ? vRep() : S.inv === 'ter' ? vTer() : `<input id="qi" type="search" placeholder="Buscar producto. Ej.: harina"><div id="lista_i">${listaExist()}</div>`);
 }
 function stockDet(pid) {
   const p = (S.d.productos || []).find(x => x.id === pid), st = ((S.d.stock || {}).stock || []).filter(s => s.producto_id === pid), lotes = (S.d.stock || {}).lotes || [];
@@ -2086,7 +2086,7 @@ document.addEventListener('click', e => {
     else if (a === 'nuevo' && embActivo(S.tab)) formEnt(embActivo(S.tab));
     else if (a === 'nuevo') {
       if (S.tab === 'ventas') S.vsub === 'formulas' ? formFormula() : formVenta();
-      else if (S.tab === 'inventario') S.inv === 'tr' ? formTraslado() : S.inv === 'aj' ? formAjuste() : formStockIni();
+      else if (S.tab === 'inventario') S.inv === 'bod' ? formBod() : S.inv === 'tr' ? formTraslado() : S.inv === 'aj' ? formAjuste() : formStockIni();
       else if (S.tab === 'compras') formCompra();
       else if (S.tab === 'produccion') formOP();
       else if (S.tab === 'bodegas') formBod();
