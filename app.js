@@ -351,11 +351,78 @@ async function guardarCampo(id) {
 }
 
 /* ===== Configuración inicial guiada ===== */
+/** Guía de configuración según el tipo de negocio: textos y ejemplos propios de cada paso. */
+const G_ALTO = ' Todavía no necesitas bodegas: se crean en el siguiente paso.';
+const GUIA_TIPO = {
+  manufactura: { nombre:'Manufactura',
+    d:{ ajustes:'Tu tipo de negocio ya trae producción y control de lotes activados. Si tus materias primas vencen, activa también los vencimientos; si vendes en tiendas o cajas, activa los puntos de venta. De esto depende qué pasos verás.',
+      categorias:'Agrupa por cómo se guarda cada cosa. Ej.: «Ingredientes», «Empaques e insumos de alistamiento», «Producto terminado». Si fabricas líneas distintas (por ejemplo lociones y alimentos), crea categorías separadas por línea para guardarlas en bodegas distintas.',
+      productos:'Crea primero tus materias primas (tipo Ingrediente), luego tus empaques e insumos y al final tus productos terminados. Activa «lote» en lo que quieras rastrear.' + G_ALTO,
+      bodegas:'Lo típico: una bodega de materias primas, otra de producto terminado y una de merma o cuarentena. Marca en cada una las categorías que guarda: así nadie guarda un ingrediente donde no corresponde.',
+      terceros:'Registra a los proveedores de tus materias primas (los usarás en compras) y a tus clientes si les vendes directamente.',
+      receta:'En Productos → producto terminado → «¿De qué está hecho?»: cuánto lleva de cada ingrediente y su merma. Con esto el sistema calcula qué pedir a bodega y el costo real de cada lote.',
+      stockini:'Registra lo que ya tienes: materias primas, empaques y producto terminado en cada bodega, con su lote y vencimiento si aplica.',
+      equipo:'Invita al bodeguero (recibe y despacha), a producción (solicita materiales y registra lo producido) y al vendedor, cada uno con su rol.' },
+    t:{ receta:'Define la receta de cada producto terminado (recomendado)' } },
+  alimentos: { nombre:'Alimentos',
+    d:{ ajustes:'Tu tipo de negocio ya trae producción, puntos de venta, lotes, vencimientos y salida FEFO (sale primero lo que vence antes). Revisa que todo coincida con tu operación.',
+      categorias:'Ej.: «Ingredientes», «Empaques y desechables», «Producto terminado», «Mercancía de reventa». Si manejas productos refrigerados o congelados, puedes separarlos en una categoría propia para asignarlos a su bodega.',
+      productos:'Crea primero tus ingredientes, luego empaques e insumos y al final tus productos terminados. Activa lote y vencimiento en lo perecedero.' + G_ALTO,
+      bodegas:'Lo típico: materias primas, producto terminado, y merma o cuarentena. Si tienes cuarto frío, créalo como bodega aparte y asígnale solo las categorías que van allí.',
+      terceros:'Proveedores de tus ingredientes (para compras) y clientes frecuentes o empresas a las que les vendes.',
+      pv:'Cada caja o tienda descuenta de la bodega de producto terminado (o de mercancía). Los necesitas para registrar ventas.',
+      receta:'En Productos → producto terminado → «¿De qué está hecho?»: ingredientes, cantidades y merma. Así sabes el costo real y qué pedir a bodega para cada producción.',
+      stockini:'Registra tus existencias de hoy con su lote y fecha de vencimiento, para que el sistema avise lo que está por vencer.',
+      equipo:'Invita al bodeguero, a producción y a los cajeros o vendedores de cada punto de venta.' },
+    t:{ receta:'Define la receta de cada producto terminado (recomendado)' } },
+  farmacia: { nombre:'Farmacia',
+    d:{ ajustes:'Tu tipo de negocio ya trae puntos de venta, lotes, vencimientos y salida FEFO. No usa producción. Si preparas fórmulas o productos propios, actívalo aquí.',
+      categorias:'Ej.: «Medicamentos», «Cuidado personal», «Dispositivos y otros». Separa en una categoría propia lo que necesite un lugar distinto (por ejemplo refrigerados).',
+      productos:'Registra tu mercancía de reventa con su SKU o código de barras. Activa lote y vencimiento en lo que los tenga.' + G_ALTO,
+      bodegas:'Lo típico: una bodega principal (o una por local), y una de cuarentena o vencidos para separar lo que no se puede vender. Marca las categorías de cada una.',
+      terceros:'Proveedores (para compras) y clientes frecuentes o convenios.',
+      pv:'Cada caja o mostrador descuenta de una bodega. Los necesitas para registrar ventas.',
+      stockini:'Registra tus existencias de hoy con lote y vencimiento, para recibir alertas de lo que está por vencer.',
+      equipo:'Invita al bodeguero y a los vendedores o cajeros de cada punto de venta.' }, t:{} },
+  comercio: { nombre:'Comercio minorista',
+    d:{ ajustes:'Tu tipo de negocio ya trae puntos de venta. Si vendes productos con fecha de vencimiento, activa lotes y vencimientos aquí.',
+      categorias:'Agrupa tu mercancía como la ves en el negocio. Ej.: «Bebidas», «Aseo», «Papelería». Cada producto de reventa necesita una.',
+      productos:'Registra tu mercancía con su SKU o código de barras, costo y precio de venta. Empieza por lo que más rotas.' + G_ALTO,
+      bodegas:'Lo típico: una bodega principal (o una por tienda) y una para merma o dañados. Marca las categorías que guarda cada una.',
+      terceros:'Tus proveedores (para compras) y tus clientes frecuentes (opcional).',
+      pv:'Cada caja o tienda descuenta de una bodega. Los necesitas para registrar ventas.',
+      stockini:'Registra las existencias que tienes hoy en cada bodega; desde ahí el sistema lleva el control y avisa cuando algo llega al mínimo.',
+      equipo:'Invita al bodeguero y a los cajeros o vendedores.' }, t:{} },
+  consultorio: { nombre:'Consultorio con producción propia',
+    d:{ ajustes:'Tu tipo de negocio ya trae producción, puntos de venta, lotes, vencimientos, fórmulas y salida FEFO. Revisa que todo coincida con cómo trabajas.',
+      pacientes:'Define las categorías de paciente (Adulto, Niño…), los días de vigencia de una fórmula y si muestra valores. Después darás la posología de cada producto por categoría.',
+      categorias:'Ej.: «Materias primas», «Insumos de alistamiento», «Producto terminado». Separa lo que se formula de lo que solo se usa para preparar.',
+      productos:'Crea tus materias primas, tus insumos y los productos que formulas o vendes. En los que formulas puedes definir su posología.' + G_ALTO,
+      bodegas:'Lo típico: materias primas, producto terminado y merma o cuarentena. Marca las categorías que guarda cada una.',
+      terceros:'Proveedores (para compras) y pacientes (para fórmulas y ventas).',
+      pv:'El mostrador o caja descuenta de una bodega. Lo necesitas para dispensar y vender.',
+      receta:'En Productos → producto terminado → «¿De qué está hecho?»: cantidades de cada materia prima y su merma, para preparar y costear cada lote.',
+      stockini:'Registra lo que tienes hoy, con lote y vencimiento.',
+      equipo:'Invita al profesional que emite fórmulas (con su registro), a su asistente que las prepara, al bodeguero y a quien vende.' },
+    t:{ terceros:'Registra proveedores y pacientes (opcional)', receta:'Define de qué está hecho cada producto (recomendado)' } },
+  restaurante: { nombre:'Restaurante',
+    d:{ ajustes:'Tu tipo de negocio ya trae producción (cocina), puntos de venta, lotes, vencimientos y salida FEFO. Revisa que todo coincida con tu operación.',
+      categorias:'Ej.: «Ingredientes», «Desechables y empaques», «Platos y preparaciones», «Bebidas de reventa».',
+      productos:'Crea primero tus ingredientes, luego desechables e insumos y al final tus platos o preparaciones (producto terminado).' + G_ALTO,
+      bodegas:'Lo típico: despensa (ingredientes), cocina o producto terminado, y merma. Si tienes cuarto frío, créalo aparte.',
+      terceros:'Proveedores de ingredientes (para compras) y clientes frecuentes (opcional).',
+      pv:'Cada caja o barra descuenta de una bodega. Los necesitas para registrar ventas.',
+      receta:'En Productos → plato o preparación → «¿De qué está hecho?»: ingredientes y cantidades por porción. Así el costo de cada plato es real.',
+      stockini:'Registra lo que tienes hoy en despensa y cocina, con su vencimiento.',
+      equipo:'Invita al bodeguero o despensero, a cocina (producción) y a los cajeros.' },
+    t:{ receta:'Define la receta de cada plato (recomendado)' } },
+  otro: { nombre:'Configuración manual', d:{}, t:{} }
+};
 function pasos() {
   // Orden lógico: cómo trabaja la empresa → unidades, categorías y campos propios → productos (con su categoría) → bodegas (según las categorías)
   // → terceros, puntos de venta y equipo → permisos y responsables (solo si ya hay equipo) → composición → stock inicial → vocabulario.
   const c = S.d.config || {}, D = S.d, A = avance(), cf = k => c[k] === 'true', uso = A.movs || A.compras || A.prod || A.ventas || A.traslados || A.ajustes || A.formulas, usaF = c.usa_formulas === 'true', usaP = c.usa_produccion === 'true', usaV = c.usa_puntos_venta === 'true';
-  return [
+  const lista = [
     { id:'ajustes', t:'Define cómo trabaja tu empresa (recomendado)', d:'Activa solo lo que necesitas: producción, lotes, vencimientos, puntos de venta, fórmulas de pacientes. Ya viene una configuración sugerida para tu tipo de negocio. Hazlo primero: de esto depende qué pasos y pantallas verás después.', man:'paso_ajustes', ok:c.paso_ajustes === 'true', go:['ajustes','func'] },
     { id:'unidades', t:'Revisa las unidades de medida', d:'Ya cargamos las más comunes (kg, litro, unidad). Agrega las que falten: cada producto necesita una.', req:1, man:'paso_unidades', crea:'unidades', ok:cf('paso_unidades') || principales().length > 0 || uso, go:['catalogos','unidades'] },
     { id:'categorias', t:'Crea tus categorías', d:'Agrupan tus productos y definen qué guarda cada bodega. Te sugerimos las de tu tipo de negocio: puedes usarlas, elegir cuáles o crear las tuyas desde cero. Cada categoría puede aceptar solo ciertos tipos: insumos, ingredientes, productos terminados o mercancía de reventa.', req:1, man:'paso_categorias', crea:'categorias', ok:principales().length > 0 && (cf('paso_categorias') || A.productos || uso), go:['catalogos','categorias'] },
@@ -373,6 +440,8 @@ function pasos() {
     { id:'stockini', t:'Carga tu stock inicial', d:'Registra las existencias que tienes hoy en cada bodega. Desde ahí el sistema lleva el control. También puedes hacerlo al crear cada producto.', man:'paso_stockini', ok:c.paso_stockini === 'true' || (D.movs || []).some(m => m.tipo === 'ENTRADA_INICIAL' && m.estado === 'CONFIRMADO') || c.inv_inicial_cerrado === 'true', go:['inventario'] },
     { id:'vocab', t:'Revisa el vocabulario (opcional)', d:'Adapta los nombres (producto, bodega, cliente…) al lenguaje de tu negocio. Ya viene uno sugerido para tu tipo de negocio.', man:'paso_vocab', ok:c.paso_vocab === 'true', go:['ajustes','vocab'] }
   ];
+  const GT = GUIA_TIPO[(S.emp || {}).tipo_negocio] || GUIA_TIPO.otro;   // textos propios del tipo de negocio
+  return lista.map(p => (GT.d[p.id] || (GT.t || {})[p.id]) ? Object.assign({}, p, { d: GT.d[p.id] || p.d, t: (GT.t || {})[p.id] || p.t }) : p);
 }
 /** Qué ya existe en la empresa. Las pantallas y opciones aparecen solo cuando tienen sentido con esto. */
 const avance = () => {
@@ -401,11 +470,13 @@ function vInicio() {
   const P = pasos(), n = P.length, sig = P.find(p => !p.ok), hechos = P.filter(p => p.ok), reqPend = P.filter(p => p.req && !p.ok).length;
   const barra = `<div class="prog"><div class="bar"><i style="width:${hechos.length / n * 100}%"></i></div>
     <div class="sub" style="margin-top:6px">${sig ? `Paso ${P.indexOf(sig) + 1} de ${n} · ${hechos.length} ${hechos.length === 1 ? 'listo' : 'listos'}` : `Los ${n} pasos están listos`}${reqPend ? '' : ' · La configuración básica está completa'}</div></div>`;
+  const GT = GUIA_TIPO[(S.emp || {}).tipo_negocio] || GUIA_TIPO.otro;
+  const ruta = `<details class="hechos"><summary>🗺 Mi ruta de configuración · ${esc(GT.nombre)} (${n} pasos)</summary><ol class="pasos-h">${P.map(p => `<li${p === sig ? ' style="color:var(--gold,#e6c35c)"' : ''}>${p.ok ? '✓ ' : p === sig ? '→ ' : ''}${esc(p.t.replace(/ \((recomendado|opcional)\)/, ''))}${p.req ? '' : ' <span class="sub">· opcional</span>'}</li>`).join('')}</ol><div class="sub">Te mostramos un paso a la vez, en este orden, según lo que tu negocio usa.</div></details>`;
   if (!sig) return barra + `<div class="ia" style="margin-top:14px"><b>✓ ¡Tu empresa está lista!</b><small class="ej">Ya puedes trabajar con el inventario. Cualquier paso lo puedes revisar más tarde en Ajustes.</small>
     <div class="btns"><button class="btn pri" data-a="tab" data-p="hoy">Ir al Inicio</button></div></div>`;
   const prev = hechos.length ? `<details class="hechos"><summary>✓ ${hechos.length} ${hechos.length === 1 ? 'paso completado' : 'pasos completados'}</summary>${hechos.map(p => `<div class="bd"><span>✓ ${esc(p.t)}</span><button class="btn mini" data-a="paso" data-p="${p.id}">Revisar</button></div>`).join('')}</details>` : '';
   const quedan = P.length - hechos.length - 1;
-  return barra + prev + `<div class="paso sig" style="margin-top:12px"><div class="num">${P.indexOf(sig) + 1}</div><div class="pc"><b>${esc(sig.t)}</b>
+  return barra + ruta + prev + `<div class="paso sig" style="margin-top:12px"><div class="num">${P.indexOf(sig) + 1}</div><div class="pc"><b>${esc(sig.t)}</b>
       <div class="sub">${esc(sig.d)}</div>${['categorias', 'bodegas'].includes(sig.id) ? cajaSugerencia(sig.id) : ''}
       ${sig.crea ? bloqueCrea(sig) : `<div class="pb"><span class="tag f">${sig.req ? 'Obligatorio' : 'Opcional'}</span><button class="btn mini pri" data-a="paso" data-p="${sig.id}">Ir al paso</button>
       ${sig.man ? `<button class="btn mini" data-a="marcar" data-p="${sig.man}">${sig.req ? 'Marcar como hecho' : 'Omitir por ahora'}</button>` : ''}</div>`}</div></div>
