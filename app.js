@@ -218,13 +218,13 @@ const bloqueTipos = r => { const sel = String(r.tipos || '').split(','); return 
   Object.keys(TIPO_INFO).map(t => `<label class="chk"><input type="checkbox" class="ct" value="${t}" ${sel.includes(t) ? 'checked' : ''}><span>${esc(TIPOS[t])}<small class="ej">Ej.: ${esc(TIPO_INFO[t].ej)}</small></span></label>`).join('') +
   `<small class="ej">Ej.: la categoría «Insumos» solo guarda insumos. Si no marcas ninguno, acepta todos los tipos. Aplica a categorías principales.</small>`; };
 function camposForm(ent, E, r, id, tipoPre) {
-  const todos = E.f.map(f => campo(f, r[f.k])).join('') + (ent === 'clientes' && usaFormulas() ? campo({ k:'categoria_paciente', l:'Categoría de paciente', t:'sel', o:() => catsPac().map(c => [c, c]), v:'Sin categoría', ej:'Adulto', ay:'Define la posología sugerida al formular. Las categorías se editan en Ajustes → Funcionalidades.' }, r.categoria_paciente) : '');
+  const todos = E.f.map(f => campo(f, r[f.k])).join('') + (ent === 'clientes' && usaFormulas() ? campo({ k:'categoria_paciente', l:'Categoría de paciente', t:'sel', o:() => catsPac().map(c => [c, c]), v:'Sin categoría', ej:'Adulto', ay:'Define la posología sugerida al formular. Las categorías se editan en Configuración → Funcionalidades.' }, r.categoria_paciente) : '');
   if (ent === 'categorias') return todos + bloqueTipos(r);
   if (ent !== 'productos' || id || !tipoPre) return todos;
   const info = TIPO_INFO[r.tipo], sin = !catsPara(r.tipo).length;
   return `<div class="pill"><span class="tag f">${esc(TIPOS[r.tipo])}</span><small class="ej">${esc(info.d)}</small><button type="button" class="link" data-a="cambiartipo">Cambiar tipo</button></div>
     <input type="hidden" id="f_tipo" value="${esc(r.tipo)}">` +
-    (sin ? `<div class="ia"><b>No tienes una categoría para «${esc(TIPOS[r.tipo])}»</b><small class="ej">Créala ahora; después podrás editarla en Catálogos.</small>
+    (sin ? `<div class="ia"><b>No tienes una categoría para «${esc(TIPOS[r.tipo])}»</b><small class="ej">Créala ahora; después podrás editarla en Productos → Categorías.</small>
       ${campo({id:'cr_nombre',l:'Nombre de la categoría',ej:NOMCAT[r.tipo]}, NOMCAT[r.tipo])}<div class="btns"><button type="button" class="btn mini" data-a="catrapida" data-p="${r.tipo}">Crear categoría</button></div></div>` : '') +
     E.f.filter(f => f.k !== 'tipo').map(f => campo(f, r[f.k])).join('');
 }
@@ -248,7 +248,7 @@ function sugerirCatsBodega(fin) {
 }
 function formEnt(ent, id, tipoPre) {
   const E0 = ENT[ent], E = ent === 'productos' && !can('costos_ver') ? Object.assign({}, E0, { f: E0.f.filter(c => c.k !== 'costo_promedio') }) : E0, r = Object.assign({}, (S.d[ent] || []).find(x => x.id === id) || {}, ent === 'productos' && !id && tipoPre ? { tipo: tipoPre } : {}), ex = parseExtra(r);
-  if (ent === 'productos' && !principales().length && !tipoPre) return toast('Primero crea una categoría en Catálogos → Categorías.', true);
+  if (ent === 'productos' && !principales().length && !tipoPre) return toast('Primero crea una categoría en Productos → Categorías.', true);
   if (ent === 'productos' && !id) { const cf = S.d.config || {}; if (r.maneja_lote === undefined) r.maneja_lote = cf.usa_lotes === 'true'; if (r.maneja_vencimiento === undefined) r.maneja_vencimiento = cf.usa_vencimientos === 'true'; } // lo que la empresa dijo que controla, viene marcado
   S.tipoSel = r.tipo || ''; S.editId = id || '';
   if (ent === 'productos' && !id && tipoPre) { const cs = catsPara(tipoPre); if (cs.length === 1) r.categoria_id = cs[0][0]; }
@@ -288,7 +288,7 @@ async function guardarEnt(ent, id) {
 /* ===== Bodegas con categorías permitidas ===== */
 function formBod(id) {
   const b = (S.d.bodegas || []).find(x => x.id === id) || { categorias: [] }, ex = parseExtra(b), cats = S.d.categorias.filter(on).filter(c => !c.padre_id);
-  if (!cats.length) return toast('Primero crea al menos una categoría en Catálogos → Categorías.', true);
+  if (!cats.length) return toast('Primero crea al menos una categoría en Productos → Categorías.', true);
   S.iaEj = EJIA.bodegas; S.iaKey = 'bodegas'; S.iaId = id || ''; S.editBod = !!id;
   abrir(`<h2>${id ? 'Editar bodega' : 'Nueva bodega'}</h2>${iaBox([{id:'b_nombre',l:'Nombre',r:1,ej:'Materias primas'},{id:'b_finalidad',l:'Finalidad',t:'sel',o:()=>Object.entries(FINS).filter(([k]) => !['EN_TERCEROS', 'TRANSITO'].includes(k)),r:1,ej:'Materias primas'},
       {id:'b_descripcion',l:'Descripción',ej:'Cuarto frío del primer piso'},{id:'b_cats',l:'Categorías que esta bodega puede guardar',t:'multi',o:()=>cats.map(c => [c.id, c.nombre]),r:1},
@@ -322,7 +322,7 @@ function formEq(id) {
   if (adm() && !(S.d.roles.roles || []).length && !id) { abrir(`<h2>Primero crea un rol</h2><div class="sub">Cada persona entra con un rol que define qué ve y qué puede hacer. Aún no has creado ninguno (solo existe Administrador).</div><div class="btns"><button class="btn" data-a="x">Cancelar</button><button class="btn pri" data-a="aj" data-p="roles">Crear roles</button></div>`); return; }
   const m = (S.d.equipo || []).find(x => x.id === id);
   abrir(m ? `<h2>${esc(m.nombre)}</h2><div class="sub">${esc(m.email)}</div>
-      ${campo({id:'e_rol',l:'Rol',t:'sel',o:opcRoles,ay:'Define qué puede hacer esta persona. Los roles los creas en Ajustes → Roles y permisos.'}, m.rol)}
+      ${campo({id:'e_rol',l:'Rol',t:'sel',o:opcRoles,ay:'Define qué puede hacer esta persona. Los roles los creas en Configuración → Roles y permisos.'}, m.rol)}
       ${campo({id:'e_pv',l:'Punto de venta (si este rol vende)',t:'sel',o:()=>(S.d.puntos_venta || []).filter(on).map(p => [p.id, p.nombre]),v:'Ninguno',ay:'El vendedor solo podrá vender en este punto de venta.'}, m.punto_venta_id)}
       ${campo({id:'e_reg',l:'Registro profesional (si este rol firma fórmulas)',ej:'RM 12345',ay:'Sale impreso en las fórmulas que firma.'}, m.registro_profesional || '')}
       <div class="btns"><button class="btn" data-a="x">Cancelar</button><button class="btn pri" data-a="eqact" data-p="${id}|">Guardar rol</button></div>
@@ -484,7 +484,7 @@ function vInicio() {
     <div class="sub" style="margin-top:6px">${sig ? `Paso ${P.indexOf(sig) + 1} de ${n} · ${hechos.length} ${hechos.length === 1 ? 'listo' : 'listos'}` : `Los ${n} pasos están listos`}${reqPend ? '' : ' · La configuración básica está completa'}</div></div>`;
   const GT = GUIA_TIPO[(S.emp || {}).tipo_negocio] || GUIA_TIPO.otro;
   const ruta = `<details class="hechos"><summary>🗺 Mi ruta de configuración · ${esc(GT.nombre)} (${n} pasos)</summary><ol class="pasos-h">${P.map(p => `<li${p === sig ? ' style="color:var(--gold,#e6c35c)"' : ''}>${p.ok ? '✓ ' : p === sig ? '→ ' : ''}${esc(p.t.replace(/ \((recomendado|opcional)\)/, ''))}${p.req ? '' : ' <span class="sub">· opcional</span>'}</li>`).join('')}</ol><div class="sub">Te mostramos un paso a la vez, en este orden, según lo que tu negocio usa.</div></details>`;
-  if (!sig) return barra + `<div class="ia" style="margin-top:14px"><b>✓ ¡Tu empresa está lista!</b><small class="ej">Ya puedes trabajar con el inventario. Cualquier paso lo puedes revisar más tarde en Ajustes.</small>
+  if (!sig) return barra + `<div class="ia" style="margin-top:14px"><b>✓ ¡Tu empresa está lista!</b><small class="ej">Ya puedes trabajar con el inventario. Cualquier paso lo puedes revisar más tarde en Configuración.</small>
     <div class="btns"><button class="btn pri" data-a="tab" data-p="hoy">Ir al Inicio</button></div></div>`;
   const prev = hechos.length ? `<details class="hechos"><summary>✓ ${hechos.length} ${hechos.length === 1 ? 'paso completado' : 'pasos completados'}</summary>${hechos.map(p => `<div class="bd"><span>✓ ${esc(p.t)}</span><button class="btn mini" data-a="paso" data-p="${p.id}">Revisar</button></div>`).join('')}</details>` : '';
   const quedan = P.length - hechos.length - 1;
@@ -573,7 +573,7 @@ function formEmpresa() {
   abrir(`<h2>Nueva empresa</h2>${campo({id:'m_nombre',l:'Nombre de la empresa',r:1,ej:'Lácteos del Valle S.A.S.'})}
     <div class="row">${campo({id:'m_nit',l:'NIT',ej:'900123456-7'})}${campo({id:'m_moneda',l:'Moneda',ej:'COP',x:'maxlength="3"'}, 'COP')}</div>
     ${campo({id:'m_tipo',l:'Tipo de negocio',t:'sel',o:()=>S.plantillas.map(p => [p.id, p.nombre]),r:1,ej:'Alimentos',ay:'Cargamos categorías, unidades y bodegas sugeridas. Luego puedes editarlo todo.'}, 'manufactura')}
-    <h2 style="margin-top:16px">Tus datos en tu Google Sheets (recomendado)</h2><div class="sub">Tu información se guarda en una hoja de cálculo que es tuya, en la cuenta de Google de tu empresa. Si prefieres hacerlo después, déjalo vacío: lo puedes conectar en Ajustes → Mis datos en Google.</div>
+    <h2 style="margin-top:16px">Tus datos en tu Google Sheets (recomendado)</h2><div class="sub">Tu información se guarda en una hoja de cálculo que es tuya, en la cuenta de Google de tu empresa. Si prefieres hacerlo después, déjalo vacío: lo puedes conectar en Configuración → Mis datos en Google.</div>
     ${pasosHoja()}${campo({id:'m_gmail',l:'Correo de Google de la empresa',ej:'contabilidad@miempresa.com'})}${campo({id:'m_hoja',l:'Enlace de tu hoja de Google',ej:'https://docs.google.com/spreadsheets/d/…'})}
     <div class="btns"><button class="btn" data-a="x">Cancelar</button><button class="btn pri" data-a="empcrear">Crear empresa</button></div>`);
 }
@@ -613,8 +613,18 @@ function cajaSugerencia(que) {
     <div class="btns"><button class="btn mini pri" data-a="plantusar" data-p="${que}">Usar estas sugerencias</button><button class="btn mini" data-a="plantelegir" data-p="${que}">Elegir cuáles</button></div>
     <small class="ej">Para empezar desde cero, créalas tú con el botón +. Todo se puede editar o eliminar después.</small></div>`;
 }
-const vCat = () => (S.sub === 'categorias' ? cajaSugerencia('categorias') : '') + `<div class="chips">${['categorias','unidades','proveedores','clientes', ...(usaPV() ? ['puntos_venta'] : [])].map(k => `<button class="chip ${S.sub === k ? 'on' : ''}" data-a="sub" data-p="${k}">${ENT[k].t}</button>`).join('')}</div>
-  <div class="sub">${esc(SUBDESC[S.sub])}</div>${S.sub === 'categorias' ? ayudaCategorias() : ''}${lista(ordenCats(S.sub), S.sub, 'Nada por aquí todavía. Toca + para agregar.')}`;
+/** Cada lista vive dentro de su entidad: categorías y unidades en Productos, proveedores en Compras, clientes y puntos de venta en Ventas. */
+const EMB = { productos: ['categorias', 'unidades'], compras: ['proveedores'], ventas: ['clientes', 'puntos_venta'] };
+const embDe = tab => (EMB[tab] || []).filter(k => (k !== 'puntos_venta' || usaPV()) && (adm() || ((k === 'proveedores' || k === 'clientes') && can('terceros_editar'))));
+const embActivo = tab => { const E = embDe(tab), c = (S.emb || {})[tab]; return E.includes(c) ? c : ''; };
+function vEntLista(k) {
+  return (k === 'categorias' ? cajaSugerencia('categorias') : '') + `<div class="sub" style="margin-top:8px">${esc(SUBDESC[k])}</div>${k === 'categorias' ? ayudaCategorias() : ''}${lista(ordenCats(k), k, 'Nada por aquí todavía. Toca + para agregar.')}`;
+}
+function conListas(tab, etiqueta, main) {
+  const E = embDe(tab); if (!E.length) return main();
+  const cur = embActivo(tab); S.sub = cur;
+  return `<div class="chips"><button class="chip ${cur ? '' : 'on'}" data-a="emb" data-p="${tab}|">${etiqueta}</button>${E.map(k => `<button class="chip ${cur === k ? 'on' : ''}" data-a="emb" data-p="${tab}|${k}">${ENT[k].t}</button>`).join('')}</div>` + (cur ? vEntLista(cur) : main());
+}
 function vBod() {
   const L = S.d.bodegas || [];
   return cajaSugerencia('bodegas') + L.map(b => `<button class="item ${on(b) ? '' : 'off'}" data-a="${['EN_TERCEROS', 'TRANSITO'].includes(b.finalidad) ? 'bodinfo' : 'editarbod'}" data-p="${esc(b.id)}"><span><b>${esc(b.nombre)}</b><div><span class="tag f">${esc(FINS[b.finalidad] || b.finalidad)}</span>${on(b) ? '' : '<span class="tag">Inactiva</span>'}</div>
@@ -756,18 +766,18 @@ function vAj() {
   const body = { func: vFunc, equipo: vEq, roles: vRoles, almacen: vAlmacen, plan: vPlan, vocab: vVocab, campos: vCampos, cuenta: vCuenta }[S.aj]();
   return `<div class="chips">${subs.map(([k, l]) => `<button class="chip ${S.aj === k ? 'on' : ''}" data-a="aj" data-p="${k}">${l}</button>`).join('')}</div>` + body;
 }
+const LEGADO = { categorias: 'productos', unidades: 'productos', proveedores: 'compras', clientes: 'ventas', puntos_venta: 'ventas' };   // dónde vive ahora cada lista
 const TABS = [['hoy','Inicio','Hoy en tu negocio','Lo que necesita tu atención y accesos rápidos.'],
   ['inicio','Inicio','Configuración inicial','Los pasos, en orden, para dejar tu empresa lista.'],
   ['inventario','Inventario','Inventario','Lo que tienes en cada bodega y sus movimientos.'],
-  ['ventas','Ventas','Ventas','Registra ventas por punto de venta, con devoluciones.'],
-  ['compras','Compras','Compras','Pide a tus proveedores y recibe la mercancía en la bodega.'],
+  ['ventas','Ventas','Ventas','Tus puntos de venta, tus clientes y tus ventas, con devoluciones.'],
+  ['compras','Compras','Compras','Tus proveedores, tus pedidos y la recepción de la mercancía en la bodega.'],
   ['produccion','Producción','Producción','Fabrica productos terminados con lo que tienes en bodega.'],
-  ['productos','Productos','Productos','Lo que compras, fabricas o vendes.'],
+  ['productos','Productos','Productos','Lo que compras, fabricas o vendes, con sus categorías y unidades de medida.'],
   ['bodegas','Bodegas','Bodegas','Los lugares donde guardas el inventario y las categorías que acepta cada uno.'],
-  ['catalogos','Catálogos','Catálogos','Listas base que usas al crear productos: categorías, unidades, proveedores y clientes.'],
-  ['ajustes','Ajustes','Ajustes','Cómo funciona tu empresa, tu equipo y tus campos propios.'],
-  ['mas','Más','Más opciones','Bodegas, catálogos, ajustes y la guía de configuración.']];
-const GRUPO_MAS = ['mas','productos','bodegas','catalogos','ajustes','inicio'];
+  ['ajustes','Configuración','Configuración de la empresa','Cómo funciona tu empresa, tus roles, tu equipo y tus campos propios.'],
+  ['mas','Más','Más opciones','Productos, bodegas, configuración y la guía paso a paso.']];
+const GRUPO_MAS = ['mas','productos','bodegas','ajustes','inicio'];
 const operativo = () => !adm() || basicoOk();
 const usaProd = () => (S.d.config || {}).usa_produccion === 'true';
 const puedeComprar = () => can('compras_crear');
@@ -777,13 +787,13 @@ const usaFormulas = () => (S.d.config || {}).usa_formulas === 'true';
 const navTabs = () => {
   if (!operativo()) { // configurando: cada pestaña aparece cuando llega su paso (o ya pasó)
     const P = pasos(), cur = P.findIndex(p => !p.ok), lim = cur < 0 ? P.length : cur, abre = id => { const i = P.findIndex(p => p.id === id); return i >= 0 && i <= lim; };
-    return [['inicio','Inicio'], ...(abre('productos') ? [['productos','Productos']] : []), ...(abre('bodegas') ? [['bodegas','Bodegas']] : []), ...(abre('unidades') ? [['catalogos','Catálogos']] : []), ['ajustes','Ajustes']];
+    return [['inicio','Inicio'], ...(abre('productos') ? [['productos','Productos']] : []), ...(abre('bodegas') ? [['bodegas','Bodegas']] : []), ...(abre('terceros') ? [['compras','Compras']] : []), ...(usaPV() && abre('pv') ? [['ventas','Ventas']] : []), ['ajustes','Configuración']];
   }
   const t = [['hoy', 'Inicio']];
   const A = avance();
   if (invChips().length && A.productos) t.push(['inventario', 'Inventario']);
-  if ((usaPV() && can('ventas_ver') && (A.pv || A.ventas)) || (usaFormulas() && can('formulas_ver'))) t.push(['ventas', usaPV() && can('ventas_ver') ? 'Ventas' : 'Fórmulas']);
-  if (can('compras_ver') && (A.proveedores || A.compras)) t.push(['compras', 'Compras']);
+  if ((usaPV() && can('ventas_ver')) || (usaFormulas() && can('formulas_ver'))) t.push(['ventas', usaPV() && can('ventas_ver') ? 'Ventas' : 'Fórmulas']);
+  if (can('compras_ver')) t.push(['compras', 'Compras']);
   if (usaProd() && can('prod_ver') && (A.recetas || A.prod)) t.push(['produccion', 'Producción']);
   t.push(['mas', 'Más']);
   return t;
@@ -800,10 +810,9 @@ const primeraTab = () => {
 };
 const puedeCargar = () => can('inv_inicial') && (S.d.config || {}).inv_inicial_cerrado !== 'true';
 function vMas() {
-  const it = [[adm() || canAny('inv_ver', 'productos_editar', 'compras_crear', 'prod_crear', 'ventas_crear', 'aj_crear'), 'productos', 'Productos', 'Lo que compras, fabricas o vendes'],
+  const it = [[adm() || canAny('inv_ver', 'productos_editar', 'compras_crear', 'prod_crear', 'ventas_crear', 'aj_crear'), 'productos', 'Productos', 'Lo que compras, fabricas o vendes, con sus categorías y unidades'],
     [adm() || can('inv_ver'), 'bodegas', 'Bodegas', 'Dónde guardas el inventario'],
-    [adm() || can('terceros_editar'), 'catalogos', 'Catálogos', 'Categorías, unidades, proveedores y clientes'],
-    [true, 'ajustes', adm() ? 'Ajustes' : 'Mi cuenta', adm() ? 'Funcionamiento, roles, equipo y campos propios' : 'Tu firma, tu sesión y cómo instalar la app'],
+    [true, 'ajustes', adm() ? 'Configuración' : 'Mi cuenta', adm() ? 'Funcionamiento, roles, equipo y campos propios' : 'Tu firma, tu sesión y cómo instalar la app'],
     [adm(), 'inicio', 'Configuración inicial', 'Guía paso a paso']].filter(x => x[0]).map(x => x.slice(1));
   return it.map(([k, t, d]) => `<button class="item" data-a="tab" data-p="${k}"><span><b>${t}</b><div class="sub">${d}</div></span><span class="sub">›</span></button>`).join('') + '<div class="btns"><button class="btn" data-a="salir">Cerrar sesión</button></div>';
 }
@@ -822,12 +831,12 @@ function cardConfig() {
   return `<div class="ia"><b>Configuración: ${P.filter(p => p.ok).length} de ${P.length} pasos listos</b><small class="ej">Siguiente: ${esc(sig.t)}</small>
     <div class="btns"><button class="btn mini pri" data-a="tab" data-p="inicio">Continuar configurando</button></div></div>`;
 }
-const ICO_NAV = { inicio:'🧭', hoy:'🏠', inventario:'📦', ventas:'🛒', compras:'📥', produccion:'🏭', mas:'☰', catalogos:'📚', bodegas:'🏬', productos:'🏷️', ajustes:'⚙️' };
+const ICO_NAV = { inicio:'🧭', hoy:'🏠', inventario:'📦', ventas:'🛒', compras:'📥', produccion:'🏭', mas:'☰', bodegas:'🏬', productos:'🏷️', ajustes:'⚙️' };
 function vShell() {
   const nav = navTabs(); let T = TABS.find(t => t[0] === S.tab) || TABS.find(t => t[0] === nav[0][0]);
   if (T[0] === 'ventas' && !(usaPV() && can('ventas_ver'))) T = ['ventas', 'Fórmulas', 'Fórmulas', 'Las fórmulas de tus pacientes y cuánto falta por dispensar.'];
-  const body = { inicio: vInicio, hoy: vHoy, inventario: vInv, ventas: vVentas, compras: vCompras, produccion: vProduccion, productos: vProd, bodegas: vBod, catalogos: vCat, ajustes: vAj, mas: vMas }[T[0]]();
-  const fab = (T[0] === 'productos' && can('productos_editar')) || (T[0] === 'catalogos' && puedeEditarEnt(S.sub)) || (adm() && (T[0] === 'bodegas' || (T[0] === 'ajustes' && !['func', 'roles', 'cuenta', 'almacen', 'vocab', 'plan'].includes(S.aj)))) || (T[0] === 'inventario' && fabInv()) || (T[0] === 'ventas' && (S.vsub === 'formulas' ? can('formulas_crear') : puedeVender())) || (T[0] === 'compras' && puedeComprar()) || (T[0] === 'produccion' && puedeProducir());
+  const body = { inicio: vInicio, hoy: vHoy, inventario: vInv, ventas: vVentas, compras: () => conListas('compras', 'Compras', vCompras), produccion: vProduccion, productos: () => conListas('productos', 'Productos', vProd), bodegas: vBod, ajustes: vAj, mas: vMas }[T[0]]();
+  const fab = (T[0] === 'productos' && (embActivo('productos') ? puedeEditarEnt(embActivo('productos')) : can('productos_editar'))) || (adm() && (T[0] === 'bodegas' || (T[0] === 'ajustes' && !['func', 'roles', 'cuenta', 'almacen', 'vocab', 'plan'].includes(S.aj)))) || (T[0] === 'inventario' && fabInv()) || (T[0] === 'ventas' && (embActivo('ventas') ? puedeEditarEnt(embActivo('ventas')) : S.vsub === 'formulas' ? can('formulas_crear') : puedeVender())) || (T[0] === 'compras' && (embActivo('compras') ? puedeEditarEnt(embActivo('compras')) : puedeComprar())) || (T[0] === 'produccion' && puedeProducir());
   const activo = k => operativo() && k === 'mas' ? GRUPO_MAS.includes(T[0]) : T[0] === k;
   return `<div class="app"><header><div class="top"><img class="marca-hd" src="alotar-marca.jpg" alt="ALOTAR Inventory System" width="46" height="46"><div class="tit"><h1>${esc(T[2])}</h1><div class="sub">${S.logo ? `<img class="elogo" src="${esc(S.logo)}" alt="">` : ''}${esc(S.emp.nombre)}<span class="desc"> · ${esc(T[3])}</span></div></div><span class="rfs"><button class="rf camp" data-a="campana" aria-label="Avisos${nSin() ? ' (' + nSin() + ' sin leer)' : ''}" title="Avisos">🔔${nSin() ? `<i class="pt">${nSin() > 9 ? '9+' : nSin()}</i>` : ''}</button><button class="rf" data-a="refrescar" aria-label="Actualizar datos" title="Actualizar datos">↻</button></span></div><div class="meta">${quienSoy()}${bannerPlan()}</div></header><main>${franjaPaso()}${body}</main></div>
     ${fab && !planVencido() ? '<button class="fab" data-a="nuevo" aria-label="Nuevo">+</button>' : ''}
@@ -1213,7 +1222,7 @@ function vSiguiente() {
   if (usaPV() && !A.pv && ter) L.push(['Crea tu primer punto de venta', 'Cada caja o tienda descuenta el inventario de una bodega. Sin uno no podrás registrar ventas.', 'catalogos|puntos_venta', 'Crear punto de venta']);
   if (!A.proveedores && ter && (can('compras_crear') || adm_)) L.push(['Registra tu primer proveedor', 'Lo necesitas para hacer órdenes de compra y recibir mercancía en tus bodegas.', 'catalogos|proveedores', 'Agregar proveedor']);
   if (usaProd() && !A.recetas && ed) L.push(['Crea tu primer producto terminado con su composición', 'Productos → + → Producto terminado → «¿De qué está hecho?». Con eso podrás fabricar y ver el panel de producción.', 'productos', 'Ir a Productos']);
-  if (usaFormulas() && !A.clientes && ter) L.push(['Registra a tu primer paciente', 'Las fórmulas se hacen a nombre de un paciente (Catálogos → Clientes).', 'catalogos|clientes', 'Agregar paciente']);
+  if (usaFormulas() && !A.clientes && ter) L.push(['Registra a tu primer paciente', 'Las fórmulas se hacen a nombre de un paciente (Ventas → Clientes).', 'catalogos|clientes', 'Agregar paciente']);
   if (A.stock && !A.minimos && ed) L.push(['Define el stock mínimo de tus productos', 'Así el sistema te avisa a tiempo cuando algo se esté acabando.', 'productos', 'Ir a Productos']);
   if (adm_ && !A.equipo) L.push(['Invita a tu equipo', 'Cada persona entra con su cuenta y ve solo lo que le corresponde según su rol.', 'ajustes|equipo', 'Invitar']);
   return L.slice(0, 2).map(x => `<div class="ia"><b>${esc(x[0])}</b><small class="ej">${esc(x[1])}</small><div class="btns"><button class="btn mini" data-a="ir" data-p="${x[2]}">${esc(x[3])}</button></div></div>`).join('');
@@ -1289,7 +1298,7 @@ function vCompras() {
     : vacio('compras', L0, 'Todavía no hay compras. Toca + para pedirle a un proveedor.'));
 }
 function formCompra(pidPre, cantPre) {
-  if (!(S.d.proveedores || []).some(on)) return toast('Primero crea un proveedor en Catálogos → Proveedores.', true);
+  if (!(S.d.proveedores || []).some(on)) return toast('Primero crea un proveedor en Compras → Proveedores.', true);
   if (!(S.d.bodegas || []).some(on)) return toast('Primero crea una bodega.', true);
   S.fil.oc = [pidPre ? { producto_id: pidPre, cantidad: cantPre } : {}];
   const conAprob = (S.d.config || {}).aprobar_compras === 'true';
@@ -1381,7 +1390,7 @@ function formOP(pidPre, cantPre) {
   if (!pts.length) return toast('Primero crea un producto terminado con su composición: Productos → + → Producto terminado → «¿De qué está hecho?».', true);
   abrir(`<h2>Nueva orden de producción</h2><div class="sub">Calculamos los materiales con la composición del producto. ${can('prod_aprobar') ? 'Después de crearla podrás aprobarla enseguida.' : 'Un administrador debe aprobar la solicitud de materiales antes de despachar.'}</div>
     ${campo({ id:'pr_mod', l:'¿Quién lo fabrica?', t:'sel', o:() => [['PROPIA', 'Nosotros, en nuestra planta'], ['MAQUILA', 'Una empresa externa (maquila)']], ay:'Con maquila, le enviamos los ingredientes e insumos al maquilador y llevamos el control de lo que usa, devuelve y entrega.' }, 'PROPIA')}
-    <div id="mq" style="display:none">${campo({ id:'pr_ter', l:'Empresa externa (maquilador)', t:'sel', o:() => (S.d.proveedores || []).filter(x => on(x) && x.maquilador).map(x => [x.id, x.nombre]), ej:'Empaques y Maquilas SAS', ay:'Si no aparece, créala en Catálogos → Proveedores y marca «Presta servicio de maquila».' })}
+    <div id="mq" style="display:none">${campo({ id:'pr_ter', l:'Empresa externa (maquilador)', t:'sel', o:() => (S.d.proveedores || []).filter(x => on(x) && x.maquilador).map(x => [x.id, x.nombre]), ej:'Empaques y Maquilas SAS', ay:'Si no aparece, créala en Listas → Proveedores y marca «Presta servicio de maquila».' })}
       ${campo({ id:'pr_cs', l:'Costo del servicio (total)', t:'num', ej:'50000', ay:'Opcional: lo puedes ajustar al recibir el producto. Se suma al costo del producto.' })}</div>
     ${campo({ id:'pr_prod', l:'¿Qué vas a fabricar?', t:'sel', o:() => pts.map(p => [p.id, p.nombre]), r:1, ej:'Pan' })}
     ${campo({ id:'pr_cant', l:'Cantidad a fabricar', t:'num', r:1, ej:'20' })}
@@ -1525,12 +1534,14 @@ COLS.vt = [{ k:'producto_id', l:'Producto', t:'sel', o:vtOpts }, { k:'cantidad',
 
 /** Pestaña Ventas: si la empresa usa fórmulas, se divide en «Ventas» y «Fórmulas». */
 function vVentas() {
-  const conF = usaFormulas() && can('formulas_ver'), conV = usaPV() && can('ventas_ver') && (avance().pv || avance().ventas);
-  if (!conF) return vVentasLista();
-  if (!conV) S.vsub = 'formulas';
-  const sub = S.vsub === 'formulas' ? 'formulas' : 'ventas';
-  const nAb = ((S.d.formulas || {}).items || []).filter(f => ['PENDIENTE', 'PARCIAL'].includes(f.estado)).length;
-  return `<div class="chips">${conV ? `<button class="chip ${sub === 'ventas' ? 'on' : ''}" data-a="vsub" data-p="ventas">Ventas</button>` : ''}<button class="chip ${sub === 'formulas' ? 'on' : ''}" data-a="vsub" data-p="formulas">Fórmulas${nAb ? ' (' + nAb + ')' : ''}</button></div>` + (sub === 'formulas' ? vFormulas() : vVentasLista());
+  const conF = usaFormulas() && can('formulas_ver'), conV = usaPV() && can('ventas_ver'), E = embDe('ventas'), cur = embActivo('ventas');
+  if (!conF && !E.length) return vVentasLista();
+  if (!conV) S.vsub = 'formulas'; else if (!conF) S.vsub = 'ventas';
+  S.sub = cur;
+  const sub = S.vsub === 'formulas' ? 'formulas' : 'ventas', nAb = ((S.d.formulas || {}).items || []).filter(f => ['PENDIENTE', 'PARCIAL'].includes(f.estado)).length;
+  const on_ = k => (!cur && sub === k) ? 'on' : '';
+  const chips = `<div class="chips">${conV ? `<button class="chip ${on_('ventas')}" data-a="vsub" data-p="ventas">Ventas</button>` : ''}${conF ? `<button class="chip ${on_('formulas')}" data-a="vsub" data-p="formulas">Fórmulas${nAb ? ' (' + nAb + ')' : ''}</button>` : ''}${E.map(k => `<button class="chip ${cur === k ? 'on' : ''}" data-a="emb" data-p="ventas|${k}">${ENT[k].t}</button>`).join('')}</div>`;
+  return chips + (cur ? vEntLista(cur) : sub === 'formulas' ? vFormulas() : vVentasLista());
 }
 function vVentasLista() {
   const L0 = S.d.ventas || [], L = aplicaFlt('ventas', L0);
@@ -1540,7 +1551,7 @@ function vVentasLista() {
     : vacio('ventas', L0, 'Todavía no hay ventas. Toca + para registrar la primera.'));
 }
 function formVenta(fid) {
-  if (!pvActivos().length) return toast('Primero crea un punto de venta en Más → Catálogos → Puntos de venta.', true);
+  if (!pvActivos().length) return toast('Primero crea un punto de venta en Ventas → Puntos de venta.', true);
   const fo = fid ? ((S.d.formulas || {}).items || []).find(x => x.id === fid) : null; S.vtFormula = fo ? fo.id : '';
   S.fil.vt = fo ? fo.detalle.filter(l => l.pendiente > 0).map(l => ({ producto_id: l.producto_id, cantidad: l.pendiente, precio: ((S.d.productos || []).find(p => p.id === l.producto_id) || {}).precio })) : [{}];
   abrir(`<h2>${fo ? 'Dispensar fórmula ' + esc(fo.numero) : 'Nueva venta'}</h2>
@@ -1600,13 +1611,13 @@ function foTotal() {
 }
 ['input', 'change', 'click'].forEach(ev => document.addEventListener(ev, () => { if ($('#fo_total')) setTimeout(foTotal, 0); }));
 function formFormula() {
-  if (!(S.d.clientes || []).some(on)) return toast('Primero crea al paciente en Más → Catálogos → Clientes.', true);
+  if (!(S.d.clientes || []).some(on)) return toast('Primero crea al paciente en Ventas → Clientes.', true);
   S.fil.fo = [{}]; const dias = (S.d.config || {}).formula_vigencia_dias || 30;
   const firma = can('formulas_emitir'), profs = (S.d.formulas || {}).profesionales || [];
-  if (!firma && !profs.length) return toast('Aún no hay un profesional que pueda firmar. Pídele al administrador que agregue uno en Ajustes → Equipo (rol Profesional de salud).', true);
+  if (!firma && !profs.length) return toast('Aún no hay un profesional que pueda firmar. Pídele al administrador que agregue uno en Configuración → Equipo (rol Profesional de salud).', true);
   abrir(`<h2>${firma ? 'Nueva fórmula' : 'Preparar fórmula'}</h2><div class="sub">La fórmula no descuenta inventario: se va dispensando cuando el paciente compra (todo o por partes).${firma ? '' : ' Quedará como borrador a nombre del profesional que elijas; solo vale cuando él la firme.'}</div>
     ${firma ? '' : campo({ id:'fo_med', l:'Profesional que firmará', t:'sel', o:() => profs.map(x => [x.id, x.nombre + (x.registro ? ' · ' + x.registro : '')]), r:1, ej:'Dr. Luis Pérez' }, profs.length === 1 ? profs[0].id : '')}
-    ${campo({ id:'fo_cli', l:'Paciente', t:'sel', o:() => (S.d.clientes || []).filter(on).map(c => [c.id, c.nombre + (c.nit ? ' · ' + c.nit : '') + (c.categoria_paciente ? ' · ' + c.categoria_paciente : '')]), r:1, ej:'Juan Pérez', ay:'Los pacientes son los clientes. Si no está, créalo en Catálogos → Clientes.' })}
+    ${campo({ id:'fo_cli', l:'Paciente', t:'sel', o:() => (S.d.clientes || []).filter(on).map(c => [c.id, c.nombre + (c.nit ? ' · ' + c.nit : '') + (c.categoria_paciente ? ' · ' + c.categoria_paciente : '')]), r:1, ej:'Juan Pérez', ay:'Los pacientes son los clientes. Si no está, créalo en Listas → Clientes.' })}
     <small class="ej" id="fo_catinfo"></small>
     <h2 style="margin-top:16px">Productos formulados</h2><small class="ej">Si el producto tiene posología, la dosis y la cantidad se completan según la categoría del paciente; puedes cambiarlas.</small><div id="fil_fo">${filasHTML('fo')}</div><button type="button" class="btn mini" data-a="filaadd" data-p="fo" style="margin-top:8px">+ Agregar producto</button>
     ${conValores() ? '<div id="fo_total" class="ia" style="margin-top:12px"></div>' : ''}
@@ -1849,7 +1860,8 @@ async function entrar(e) {
   S.tab = primeraTab(); S.aj = 'func'; cerrar(); render();
   if (S.avisoServ) toast('El servidor está desactualizado: ' + S.avisoServ, true);
 }
-function ir([tab, sub]) { S.tab = tab; if (tab === 'ventas' && sub) S.vsub = sub; if (tab === 'produccion' && sub) S.prodVista = sub; if (tab === 'inventario' && sub) S.inv = sub; if (tab === 'catalogos' && sub) S.sub = sub; if (tab === 'ajustes') S.aj = sub || 'func'; render(); }
+function ir([tab, sub]) { if (tab === 'catalogos') { tab = LEGADO[sub] || 'productos'; }
+  S.emb = S.emb || {}; if (sub && (EMB[tab] || []).includes(sub)) S.emb[tab] = sub; else if (tab === 'productos' || tab === 'compras') S.emb[tab] = ''; S.tab = tab; if (tab === 'ventas' && sub) S.vsub = sub; if (tab === 'produccion' && sub) S.prodVista = sub; if (tab === 'inventario' && sub) S.inv = sub; if (tab === 'ajustes') S.aj = sub || 'func'; render(); }
 
 /* ===== Fase 5: documentos (ver, PDF, compartir) y reportes ===== */
 const nf = (n, dec) => Number(n || 0).toLocaleString('es-CO', { maximumFractionDigits: dec === undefined ? 4 : dec });
@@ -2071,6 +2083,7 @@ document.addEventListener('click', e => {
     else if (a === 'paso') { const P = pasos(); S.pasoActivo = p; ir(P.find(x => x.id === p).go); }
     else if (a === 'crear') { if (p === 'productos') formTipoProd(); else if (p === 'bodegas') formBod(); else formEnt(p); }
     else if (a === 'marcar') { await api('config.guardar', { clave: p, valor: 'true' }); await recargarConfig(); render(); }
+    else if (a === 'nuevo' && embActivo(S.tab)) formEnt(embActivo(S.tab));
     else if (a === 'nuevo') {
       if (S.tab === 'ventas') S.vsub === 'formulas' ? formFormula() : formVenta();
       else if (S.tab === 'inventario') S.inv === 'tr' ? formTraslado() : S.inv === 'aj' ? formAjuste() : formStockIni();
@@ -2115,7 +2128,8 @@ document.addEventListener('click', e => {
     }
     else if (a === 'logoquitar') { await api('logo.guardar', { imagen: '' }); S.logo = ''; render(); toast('Logo quitado'); }
     else if (a === 'cfgtxt') { const [k, id] = p.split('|'); await api('config.guardar', { clave: k, valor: val(id) }); await marcarPaso('paso_formulas'); await recargarConfig(); render(); toast('Guardado'); }
-    else if (a === 'vsub') { S.vsub = p; render(); }
+    else if (a === 'vsub') { S.vsub = p; (S.emb = S.emb || {}).ventas = ''; render(); }
+    else if (a === 'emb') { (S.emb = S.emb || {})[p1] = p2; render(); }
     else if (a === 'fordet') forDet(p);
     else if (a === 'fordisp') formVenta(p);
     else if (a === 'vtformula') {
