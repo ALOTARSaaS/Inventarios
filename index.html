@@ -65,6 +65,12 @@ svg.barras{width:100%;max-width:300px;height:auto}.bcprev{background:#fff;border
 .scanbox{display:flex;gap:8px;width:100%;max-width:420px}.scanbox input{flex:1}.scanbox .btn{width:auto;margin:0}
 .etq{display:inline-block;width:200px;border:1px dashed #888;padding:6px;margin:3px;text-align:center;background:#fff;color:#000;font:12px system-ui;vertical-align:top;page-break-inside:avoid}.etq b{display:block;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #etq{display:none}
+/* Escritorio y tableta: más ancho, acciones en tres columnas y ventanas centradas */
+@media (min-width:900px){#app{max-width:960px}nav{max-width:960px}.fabbar>div{max-width:960px;padding:0 32px}header{padding:18px 32px 8px}main{padding:6px 32px 120px}
+ .acts{grid-template-columns:repeat(3,1fr)}.act.main{grid-column:span 3}.act{min-height:110px}
+ .sheet{align-items:center}.sheet>div{max-width:580px;border-radius:24px;padding:24px}.row .card.kpi{padding:18px}
+ #lst .li{padding:14px 4px}h1{font-size:30px}}
+@media (min-width:600px) and (max-width:899px){#app{max-width:640px}nav{max-width:640px}.fabbar>div{max-width:640px}.sheet>div{max-width:560px}}
 @media print{body.imp-etq>*:not(#etq){display:none!important}body.imp-etq #etq{display:block!important}body.imp-etq{background:#fff}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style></head>
