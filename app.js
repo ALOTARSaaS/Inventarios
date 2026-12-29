@@ -195,18 +195,18 @@ const ENT = {
        {k:'telefono',l:'Teléfono',ej:'3109876543'},{k:'email',l:'Correo',ej:'compras@elahorro.com'},{k:'direccion',l:'Dirección',ej:'Calle 45 # 12-30, Medellín'}] },
   productos: { t:'Productos', s:'producto', ti:r=>r.nombre,
     su:r=>r.sku + ' · ' + nom('categorias', r.categoria_id) + (r.subcategoria_id ? ' › ' + nom('categorias', r.subcategoria_id) : ''),
-    f:[{k:'sku',l:'SKU (código interno)',r:1,ej:'LEC-001',ay:'No se puede repetir en dos productos.'},
-       {k:'nombre',l:'Nombre',r:1,ej:'Leche entera 1 L'},
+    f:[{k:'nombre',l:'Nombre',r:1,ej:'Leche entera 1 L',x:'autocomplete="off" maxlength="120"'},
+       {k:'sku',l:'SKU (código interno)',r:1,ej:'LEC-001',ay:'Se sugiere solo a partir del nombre; puedes cambiarlo. No se puede repetir en dos productos.',x:'autocomplete="off" autocapitalize="characters" maxlength="40"'},
        {k:'tipo',l:'Tipo de producto',t:'sel',o:()=>Object.entries(TIPOS),r:1,ej:'Insumo',ay:'Insumo: apoya el trabajo. Ingrediente: entra en la receta. Producto terminado: lo fabricas. Reventa: lo compras hecho.'},
        {k:'categoria_id',l:'Categoría',t:'sel',o:()=>catsPara(S.tipoSel),r:1,ej:'Alimentos',ay:'Obligatoria. Solo aparecen las categorías que guardan este tipo de producto. Define en qué bodegas se puede guardar.'},
        {k:'subcategoria_id',l:'Subcategoría',t:'sel',o:()=>subsDe(S.catSel),v:'— ninguna —',ej:'Lácteos',ay:'Opcional.'},
        {k:'unidad_id',l:'Unidad de medida',t:'sel',o:()=>(S.d.unidades || []).filter(on).map(x => [x.id, x.nombre]),r:1,ej:'Litro'},
        {k:'costo_promedio',l:'Costo por unidad',t:'num',ej:'2800',ay:'Lo que te cuesta cada unidad, sin puntos ni comas.'},
-       {k:'precio',l:'Precio de venta',t:'num',ej:'3500',ay:'Solo si lo vendes. Ingredientes e insumos pueden quedar en 0.'},
+       {k:'precio',l:'Precio de venta',t:'num',ej:'3500',ay:'Lo que cobras por cada unidad.'},
        {k:'stock_minimo',l:'Stock mínimo',t:'num',ej:'20',ay:'Cuando baje de esta cantidad, el sistema te avisará.'},
        {k:'maneja_lote',l:'Maneja lote',t:'chk',ay:'Actívalo si necesitas saber de qué lote viene cada unidad.'},
-       {k:'maneja_vencimiento',l:'Maneja vencimiento',t:'chk',ay:'Actívalo si el producto tiene fecha de vencimiento.'},
-       {k:'codigo_barras',l:'Código de barras',ej:'7701234567890'}] }
+       {k:'maneja_vencimiento',l:'Maneja vencimiento',t:'chk',ay:'Actívalo si el producto tiene fecha de vencimiento (también controlará el lote).'},
+       {k:'codigo_barras',l:'Código de barras',ej:'7701234567890',ay:'Opcional. Si tu producto ya trae uno, escríbelo o léelo con un lector.',x:'inputmode="numeric" autocomplete="off" maxlength="30"'}] }
 };
 
 /** Paso 1 al crear un producto: ¿qué es? Se explica cada opción con un ejemplo. */
@@ -226,16 +226,24 @@ function formTipoProd() {
 const bloqueTipos = r => { const sel = String(r.tipos || '').split(','); return `<label style="margin-top:16px">¿Qué tipos de producto guarda esta categoría?</label>` +
   Object.keys(TIPO_INFO).map(t => `<label class="chk"><input type="checkbox" class="ct" value="${t}" ${sel.includes(t) ? 'checked' : ''}><span>${esc(TIPOS[t])}<small class="ej">Ej.: ${esc(TIPO_INFO[t].ej)}</small></span></label>`).join('') +
   `<small class="ej">Ej.: la categoría «Insumos» solo guarda insumos. Si no marcas ninguno, acepta todos los tipos. Aplica a categorías principales.</small>`; };
+/** Campos del producto agrupados en secciones: lo básico, costo y precio, y control de existencias. */
+function camposProd(E, r, sinTipo) {
+  const F = k => { const f = E.f.find(x => x.k === k); return f ? campo(f, r[k]) : ''; }, H = t => `<h3 class="sec">${t}</h3>`;
+  return H('Datos básicos') + F('nombre') + F('sku') + (sinTipo ? '' : F('tipo')) + F('categoria_id') + F('subcategoria_id') + F('unidad_id') + F('codigo_barras') +
+    H('Costo y precio') + `<div class="row">${F('costo_promedio')}${F('precio')}</div><div id="mg" class="sub"></div>` +
+    H('Control de existencias') + F('stock_minimo') + `<div id="ctl_lote">${F('maneja_lote')}</div><div id="ctl_venc">${F('maneja_vencimiento')}</div>`;
+}
 function camposForm(ent, E, r, id, tipoPre) {
   const todos = E.f.map(f => campo(f, r[f.k])).join('') + (ent === 'clientes' && usaFormulas() ? campo({ k:'categoria_paciente', l:'Categoría de paciente', t:'sel', o:() => catsPac().map(c => [c, c]), v:'Sin categoría', ej:'Adulto', ay:'Define la posología sugerida al formular. Las categorías se editan en Configuración → Funcionalidades.' }, r.categoria_paciente) : '');
   if (ent === 'categorias') return todos + bloqueTipos(r);
+  if (ent === 'productos' && (id || !tipoPre)) return camposProd(E, r, false);
   if (ent !== 'productos' || id || !tipoPre) return todos;
   const info = TIPO_INFO[r.tipo], sin = !catsPara(r.tipo).length;
   return `<div class="pill"><span class="tag f">${esc(TIPOS[r.tipo])}</span><small class="ej">${esc(info.d)}</small><button type="button" class="link" data-a="cambiartipo">Cambiar tipo</button></div>
     <input type="hidden" id="f_tipo" value="${esc(r.tipo)}">` +
     (sin ? `<div class="ia"><b>No tienes una categoría para «${esc(TIPOS[r.tipo])}»</b><small class="ej">Créala ahora; después podrás editarla en Productos → Categorías.</small>
       ${campo({id:'cr_nombre',l:'Nombre de la categoría',ej:NOMCAT[r.tipo]}, NOMCAT[r.tipo])}<div class="btns"><button type="button" class="btn mini" data-a="catrapida" data-p="${r.tipo}">Crear categoría</button></div></div>` : '') +
-    E.f.filter(f => f.k !== 'tipo').map(f => campo(f, r[f.k])).join('');
+    camposProd(E, r, true);
 }
 
 /** Crear lo que falte sin salir del formulario: junto a cada lista aparece «＋ Crear …» con un mini formulario. */
@@ -299,6 +307,41 @@ let qcPend = false;
 new MutationObserver(() => { if (qcPend || !document.querySelector('#sheet select')) return; qcPend = true; requestAnimationFrame(() => { qcPend = false; crearRapidaUI(); }); }).observe(document.body, { childList: true, subtree: true });
 /** Agrega la opción recién creada a la lista y la deja elegida, sin tocar lo demás que ya escribiste. */
 function agregarOpc(id, valor, texto) { const el = $('#' + id); if (!el) return; const fin = el.querySelector('option[value="__nuevo__"]'), op = `<option value="${esc(valor)}">${esc(texto)}</option>`; if (fin) fin.insertAdjacentHTML('beforebegin', op); else el.insertAdjacentHTML('beforeend', op); el.value = valor; el.dispatchEvent(new Event('change', { bubbles: true })); }
+/** Muestra solo lo que aplica al producto: precio según el tipo, lote/vencimiento según la empresa, margen, SKU y unidad. */
+function ajustarProd(ini) {
+  if (!$('#f_nombre') || !$('#f_tipo')) return;
+  const tipo = val('f_tipo'), cf = S.d.config || {}, ed = !!S.editId, ver = (id, v) => { const e = $(id); if (e) e.style.display = v ? '' : 'none'; };
+  const vende = tipo === 'PRODUCTO_TERMINADO' || tipo === 'REVENTA' || Number(val('f_precio')) > 0;
+  const pl = $('#f_precio'); if (pl && pl.closest('label')) pl.closest('label').style.display = vende ? '' : 'none';
+  const cl = $('#f_costo_promedio'); if (cl && cl.closest('label')) { const ay = cl.closest('label').querySelector('small.ej'); if (ay && ini) ay.dataset.base = ay.textContent; if (ay && ay.dataset.base) ay.textContent = tipo === 'PRODUCTO_TERMINADO' ? 'Si lo fabricas, el costo real sale de la receta y de cada producción. Aquí puedes dejar uno de referencia.' : ay.dataset.base; }
+  const loteOn = cf.usa_lotes === 'true' || cf.usa_vencimientos === 'true' || val('f_maneja_lote') || val('f_maneja_vencimiento'), vencOn = cf.usa_vencimientos === 'true' || val('f_maneja_vencimiento');
+  ver('#ctl_lote', loteOn); ver('#ctl_venc', vencOn);
+  if (val('f_maneja_vencimiento') && $('#f_maneja_lote') && !val('f_maneja_lote')) $('#f_maneja_lote').checked = true; // un producto que vence necesita lote
+  const lt = val('f_maneja_lote') || val('f_maneja_vencimiento'), vt = val('f_maneja_vencimiento');
+  ver('#si_lw', lt); ver('#si_vw', vt);
+  const c = Number(val('f_costo_promedio')), p = Number(val('f_precio')), m = $('#mg');
+  if (m) m.innerHTML = vende && p > 0 && c > 0 ? (p < c ? `<b style="color:var(--bad,#e07070)">⚠ El precio es menor que el costo: perderías ${fmt(c - p)} ${moneda()} por unidad.</b>` : `Ganancia por unidad: <b>${fmt(p - c)} ${moneda()}</b> (${Math.round((p - c) / p * 100)} % del precio).`) : '';
+  const u = (S.d.unidades || []).find(x => x.id === val('f_unidad_id')), sm = $('#f_stock_minimo');
+  if (sm && sm.closest('label')) { const ay = sm.closest('label').querySelector('small.ej'); if (ay) ay.textContent = 'Cuando baje de esta cantidad' + (u ? ' (en ' + u.nombre.toLowerCase() + ')' : '') + ', el sistema te avisará.'; }
+  if (cl && u && cl.closest('label')) { const t = cl.closest('label').firstChild; if (t && t.nodeType === 3) t.textContent = 'Costo por ' + u.nombre.toLowerCase(); }
+  const sku = val('f_sku').trim().toUpperCase(), sw = $('#skuw'), se = $('#f_sku');
+  if (se && !$('#skuw')) se.closest('label').insertAdjacentHTML('afterend', '<div id="skuw" class="sub"></div>');
+  const dup = sku && (S.d.productos || []).find(x => String(x.sku).toUpperCase() === sku && x.id !== S.editId);
+  if ($('#skuw')) $('#skuw').innerHTML = dup ? `<b style="color:var(--bad,#e07070)">⚠ Ese SKU ya lo usa «${esc(dup.nombre)}». Escribe otro.</b>` : '';
+}
+/** Rellena el SKU solo mientras la persona no lo haya escrito a mano. */
+function autoSku() {
+  const se = $('#f_sku'), nombre = val('f_nombre').trim(); if (!se || S.editId || se.dataset.manual === '1') return;
+  if (nombre.length < 3) { se.value = ''; return; }
+  const pre = norm(nombre).replace(/[^a-z0-9]/g, '').slice(0, 3).toUpperCase().padEnd(3, 'X');
+  const n = Math.max(0, ...(S.d.productos || []).map(p => String(p.sku).toUpperCase()).filter(x => x.startsWith(pre + '-')).map(x => parseInt(x.split('-')[1], 10) || 0)) + 1;
+  se.value = pre + '-' + String(n).padStart(3, '0');
+}
+document.addEventListener('input', e => { const t = e.target; if (!t.id || !$('#f_tipo') || !t.closest || !t.closest('#sheet')) return;
+  if (t.id === 'f_sku') t.dataset.manual = t.value ? '1' : '';
+  if (t.id === 'f_nombre') autoSku();
+  if (/^f_(nombre|sku|precio|costo_promedio)$/.test(t.id)) ajustarProd(); });
+document.addEventListener('change', e => { const t = e.target; if (t.id && /^f_(tipo|unidad_id|maneja_lote|maneja_vencimiento)$/.test(t.id) && $('#f_nombre')) ajustarProd(); });
 /** Debajo de «Categoría» del producto: en qué bodegas podrá guardarse (o aviso si ninguna la acepta). */
 function hintCat() {
   const sel = $('#f_categoria_id'); if (!sel) return;
@@ -328,7 +371,7 @@ function formEnt(ent, id, tipoPre) {
     ${extraForm(ent)}${defsDe(ent).map(c => campo(defCampo(c), ex[c.clave])).join('')}
     <div class="btns"><button class="btn" data-a="x">Cancelar</button><button class="btn pri" data-a="guardar" data-p="${ent}|${id || ''}">Guardar</button></div>
     ${id ? `<button class="link" data-a="estado" data-p="${ent}|${id}|${on(r) ? 0 : 1}">${on(r) ? 'Desactivar' : 'Activar'} ${E.s}</button><button type="button" class="link peligro" data-a="eliminar" data-p="${ent}|${id}">Eliminar ${E.s}</button>` : ''}`);
-  if (ent === 'productos') hintCat();
+  if (ent === 'productos') { hintCat(); ajustarProd(true); }
 }
 async function guardarEnt(ent, id) {
   const reg = { id: id || undefined }, extra = {};
@@ -1211,7 +1254,7 @@ function bloquesProd(r, id) {
     : `<h2 style="margin-top:20px">Stock inicial (opcional)</h2><small class="ej">Si ya tienes unidades de este producto, regístralas aquí: desde esta cantidad empieza el control.</small>
     <label>Bodega donde está<select id="si_bod"><option value="">— elige —</option>${opc(op, op.length === 1 ? op[0][0] : '')}</select><small class="ej">Solo aparecen las bodegas que guardan la categoría del producto.</small></label>
     <div class="row">${campo({ id:'si_cant', l:'Cantidad', t:'num', ej:'100' })}${campo({ id:'si_costo', l:'Costo por unidad', t:'num', ej:'2800' })}</div>
-    <div class="row">${campo({ id:'si_lote', l:'Lote (si aplica)', ej:'L-2026-01' })}${campo({ id:'si_venc', l:'Vencimiento (si aplica)', t:'date', ej:'2027-03-31' })}</div>`;
+    <div class="row"><div id="si_lw">${campo({ id:'si_lote', l:'Lote', ej:'L-2026-01' })}</div><div id="si_vw">${campo({ id:'si_venc', l:'Vencimiento', t:'date', ej:'2027-03-31' })}</div></div>`;
   return h;
 }
 
