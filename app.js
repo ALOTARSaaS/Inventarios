@@ -238,7 +238,10 @@ const QC = { f_categoria_id: ['categoria', 'una categoría nueva'], f_unidad_id:
 const puedeQC = k => (k === 'proveedor' || k === 'cliente') ? can('terceros_editar') : adm();
 function crearRapidaUI() {
   Object.entries(QC).forEach(([id, [k, t]]) => {
-    const sel = $('#' + id); if (!sel || $('#qcb_' + id) || !puedeQC(k)) return;
+    const sel = $('#' + id); if (!sel || !puedeQC(k)) return;
+    // La opción «＋ Crear …» va dentro de la propia lista desplegable (al final)
+    if (!sel.querySelector('option[value="__nuevo__"]')) sel.insertAdjacentHTML('beforeend', `<option value="__nuevo__">＋ Crear ${t}…</option>`);
+    if ($('#qcb_' + id)) return;
     (sel.closest('label') || sel).insertAdjacentHTML('afterend', `<button type="button" class="link qc" id="qcb_${id}" data-a="qc" data-p="${k}|${id}">＋ Crear ${t}</button><div id="qc_${id}"></div>`);
   });
 }
@@ -255,8 +258,21 @@ function crearRapidaForm(k, id) {
   return `<div class="ia">${campo({ id: 'qc_nom', l: 'Nombre de la bodega', r: 1, ej: FINS[fin] }, FINS[fin])}${campo({ id: 'qc_fin', l: 'Finalidad', t: 'sel', o: () => Object.entries(FINS).filter(([x]) => !['EN_TERCEROS', 'TRANSITO'].includes(x)), r: 1 }, fin)}
     ${cat ? '<small class="ej">Guardará la categoría que elegiste arriba. Podrás agregarle más en Inventario → Bodegas.</small>' : `<label>Categorías que guardará <span class="rq">*</span></label>${cats.map(c => `<label class="chk"><input type="checkbox" class="qcc" value="${esc(c.id)}"><span>${esc(c.nombre)}</span></label>`).join('')}`}${ok}</div>`;
 }
+/** Al elegir «＋ Crear …» en la lista: se devuelve la lista a lo que tenía y se abre el mini formulario. */
+document.addEventListener('focusin', e => { const t = e.target; if (t.tagName === 'SELECT' && t.value !== '__nuevo__') t.dataset.prev = t.value; });
+document.addEventListener('change', e => {
+  const t = e.target; if (t.tagName !== 'SELECT') return;
+  if (t.value !== '__nuevo__') { t.dataset.prev = t.value; return; }
+  t.value = t.dataset.prev || '';
+  const q = QC[t.id]; if (!q) return;
+  const box = $('#qc_' + t.id); if (box && !box.innerHTML) { box.innerHTML = crearRapidaForm(q[0], t.id); }
+  const foco = box && box.querySelector('input,select'); if (box) box.scrollIntoView({ block: 'center', behavior: 'smooth' }); if (foco) foco.focus();
+}, true);
+// Si otra parte de la pantalla vuelve a llenar una lista, la opción «＋ Crear …» se repone sola.
+let qcPend = false;
+new MutationObserver(() => { if (qcPend || !document.querySelector('#sheet select')) return; qcPend = true; requestAnimationFrame(() => { qcPend = false; crearRapidaUI(); }); }).observe(document.body, { childList: true, subtree: true });
 /** Agrega la opción recién creada a la lista y la deja elegida, sin tocar lo demás que ya escribiste. */
-function agregarOpc(id, valor, texto) { const el = $('#' + id); if (!el) return; el.insertAdjacentHTML('beforeend', `<option value="${esc(valor)}">${esc(texto)}</option>`); el.value = valor; el.dispatchEvent(new Event('change', { bubbles: true })); }
+function agregarOpc(id, valor, texto) { const el = $('#' + id); if (!el) return; const fin = el.querySelector('option[value="__nuevo__"]'), op = `<option value="${esc(valor)}">${esc(texto)}</option>`; if (fin) fin.insertAdjacentHTML('beforebegin', op); else el.insertAdjacentHTML('beforeend', op); el.value = valor; el.dispatchEvent(new Event('change', { bubbles: true })); }
 /** Debajo de «Categoría» del producto: en qué bodegas podrá guardarse (o aviso si ninguna la acepta). */
 function hintCat() {
   const sel = $('#f_categoria_id'); if (!sel) return;
