@@ -41,6 +41,14 @@ const CFG = {
   aprobar_ajustes: ['Los ajustes requieren aprobación', 'Un administrador aprueba mermas y conteos antes de que cambien el inventario.'],
   aprobar_compras: ['Las compras requieren aprobación', 'Una orden de compra se aprueba antes de enviarse al proveedor.']
 };
+/** Opciones que solo tienen sentido para un tipo de negocio: no se muestran a los demás.
+ *  Las fórmulas de pacientes son del «consultorio»; sus opciones dependientes solo aparecen si las fórmulas están activas. */
+function cfgVisible(k, c) {
+  const tipo = (S.emp || {}).tipo_negocio, formulas = c.usa_formulas === 'true';
+  if (k === 'usa_formulas') return tipo === 'consultorio' || formulas;
+  if (k === 'formula_muestra_valores' || k === 'formula_exige_stock') return formulas;
+  return true;
+}
 const ENTS_PERS = { productos:'Productos', categorias:'Categorías', unidades:'Unidades', proveedores:'Proveedores', clientes:'Clientes', bodegas:'Bodegas' };
 const TIPOS_CAMPO = { texto:'Texto corto', texto_largo:'Texto largo', numero:'Número', fecha:'Fecha', lista:'Lista de opciones', si_no:'Sí / No', imagen:'Imagen' };
 const T_UI = { texto:'text', texto_largo:'area', numero:'num', fecha:'date', lista:'sel', si_no:'chk', imagen:'img' };
@@ -711,7 +719,7 @@ function vFunc() {
       <div class="logo-fila">${S.logo ? `<img class="logo-prev" src="${esc(S.logo)}" alt="Logo de ${esc(S.emp.nombre)}">` : '<div class="sub">Aún no has subido un logo.</div>'}
       <label class="btn mini" style="cursor:pointer">${S.logo ? 'Cambiar logo' : 'Subir logo'}<input type="file" accept="image/png,image/jpeg,image/webp" data-logo="1" hidden></label>${S.logo ? '<button class="link peligro" data-a="logoquitar">Quitar</button>' : ''}</div>` : ''}
     <h2 style="margin-top:20px">Cómo trabaja esta empresa</h2>
-    ${Object.keys(CFG).map(k => `<div class="sw"><span><b>${esc(CFG[k][0])}</b><small class="ej">${esc(CFG[k][1])}</small></span><input type="checkbox" data-cfg="${k}" ${c[k] === 'true' || (k === 'formula_exige_stock' && c[k] === undefined) ? 'checked' : ''} ${adm() ? '' : 'disabled'}></div>`).join('')}
+    ${Object.keys(CFG).filter(k => cfgVisible(k, c)).map(k => `<div class="sw"><span><b>${esc(CFG[k][0])}</b><small class="ej">${esc(CFG[k][1])}</small></span><input type="checkbox" data-cfg="${k}" ${c[k] === 'true' || (k === 'formula_exige_stock' && c[k] === undefined) ? 'checked' : ''} ${adm() ? '' : 'disabled'}></div>`).join('')}
     <div class="sw"><span><b>Salida de lotes</b><small class="ej">FIFO saca primero lo que entró primero. FEFO saca primero lo que vence primero (ideal para alimentos y medicinas).</small></span>
     <select data-cfg="metodo_salida" style="width:auto" ${adm() ? '' : 'disabled'}>${opc([['FIFO','FIFO'],['FEFO','FEFO']], c.metodo_salida)}</select></div>
     ${usaFormulas() && adm() ? `<h2 style="margin-top:20px">Fórmulas de pacientes</h2>
@@ -813,16 +821,16 @@ function vAlmacen() {
 function vRoles() {
   const R = S.d.roles;
   if (!R) { api('roles.listar').then(x => { S.d.roles = x; render(); }).catch(e => toast(e.message, true)); return '<div class="empty">Cargando roles…</div>'; }
-  const sel = S.rolSel === 'nuevo' ? null : (R.roles.find(r => r.id === S.rolSel) || null), nuevo = S.rolSel === 'nuevo' || (!sel && !R.roles.length), grupos = [...new Set(R.catalogo.map(c => c.grupo))];
+  const sel = S.rolSel === 'nuevo' ? null : (R.roles.find(r => r.id === S.rolSel) || null), nuevo = S.rolSel === 'nuevo' || (!sel && !R.roles.length), cat_ = R.catalogo.filter(c => c.grupo !== 'Fórmulas' || usaFormulas()), grupos = [...new Set(cat_.map(c => c.grupo))];
   const act = new Set(sel ? sel.permisos : (S.rolBase || [])), cuerpo = (sel || nuevo) ? `
     <h2 style="margin-top:14px">${sel ? esc(sel.nombre) : 'Nuevo rol'}</h2>
     ${campo({ id: 'r_nom', l: 'Nombre del rol', r: 1, ej: 'Jefe de bodega, Cajero, Operario de planta…', ay: 'Ponle el nombre que usa tu equipo.' }, sel ? sel.nombre : (S.rolNom || ''))}
     ${campo({ id: 'r_desc', l: 'Para qué sirve (opcional)', ej: 'Recibe mercancía y despacha pedidos' }, sel ? sel.descripcion : '')}
     <div class="sub" style="margin:8px 0 0">Marca lo que este rol puede ver y hacer. Lo que no marques, no lo verá.</div>
-    ${grupos.map(g => `<h2 style="margin-top:16px">${esc(g)}</h2>${R.catalogo.filter(c => c.grupo === g).map(c => `<div class="sw"><span><b>${esc(c.etiqueta)}</b>${c.ayuda ? `<small class="ej">${esc(c.ayuda)}</small>` : ''}</span><input type="checkbox" data-perm="${c.id}" ${act.has(c.id) ? 'checked' : ''}></div>`).join('')}`).join('')}
+    ${grupos.map(g => `<h2 style="margin-top:16px">${esc(g)}</h2>${cat_.filter(c => c.grupo === g).map(c => `<div class="sw"><span><b>${esc(c.etiqueta)}</b>${c.ayuda ? `<small class="ej">${esc(c.ayuda)}</small>` : ''}</span><input type="checkbox" data-perm="${c.id}" ${act.has(c.id) ? 'checked' : ''}></div>`).join('')}`).join('')}
     <div class="btns">${sel ? `<button class="btn peligro" data-a="roleliminar" data-p="${esc(sel.id)}">Eliminar rol</button>` : ''}<button class="btn pri" data-a="rolguardar" data-p="${sel ? esc(sel.id) : ''}">${sel ? 'Guardar cambios' : 'Crear rol'}</button></div>
     ${sel && sel.miembros ? `<div class="sub">${sel.miembros} ${sel.miembros === 1 ? 'persona usa' : 'personas usan'} este rol. Para eliminarlo, cámbiales el rol primero.</div>` : ''}` : '';
-  const sug = R.plantillas.slice().sort((a, b) => (b.sugerido ? 1 : 0) - (a.sugerido ? 1 : 0));
+  const sug = R.plantillas.filter(p => p.sugerido).sort((a, b) => (b.sugerido ? 1 : 0) - (a.sugerido ? 1 : 0));
   return `<div class="ia"><b>Los roles los defines tú</b><small class="ej">Solo «Administrador» viene fijo (puede todo). Crea los roles que tu empresa necesite y elige qué puede hacer cada uno. Cada persona del equipo tendrá uno de estos roles.</small></div>
     <div class="chips" style="margin-top:10px">${R.roles.map(r => `<button class="chip ${sel && sel.id === r.id ? 'on' : ''}" data-a="rolsel" data-p="${esc(r.id)}">${esc(r.nombre)}${r.miembros ? ' · ' + r.miembros : ''}</button>`).join('')}<button class="chip ${nuevo ? 'on' : ''}" data-a="rolsel" data-p="nuevo">＋ Nuevo rol</button></div>
     ${sug.length ? `<details style="margin-top:12px" ${R.roles.length ? '' : 'open'}><summary><b>Roles sugeridos</b> <span class="sub">(punto de partida, los puedes editar)</span></summary>${sug.map(p => `<button class="item" data-a="rolplant" data-p="${esc(p.id)}"><span><b>${esc(p.nombre)}${p.sugerido ? ' <span class="tag f">Para tu negocio</span>' : ''}</b><div class="sub">${esc(p.descripcion)}</div></span><span class="sub">＋ Agregar</span></button>`).join('')}</details>` : ''}

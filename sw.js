@@ -1,5 +1,5 @@
 /* Service worker: guarda la app para abrirla sin conexión. Las llamadas a la API nunca se cachean. */
-const CACHE = 'inventarios-v64';
+const CACHE = 'inventarios-v65';
 const BASE = ['./', 'index.html', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'alotar-logo.png', 'alotar-marca.png'];
 
 self.addEventListener('install', e => {
