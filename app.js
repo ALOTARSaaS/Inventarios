@@ -437,11 +437,12 @@ async function guardarCampo(id) {
 const G_ALTO = ' Todavía no necesitas bodegas: se crean en el siguiente paso.';
 const GUIA_TIPO = {
   manufactura: { nombre:'Manufactura',
-    d:{ ajustes:'Tu tipo de negocio ya trae producción y control de lotes activados. Si tus materias primas vencen, activa también los vencimientos; si vendes en tiendas o cajas, activa los puntos de venta. De esto depende qué pasos verás.',
+    d:{ ajustes:'Tu tipo de negocio ya trae producción, puntos de venta (para vender lo que fabricas) y control de lotes. Si tus materias primas vencen, activa también los vencimientos; si no vendes directamente, desactiva los puntos de venta. De esto depende qué pasos verás.',
       categorias:'Agrupa por cómo se guarda cada cosa. Ej.: «Ingredientes», «Empaques e insumos de alistamiento», «Producto terminado». Si fabricas líneas distintas (por ejemplo lociones y alimentos), crea categorías separadas por línea para guardarlas en bodegas distintas.',
       productos:'Crea primero tus materias primas (tipo Ingrediente), luego tus empaques e insumos y al final tus productos terminados. Activa «lote» en lo que quieras rastrear.' + G_ALTO,
       bodegas:'Lo típico: una bodega de materias primas, otra de producto terminado y una de merma o cuarentena. Marca en cada una las categorías que guarda: así nadie guarda un ingrediente donde no corresponde.',
       terceros:'Registra a los proveedores de tus materias primas (los usarás en compras) y a tus clientes si les vendes directamente.',
+      pv:'Cada caja o punto de entrega descuenta de la bodega de producto terminado. Así llevas la trazabilidad hasta la venta final.',
       receta:'En Productos → producto terminado → «¿De qué está hecho?»: cuánto lleva de cada ingrediente y su merma. Con esto el sistema calcula qué pedir a bodega y el costo real de cada lote.',
       stockini:'Registra lo que ya tienes: materias primas, empaques y producto terminado en cada bodega, con su lote y vencimiento si aplica.',
       equipo:'Invita al bodeguero (recibe y despacha), a producción (solicita materiales y registra lo producido) y al vendedor, cada uno con su rol.' },
@@ -491,7 +492,7 @@ const GUIA_TIPO = {
     d:{ ajustes:'Tu tipo de negocio ya trae producción (cocina), puntos de venta, lotes, vencimientos y salida FEFO. Revisa que todo coincida con tu operación.',
       categorias:'Ej.: «Ingredientes», «Desechables y empaques», «Platos y preparaciones», «Bebidas de reventa».',
       productos:'Crea primero tus ingredientes, luego desechables e insumos y al final tus platos o preparaciones (producto terminado).' + G_ALTO,
-      bodegas:'Lo típico: despensa (ingredientes), cocina o producto terminado, y merma. Si tienes cuarto frío, créalo aparte.',
+      bodegas:'Lo típico: despensa (ingredientes y bebidas) y «Cocina y barra» (donde quedan los platos terminados y se vende). Si tienes cuarto frío, créalo aparte.',
       terceros:'Proveedores de ingredientes (para compras) y clientes frecuentes (opcional).',
       pv:'Cada caja o barra descuenta de una bodega. Los necesitas para registrar ventas.',
       receta:'En Productos → plato o preparación → «¿De qué está hecho?»: ingredientes y cantidades por porción. Así el costo de cada plato es real.',
