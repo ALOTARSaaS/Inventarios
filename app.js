@@ -115,11 +115,17 @@ function vHoy() {
 
 /* ===== Inventario ===== */
 const ESTADO = { ok: ['Bien', 'ok'], bajo: ['Por reponer', 'bad'], vence: ['Vence pronto', 'warn'], vencido: ['Vencido', 'bad'] };
+/** Saldo por bodega bajo cada producto (solo si el negocio tiene más de una bodega). */
+function saldosBodega(p) {
+  if (realBods().length < 2) return '';
+  const L = realBods().map(b => [b.nombre, (p.por_bodega && p.por_bodega[b.id]) || 0]).filter(x => x[1] !== 0);
+  return L.length ? `<div class="chips" style="margin:6px 0 2px">${L.map(x => `<span class="tag">${esc(x[0])} <b>${fmt(x[1])}</b></span>`).join('')}</div>` : '';
+}
 function listaInv() {
   const q = S.q.trim().toLowerCase();
   const L = items().filter(p => (S.filtro === 'todos' || (S.filtro === 'bajo' && p.estado === 'bajo') || (S.filtro === 'vence' && (p.estado === 'vence' || p.estado === 'vencido'))) && (!q || [p.nombre, p.sku, p.codigo_barras, p.categoria].join(' ').toLowerCase().includes(q)));
   return L.map(p => { const e = ESTADO[p.estado], pc = Math.min(100, p.minimo > 0 ? p.stock / (p.minimo * 3) * 100 : (p.stock > 0 ? 100 : 0));
-    return `<div class="li" data-a="detalle" data-p="${p.id}"><div class="t"><b>${esc(p.nombre)}</b><span>${esc(p.categoria)}${p.vence ? ' · vence ' + esc(p.vence) : ''}</span><div class="bar"><i class="${e[1] === 'ok' ? '' : e[1]}" style="width:${pc}%"></i></div></div><div style="text-align:right"><b>${fmt(p.stock)}</b> <span class="sub">${esc(p.unidad)}</span><br><span class="tag ${e[1]}">${e[0]}</span></div></div>`; }).join('') || `<p class="sub">${items().length ? 'No hay productos con ese filtro.' : 'Aún no hay productos.'}</p>`;
+    return `<div class="li" data-a="detalle" data-p="${p.id}"><div class="t"><b>${esc(p.nombre)}</b><span>${esc(p.categoria)}${p.vence ? ' · vence ' + esc(p.vence) : ''}</span>${saldosBodega(p)}<div class="bar"><i class="${e[1] === 'ok' ? '' : e[1]}" style="width:${pc}%"></i></div></div><div style="text-align:right"><b>${fmt(p.stock)}</b> <span class="sub">${esc(p.unidad)}</span><br><span class="tag ${e[1]}">${e[0]}</span></div></div>`; }).join('') || `<p class="sub">${items().length ? 'No hay productos con ese filtro.' : 'Aún no hay productos.'}</p>`;
 }
 function vInv() {
   if (!can('inv_ver')) return '<h1>Inventario</h1><p class="s">Tu rol no ve existencias.</p>';
