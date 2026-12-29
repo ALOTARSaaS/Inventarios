@@ -149,7 +149,7 @@ function comprimir(file, max = 1024) {
 }
 
 /** Logo ALOTAR grande (pantallas de acceso y de empresas). Siempre es la marca principal. */
-const marcaGrande = (w = 210) => `<img class="marca-gr" src="alotar-logo.jpg" alt="ALOTAR Inventory System" width="${w}" height="${w}">`;
+const marcaGrande = (w = 210) => `<img class="marca-gr" src="alotar-logo.png" alt="ALOTAR Inventory System" width="${w}" height="${w}">`;
 /** Reduce el logo de la empresa a ≤ 44 000 caracteres (PNG con transparencia; si pesa mucho, JPG). */
 function logoComprimir(file) {
   return new Promise((ok, ko) => {
@@ -909,7 +909,7 @@ function vShell() {
   const fab = (T[0] === 'productos' && (embActivo('productos') ? puedeEditarEnt(embActivo('productos')) : can('productos_editar'))) || (adm() && (T[0] === 'bodegas' || (T[0] === 'ajustes' && !['func', 'roles', 'cuenta', 'almacen', 'vocab', 'plan'].includes(S.aj)))) || (T[0] === 'inventario' && (S.inv === 'bod' ? adm() : fabInv())) || (T[0] === 'ventas' && (embActivo('ventas') ? puedeEditarEnt(embActivo('ventas')) : S.vsub === 'formulas' ? can('formulas_crear') : puedeVender())) || (T[0] === 'compras' && (embActivo('compras') ? puedeEditarEnt(embActivo('compras')) : puedeComprar())) || (T[0] === 'produccion' && puedeProducir());
   const activo = k => operativo() && k === 'mas' ? GRUPO_MAS.includes(T[0]) : T[0] === k;
   const entra = S._ut !== S.tab; S._ut = S.tab;
-  return `<div class="app"><header><div class="top"><img class="marca-hd" src="alotar-marca.jpg" alt="ALOTAR Inventory System" width="46" height="46"><div class="tit"><h1>${esc(T[2])}</h1><div class="sub">${S.logo ? `<img class="elogo" src="${esc(S.logo)}" alt="">` : ''}${esc(S.emp.nombre)}<span class="desc"> · ${esc(T[3])}</span></div></div><span class="rfs">${esInicio() ? '' : avatarBtn()}<button class="rf camp" data-a="campana" aria-label="Avisos${nSin() ? ' (' + nSin() + ' sin leer)' : ''}" title="Avisos">🔔${nSin() ? `<i class="pt">${nSin() > 9 ? '9+' : nSin()}</i>` : ''}</button><button class="rf" data-a="refrescar" aria-label="Actualizar datos" title="Actualizar datos">↻</button></span></div>${esInicio() || planUrgente() ? `<div class="meta">${esInicio() ? quienSoy() : ''}${bannerPlan()}</div>` : ''}</header><main class="${entra ? 'ent' : ''}">${franjaPaso()}${body}</main></div>
+  return `<div class="app"><header><div class="top"><img class="marca-hd" src="alotar-marca.png" alt="ALOTAR Inventory System" width="46" height="46"><div class="tit"><h1>${esc(T[2])}</h1><div class="sub">${S.logo ? `<img class="elogo" src="${esc(S.logo)}" alt="">` : ''}${esc(S.emp.nombre)}<span class="desc"> · ${esc(T[3])}</span></div></div><span class="rfs">${esInicio() ? '' : avatarBtn()}<button class="rf camp" data-a="campana" aria-label="Avisos${nSin() ? ' (' + nSin() + ' sin leer)' : ''}" title="Avisos">🔔${nSin() ? `<i class="pt">${nSin() > 9 ? '9+' : nSin()}</i>` : ''}</button><button class="rf" data-a="refrescar" aria-label="Actualizar datos" title="Actualizar datos">↻</button></span></div>${esInicio() || planUrgente() ? `<div class="meta">${esInicio() ? quienSoy() : ''}${bannerPlan()}</div>` : ''}</header><main class="${entra ? 'ent' : ''}">${franjaPaso()}${body}</main></div>
     ${fab && !planVencido() ? '<button class="fab" data-a="nuevo" aria-label="Nuevo">+</button>' : ''}
     <nav>${nav.map(([k, l]) => `<button data-a="tab" data-p="${k}" class="${activo(k) ? 'on' : ''}"><span class="ni" aria-hidden="true">${l === 'Fórmulas' ? '💊' : ICO_NAV[k] || '•'}</span><span>${l}</span></button>`).join('')}</nav>`;
 }
