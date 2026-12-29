@@ -104,11 +104,12 @@ function vHoy() {
   const h = S.hoy || {}, bajo = h.bajo || [], vence = h.vence || [], ver = verbosDisponibles();
   const kp = [can('ventas_ver') ? `<div class="card kpi"><span>Vendido hoy</span><b>${money(h.vendido_hoy)}</b></div>` : '', can('inv_ver') ? `<div class="card kpi"><span>Productos</span><b>${fmt(h.productos)}</b></div>` : ''].join('');
   const vacio = can('inv_ver') && !(h.productos > 0);
+  const sinCosto = can('costos_ver') ? items().filter(p => p.stock > 0 && !(p.costo > 0) && !(p.tipo === 'PRODUCTO_TERMINADO' && p.tiene_receta)).slice(0, 3) : [];
   return `<h1>Buen día, ${esc((S.usuario.nombre || '').split(' ')[0])}</h1><p class="s">Esto es lo que importa hoy.</p>${S.aviso ? `<div class="note bad">${esc(S.aviso)}</div>` : ''}
   ${kp ? `<div class="row">${kp}</div>` : ''}
   ${vacio ? `<div class="card"><b>Empieza por tus productos</b><p class="sub" style="margin-top:4px">Crea el primero y desde ahí cargas lo que ya tienes. Todo lo demás se arma solo.</p>${can('productos_editar') ? '<button class="btn" data-a="nuevoprod">＋ Crear mi primer producto</button>' : ''}</div>` : ''}
   ${!vacio && can('inv_inicial') && S.cfg.inv_inicial_cerrado !== 'true' && items().length && items().every(p => p.stock <= 0) ? '<div class="card"><b>Carga lo que ya tienes</b><p class="sub" style="margin-top:4px">Tus productos están en cero. Registra el stock inicial de cada bodega.</p><button class="btn" data-a="verbo" data-p="inicial">📋 Cargar stock inicial</button></div>' : ''}
-  ${bajo.length || vence.length ? `<h2>Necesita tu atención</h2><div class="card">${bajo.map(p => `<div class="li" data-a="detalle" data-p="${p.id}"><div class="t"><b>${esc(p.nombre)}</b><span>Quedan ${fmt(p.stock)} ${esc(p.unidad)} · mínimo ${fmt(p.minimo)}</span></div><span class="tag bad">Reponer</span></div>`).join('')}${vence.map(p => `<div class="li" data-a="detalle" data-p="${p.id}"><div class="t"><b>${esc(p.nombre)}</b><span>${p.estado === 'vencido' ? 'Venció' : 'Vence'} ${esc(p.vence)}</span></div><span class="tag warn">${p.estado === 'vencido' ? 'Vencido' : 'Vence'}</span></div>`).join('')}</div>` : ''}
+  ${bajo.length || vence.length || sinCosto.length ? `<h2>Necesita tu atención</h2><div class="card">${sinCosto.map(p => `<div class="li" data-a="detalle" data-p="${p.id}"><div class="t"><b>${esc(p.nombre)}</b><span>Tiene existencias pero costo $0</span></div><span class="tag warn">Sin costo</span></div>`).join('')}${bajo.map(p => `<div class="li" data-a="detalle" data-p="${p.id}"><div class="t"><b>${esc(p.nombre)}</b><span>Quedan ${fmt(p.stock)} ${esc(p.unidad)} · mínimo ${fmt(p.minimo)}</span></div><span class="tag bad">Reponer</span></div>`).join('')}${vence.map(p => `<div class="li" data-a="detalle" data-p="${p.id}"><div class="t"><b>${esc(p.nombre)}</b><span>${p.estado === 'vencido' ? 'Venció' : 'Vence'} ${esc(p.vence)}</span></div><span class="tag warn">${p.estado === 'vencido' ? 'Vencido' : 'Vence'}</span></div>`).join('')}</div>` : ''}
   ${ver.length ? `<h2>¿Qué vas a hacer?</h2><div class="acts">${ver.map((k, i) => `<button class="act ${i === 0 ? 'main' : ''}" data-a="verbo" data-p="${k}"><i>${VERBOS[k].ic}</i><b>${VERBOS[k].t}</b><span>${VERBOS[k].d}</span></button>`).join('')}</div>` : ''}
   ${(h.ultimos || []).length ? `<h2>Lo último</h2><div class="card">${h.ultimos.map(u => `<div class="li" data-a="docver" data-p="${esc(u.id)}"><div class="t"><b>${esc(u.etiqueta)} ${esc(u.numero)}</b><span>${esc(u.usuario)}</span></div><span class="tag">${esc(String(u.fecha).slice(11, 16) || '')}</span></div>`).join('')}</div>` : ''}`;
 }
@@ -138,6 +139,7 @@ function vInv() {
 async function detalle(id) {
   const r = await api('v2.producto', { id }), p = r.producto, verb = k => can(VERBOS[k].perm) && VERBOS[k].vale(p) && (k !== 'producir' || usaProd());
   abrir(`<h1>${esc(p.nombre)}</h1><p class="s">${esc(p.categoria)} · <b>${fmt(p.stock)} ${esc(p.unidad)}</b>${p.precio ? ' · precio ' + money(p.precio) : ''}${can('costos_ver') ? ' · costo ' + money(p.costo) : ''}</p>
+    ${can('costos_ver') && p.stock > 0 && !(p.costo > 0) && !(p.tipo === 'PRODUCTO_TERMINADO' && p.tiene_receta) ? `<div class="note bad">Este producto tiene existencias pero <b>costo $0</b>: el valor del inventario y el margen salen en cero. ${can('productos_editar') ? '<button class="link" data-a="editarprod" data-p="' + p.id + '">Escribir el costo</button>' : ''}</div>` : ''}
     <span class="tag ${ESTADO[p.estado][1]}">${ESTADO[p.estado][0]}</span>${p.vence ? ` <span class="tag">vence ${esc(p.vence)}</span>` : ''}
     <div class="row" style="margin-top:6px">${['recibir', 'vender'].filter(verb).map(k => `<button class="btn" data-a="verbo" data-p="${k}|${p.id}">${VERBOS[k].ic} ${VERBOS[k].t}</button>`).join('')}</div>
     <div class="row">${['contar', 'mover'].filter(verb).map(k => `<button class="btn g" data-a="verbo" data-p="${k}|${p.id}">${VERBOS[k].ic} ${VERBOS[k].t}</button>`).join('')}</div>
@@ -146,8 +148,24 @@ async function detalle(id) {
     ${r.bodegas.length ? `<h2>Dónde está</h2><div class="card">${r.bodegas.map(b => `<div class="li"><div class="t"><b>${esc(b.nombre)}</b></div><b>${fmt(b.cantidad)}</b></div>`).join('')}</div>` : ''}
     ${p.tipo === 'PRODUCTO_TERMINADO' ? `<h2>Receta</h2><div class="card">${r.receta.length ? r.receta.map(c => `<div class="li"><div class="t"><b>${esc(c.nombre)}</b><span>hay ${fmt(c.stock)}</span></div><span>${fmt(c.cantidad)}${c.merma_pct ? ' +' + c.merma_pct + '%' : ''}</span></div>`).join('') + `<div class="sub" style="margin-top:6px">por cada ${fmt(r.rendimiento)} ${esc(p.unidad)}</div>` : '<p class="sub">Aún no tiene receta: sin ella no se puede producir ni conocer su costo.</p>'}${can('productos_editar') && usaProd() ? `<button class="btn g" data-a="receta" data-p="${p.id}">${r.receta.length ? 'Editar receta' : 'Definir de qué está hecho'}</button>` : ''}</div>` : ''}
     ${(p.codigo_barras || p.sku) ? `<h2>Código</h2><div class="card"><div class="bcprev">${svgBarras(p.codigo_barras || p.sku, 48)}</div><button class="link" data-a="etq" data-p="${p.id}">🖨 Imprimir etiquetas</button></div>` : ''}
-    ${r.kardex.length ? `<h2>Últimos movimientos</h2><div class="card">${r.kardex.slice(0, 8).map(k => `<div class="li"><div class="t"><b>${esc(k.numero || k.tipo)}</b><span>${esc(String(k.fecha).slice(0, 10))} · ${esc(k.bodega)}</span></div><b style="color:var(--${k.signo > 0 ? 'ok' : 'bad'})">${k.signo > 0 ? '+' : '−'}${fmt(k.cantidad)}</b></div>`).join('')}</div>` : ''}
+    ${(() => { const K = kardexLista(r.kardex); return K.length ? `<h2>Últimos movimientos</h2><div class="card">${K.map(k => `<div class="li" style="cursor:default"><div class="t"><b>${esc(k.titulo)}</b><span>${esc(k.sub)}</span></div><b style="color:var(--${k.signo > 0 ? 'ok' : k.signo < 0 ? 'bad' : 'mut'})">${k.signo > 0 ? '+' : k.signo < 0 ? '−' : ''}${fmt(k.cantidad)}</b></div>`).join('')}</div>` : ''; })()}
     ${can('productos_editar') ? `<button class="btn g" data-a="editarprod" data-p="${p.id}">✏️ Editar producto</button>` : ''}<button class="link c" data-a="x">Cerrar</button>`);
+}
+const TIPO_MOV = { ENTRADA_INICIAL: 'Stock inicial', ENTRADA_COMPRA: 'Compra recibida', SALIDA_VENTA: 'Venta', ENTRADA_DEVOLUCION: 'Devolución', ENTRADA_PRODUCCION: 'Producción', SALIDA_PRODUCCION: 'Se usó en producción', AJUSTE_POSITIVO: 'Ajuste (sobra)', AJUSTE_NEGATIVO: 'Ajuste (falta)', AJUSTE: 'Ajuste', CONTEO: 'Conteo', ANULACION: 'Anulación', ENTRADA_TRASLADO: 'Traslado: llega', SALIDA_TRASLADO: 'Traslado: sale', ENVIO_MAQUILA: 'Envío a maquila', DEVOLUCION_MAQUILA: 'Regreso de maquila' };
+/** Ordena el kardex para leerlo: oculta el paso «En tránsito» y junta cada traslado en una sola línea («Guamo → Bogotá»). */
+function kardexLista(rows) {
+  const trans = id => (S.bod.find(b => b.id === id) || {}).finalidad === 'TRANSITO';
+  const R = rows.filter(k => !trans(k.bodega_id)), out = [], usado = new Set();
+  R.forEach((k, i) => {
+    if (usado.has(i)) return;
+    const dia = String(k.fecha).slice(0, 10);
+    if (k.tipo === 'ENTRADA_TRASLADO') {
+      const j = R.findIndex((x, n) => n > i && !usado.has(n) && x.tipo === 'SALIDA_TRASLADO' && x.cantidad === k.cantidad);
+      if (j >= 0) { usado.add(j); out.push({ titulo: 'Traslado ' + R[j].bodega + ' → ' + k.bodega, sub: dia + ' · ' + (k.numero || ''), signo: 0, cantidad: k.cantidad }); return; }
+    }
+    out.push({ titulo: TIPO_MOV[k.tipo] || String(k.tipo || '').replace(/_/g, ' ').toLowerCase(), sub: dia + ' · ' + k.bodega + (k.numero ? ' · ' + k.numero : ''), signo: k.signo, cantidad: k.cantidad });
+  });
+  return out.slice(0, 10);
 }
 const QUE_ES = [['REVENTA', '🛒', 'Lo compro y lo vendo', 'Mercancía de reventa'], ['PRODUCTO_TERMINADO', '🍞', 'Lo fabrico yo', 'Producto terminado'], ['MATERIA_PRIMA', '🧂', 'Es un ingrediente', 'Entra en lo que fabrico'], ['INSUMO', '📦', 'Es un insumo', 'Empaques, limpieza, herramientas']];
 const NOMCAT = { INSUMO: 'Insumos', MATERIA_PRIMA: 'Ingredientes', PRODUCTO_TERMINADO: 'Producto terminado', REVENTA: 'Mercancía' };
