@@ -64,9 +64,10 @@ const VERBOS = {
   recibir: { t: 'Recibir', ic: '📥', d: 'Llegó mercancía', perm: 'compras_crear', vale: p => !(usaProd() && p.tipo === 'PRODUCTO_TERMINADO'), verbo: 'Recibes', doc: 'Nota de recepción' },
   producir:{ t: 'Producir', ic: '🍞', d: 'Fabricar y descontar materiales', perm: 'prod_crear', vale: p => p.tipo === 'PRODUCTO_TERMINADO', verbo: 'Produces', doc: 'Orden de producción cerrada' },
   mover:   { t: 'Trasladar', ic: '🔁', d: 'De una bodega a otra', perm: 'tras_crear', vale: p => p.stock > 0, verbo: 'Trasladas', doc: 'Orden de traslado' },
+  inicial: { t: 'Stock inicial', ic: '📋', d: 'Lo que ya tienes, por bodega', perm: 'inv_inicial', vale: () => true, verbo: 'Cargas', doc: 'Acta de inventario inicial' },
   contar:  { t: 'Contar', ic: '🧮', d: 'Corregir lo que hay', perm: 'aj_crear', vale: () => true, verbo: 'Cuentas', doc: 'Acta de ajuste' }
 };
-const verbosDisponibles = () => Object.keys(VERBOS).filter(k => can(VERBOS[k].perm) && (k !== 'producir' || usaProd()));
+const verbosDisponibles = () => Object.keys(VERBOS).filter(k => can(VERBOS[k].perm) && (k !== 'producir' || usaProd()) && (k !== 'inicial' || S.cfg.inv_inicial_cerrado !== 'true'));
 
 /* ===== Pantalla base ===== */
 function render() {
@@ -106,6 +107,7 @@ function vHoy() {
   return `<h1>Buen día, ${esc((S.usuario.nombre || '').split(' ')[0])}</h1><p class="s">Esto es lo que importa hoy.</p>${S.aviso ? `<div class="note bad">${esc(S.aviso)}</div>` : ''}
   ${kp ? `<div class="row">${kp}</div>` : ''}
   ${vacio ? `<div class="card"><b>Empieza por tus productos</b><p class="sub" style="margin-top:4px">Crea el primero y desde ahí cargas lo que ya tienes. Todo lo demás se arma solo.</p>${can('productos_editar') ? '<button class="btn" data-a="nuevoprod">＋ Crear mi primer producto</button>' : ''}</div>` : ''}
+  ${!vacio && can('inv_inicial') && S.cfg.inv_inicial_cerrado !== 'true' && items().length && items().every(p => p.stock <= 0) ? '<div class="card"><b>Carga lo que ya tienes</b><p class="sub" style="margin-top:4px">Tus productos están en cero. Registra el stock inicial de cada bodega.</p><button class="btn" data-a="verbo" data-p="inicial">📋 Cargar stock inicial</button></div>' : ''}
   ${bajo.length || vence.length ? `<h2>Necesita tu atención</h2><div class="card">${bajo.map(p => `<div class="li" data-a="detalle" data-p="${p.id}"><div class="t"><b>${esc(p.nombre)}</b><span>Quedan ${fmt(p.stock)} ${esc(p.unidad)} · mínimo ${fmt(p.minimo)}</span></div><span class="tag bad">Reponer</span></div>`).join('')}${vence.map(p => `<div class="li" data-a="detalle" data-p="${p.id}"><div class="t"><b>${esc(p.nombre)}</b><span>${p.estado === 'vencido' ? 'Venció' : 'Vence'} ${esc(p.vence)}</span></div><span class="tag warn">${p.estado === 'vencido' ? 'Vencido' : 'Vence'}</span></div>`).join('')}</div>` : ''}
   ${ver.length ? `<h2>¿Qué vas a hacer?</h2><div class="acts">${ver.map((k, i) => `<button class="act ${i === 0 ? 'main' : ''}" data-a="verbo" data-p="${k}"><i>${VERBOS[k].ic}</i><b>${VERBOS[k].t}</b><span>${VERBOS[k].d}</span></button>`).join('')}</div>` : ''}
   ${(h.ultimos || []).length ? `<h2>Lo último</h2><div class="card">${h.ultimos.map(u => `<div class="li" data-a="docver" data-p="${esc(u.id)}"><div class="t"><b>${esc(u.etiqueta)} ${esc(u.numero)}</b><span>${esc(u.usuario)}</span></div><span class="tag">${esc(String(u.fecha).slice(11, 16) || '')}</span></div>`).join('')}</div>` : ''}`;
@@ -133,6 +135,7 @@ async function detalle(id) {
     <span class="tag ${ESTADO[p.estado][1]}">${ESTADO[p.estado][0]}</span>${p.vence ? ` <span class="tag">vence ${esc(p.vence)}</span>` : ''}
     <div class="row" style="margin-top:6px">${['recibir', 'vender'].filter(verb).map(k => `<button class="btn" data-a="verbo" data-p="${k}|${p.id}">${VERBOS[k].ic} ${VERBOS[k].t}</button>`).join('')}</div>
     <div class="row">${['contar', 'mover'].filter(verb).map(k => `<button class="btn g" data-a="verbo" data-p="${k}|${p.id}">${VERBOS[k].ic} ${VERBOS[k].t}</button>`).join('')}</div>
+    ${can('inv_inicial') && S.cfg.inv_inicial_cerrado !== 'true' ? `<button class="btn g" data-a="verbo" data-p="inicial|${p.id}">📋 Cargar existencias iniciales</button>` : ''}
     ${verb('producir') ? `<button class="btn g" data-a="verbo" data-p="producir|${p.id}">🍞 Producir este producto</button>` : ''}
     ${r.bodegas.length ? `<h2>Dónde está</h2><div class="card">${r.bodegas.map(b => `<div class="li"><div class="t"><b>${esc(b.nombre)}</b></div><b>${fmt(b.cantidad)}</b></div>`).join('')}</div>` : ''}
     ${p.tipo === 'PRODUCTO_TERMINADO' ? `<h2>Receta</h2><div class="card">${r.receta.length ? r.receta.map(c => `<div class="li"><div class="t"><b>${esc(c.nombre)}</b><span>hay ${fmt(c.stock)}</span></div><span>${fmt(c.cantidad)}${c.merma_pct ? ' +' + c.merma_pct + '%' : ''}</span></div>`).join('') + `<div class="sub" style="margin-top:6px">por cada ${fmt(r.rendimiento)} ${esc(p.unidad)}</div>` : '<p class="sub">Aún no tiene receta: sin ella no se puede producir ni conocer su costo.</p>'}${can('productos_editar') && usaProd() ? `<button class="btn g" data-a="receta" data-p="${p.id}">${r.receta.length ? 'Editar receta' : 'Definir de qué está hecho'}</button>` : ''}</div>` : ''}
@@ -277,14 +280,16 @@ async function paso2() {
       <label>Cliente (opcional)</label><select id="fcli" data-x="cliente"><option value="">Sin cliente (mostrador)</option></select>`;
     api('maestro.listar', { entidad: 'puntos_venta' }).then(L => { L = L.filter(x => x.activo !== false); const bx = $('#fpvbox'); if (bx && L.length > 1) { bx.innerHTML = `<label>¿En qué punto de venta?</label><select data-x="pv">${L.map(x => `<option value="${esc(x.id)}">${esc(x.nombre)}</option>`).join('')}</select>`; if (!F.x.pv) F.x.pv = L[0].id; bx.querySelector('select').value = F.x.pv; } }).catch(() => { });
     api('maestro.listar', { entidad: 'clientes' }).then(L => { const s = $('#fcli'); if (s) s.innerHTML = '<option value="">Sin cliente (mostrador)</option>' + L.filter(c => c.activo !== false).map(c => `<option value="${esc(c.id)}">${esc(c.nombre)}</option>`).join('') + '<option value="__nuevo__">＋ Crear cliente nuevo…</option>'; s.value = F.x.cliente || ''; }).catch(() => { });
-  } else if (F.k === 'recibir') {
-    extra = `<div class="card">${sel.map(p => `<div style="padding:8px 0;border-bottom:1px solid #23262d"><b>${esc(p.nombre)}</b> <span class="sub">${fmt(cant(p))} ${esc(p.unidad)}</span><div class="row">
+  } else if (F.k === 'recibir' || F.k === 'inicial') {
+    const ini = F.k === 'inicial';
+    if (ini && !F.x.bodega) { const bs = realBods(), b0 = bs.find(b => b.finalidad === FINAL_TIPO[sel[0].tipo]) || bs[0]; F.x.bodega = b0 ? b0.id : ''; }
+    extra = `${ini ? `<div class="note">Carga lo que hay hoy en <b>una bodega</b>. Si tienes otra bodega, repite este paso con ella.</div><label>¿En qué bodega está?</label><select data-x="bodega">${realBods().map(b => `<option value="${esc(b.id)}" ${F.x.bodega === b.id ? 'selected' : ''}>${esc(b.nombre)}</option>`).join('')}</select>` : ''}<div class="card">${sel.map(p => `<div style="padding:8px 0;border-bottom:1px solid #23262d"><b>${esc(p.nombre)}</b> <span class="sub">${fmt(cant(p))} ${esc(p.unidad)}</span><div class="row">
       ${can('costos_ver') ? `<div><label>Costo por unidad</label><input data-x="co_${esc(p.id)}" inputmode="decimal" value="${esc(F.x['co_' + p.id] ?? (p.costo || ''))}"></div>` : ''}
       ${p.maneja_lote || p.maneja_vencimiento ? `<div><label>Lote</label><input data-x="lo_${esc(p.id)}" value="${esc(F.x['lo_' + p.id] ?? '')}" placeholder="Automático"></div>` : ''}</div>
       ${p.maneja_vencimiento ? `<label>Vence</label><input data-x="ve_${esc(p.id)}" type="date" value="${esc(F.x['ve_' + p.id] ?? '')}">` : ''}</div>`).join('')}</div>
-      ${realBods().length > 1 ? `<label>¿A qué bodega llega?</label><select data-x="bodega"><option value="">Automática según el producto</option>${realBods().map(b => `<option value="${esc(b.id)}" ${F.x.bodega === b.id ? 'selected' : ''}>${esc(b.nombre)}</option>`).join('')}</select>` : ''}
-      <label>Proveedor (opcional)</label><select id="fprov" data-x="proveedor"><option value="">Proveedor general</option></select>`;
-    api('maestro.listar', { entidad: 'proveedores' }).then(L => { const s = $('#fprov'); if (s) s.innerHTML = '<option value="">Proveedor general</option>' + L.filter(c => c.activo !== false).map(c => `<option value="${esc(c.id)}">${esc(c.nombre)}</option>`).join('') + '<option value="__nuevo__">＋ Crear proveedor nuevo…</option>'; s.value = F.x.proveedor || ''; }).catch(() => { });
+      ${!ini && realBods().length > 1 ? `<label>¿A qué bodega llega?</label><select data-x="bodega"><option value="">Automática según el producto</option>${realBods().map(b => `<option value="${esc(b.id)}" ${F.x.bodega === b.id ? 'selected' : ''}>${esc(b.nombre)}</option>`).join('')}</select>` : ''}
+      ${ini ? '' : '<label>Proveedor (opcional)</label><select id="fprov" data-x="proveedor"><option value="">Proveedor general</option></select>'}`;
+    if (!ini) api('maestro.listar', { entidad: 'proveedores' }).then(L => { const s = $('#fprov'); if (s) s.innerHTML = '<option value="">Proveedor general</option>' + L.filter(c => c.activo !== false).map(c => `<option value="${esc(c.id)}">${esc(c.nombre)}</option>`).join('') + '<option value="__nuevo__">＋ Crear proveedor nuevo…</option>'; s.value = F.x.proveedor || ''; }).catch(() => { });
   } else if (F.k === 'producir') {
     const p = sel[0]; if (sel.length > 1) { extra = '<div class="note bad">Produce un producto a la vez. Quita los demás o termina este y haz otro.</div>'; }
     const r = await api('v2.producto', { id: p.id }), n = cant(p), fac = n / (r.rendimiento || 1);
@@ -321,6 +326,17 @@ async function confirmarFl() {
     sel.filter(p => p.maneja_vencimiento).forEach(p => { if (!F.x['ve_' + p.id]) throw new Error('Escribe cuándo vence «' + p.nombre + '».'); });
     if (F.x.proveedor === '__nuevo__') throw new Error('Elige un proveedor o deja «Proveedor general».');
     r = await api('v2.recibir', { lineas: sel.map(p => ({ producto_id: p.id, cantidad: cant(p), costo: F.x['co_' + p.id] === undefined ? '' : num(F.x['co_' + p.id]), lote: F.x['lo_' + p.id] || '', vencimiento: F.x['ve_' + p.id] || '' })), proveedor_id: F.x.proveedor || '', bodega_id: F.x.bodega || '' });
+  } else if (F.k === 'inicial') {
+    if (!F.x.bodega) throw new Error('Elige la bodega.');
+    sel.filter(p => p.maneja_vencimiento).forEach(p => { if (!F.x['ve_' + p.id]) throw new Error('Escribe cuándo vence «' + p.nombre + '».'); });
+    const bo = S.bod.find(b => b.id === F.x.bodega), cat = await api('maestro.listar', { entidad: 'productos' });
+    const faltan = Array.from(new Set(sel.map(p => (cat.find(x => x.id === p.id) || {}).categoria_id).filter(c => c && !(bo.categorias || []).includes(c))));
+    if (faltan.length) { // la bodega todavía no guarda esa categoría: se agrega
+      if (!adm()) throw new Error('Esa bodega no guarda alguno de estos productos. Pídele al administrador que la habilite.');
+      await api('bodegas.guardar', { id: bo.id, nombre: bo.nombre, finalidad: bo.finalidad, descripcion: bo.descripcion || '', categorias: (bo.categorias || []).concat(faltan) });
+      S.bod = await api('bodegas.listar');
+    }
+    r = await api('inventario.inicial', { bodega_id: F.x.bodega, motivo: 'Inventario inicial', lineas: sel.map(p => ({ producto_id: p.id, cantidad: cant(p), costo: F.x['co_' + p.id] === undefined || F.x['co_' + p.id] === '' ? p.costo : num(F.x['co_' + p.id]), lote: F.x['lo_' + p.id] || '', vencimiento: F.x['ve_' + p.id] || '' })) });
   } else if (F.k === 'producir') {
     if (sel.length !== 1) throw new Error('Produce un producto a la vez.'); const p = sel[0];
     if (p.maneja_vencimiento && !F.x.venc) throw new Error('Escribe cuándo vence lo que produces.');
@@ -336,7 +352,7 @@ async function confirmarFl() {
   const sin = r.todo_igual;
   const pend = (r.documentos || []).filter(x => x.pendiente);
   S.ult = { numero: docs[0] && docs[0].numero };
-  const sig = { vender: ['Registrar otra venta', 'vender'], recibir: ['Recibir otra mercancía', 'recibir'], producir: ['Vender lo que produjiste', 'vender'], mover: ['Hacer otro traslado', 'mover'], contar: ['Contar otro producto', 'contar'] }[F.k];
+  const sig = { vender: ['Registrar otra venta', 'vender'], recibir: ['Recibir otra mercancía', 'recibir'], producir: ['Vender lo que produjiste', 'vender'], mover: ['Hacer otro traslado', 'mover'], inicial: ['Cargar otra bodega', 'inicial'], contar: ['Contar otro producto', 'contar'] }[F.k];
   abrir(`<div class="big">${sin ? '👌' : '✅'}</div><h1 style="text-align:center">${sin ? 'Todo coincide' : '¡Hecho!'}</h1>
     <p class="s" style="text-align:center">${sin ? 'El conteo es igual a lo que dice el sistema: no hizo falta ajustar nada.' : `Se generó ${docs.length > 1 ? 'los documentos' : 'el documento'} <b>${docs.map(d => esc(d.numero)).join(' · ')}</b><br>${esc(r.documento || V.doc)}${r.total ? '<br><b>' + money(r.total) + '</b>' : ''}`}</p>
     ${pend.length ? `<div class="note">Queda pendiente de ${esc(pend[0].pendiente)}: un administrador debe completarlo para que cambie el inventario.</div>` : ''}
@@ -358,7 +374,7 @@ async function bajarPdf(accion, datos, compartir) {
 }
 const REPS = [['EXISTENCIAS', '📦', 'Existencias por bodega'], ['MINIMOS', '⚠️', 'Lo que hay que reponer'], ['VENCIMIENTOS', '⏳', 'Lotes por vencer'], ['VALORIZACION', '💰', 'Valor del inventario'], ['ROTACION', '🔄', 'Rotación']];
 function vMas() {
-  const it = [can('rep_ver') ? ['reportes', '📊', 'Reportes', 'Existencias, vencimientos, valor del inventario'] : null, ['bodegas', '🏬', 'Mis bodegas', 'Dónde se guarda cada cosa'], can('ventas_ver') || adm() ? ['pvs', '🏪', 'Puntos de venta', 'Cada uno vende desde su bodega'] : null, can('terceros_editar') || can('compras_ver') ? ['prov', '🚚', 'Proveedores', 'A quién le compras'] : null, can('ventas_ver') || can('terceros_editar') ? ['cli', '🧑', 'Clientes', 'A quién le vendes'] : null,
+  const it = [can('rep_ver') ? ['reportes', '📊', 'Reportes', 'Existencias, vencimientos, valor del inventario'] : null, can('inv_inicial') && S.cfg.inv_inicial_cerrado !== 'true' ? ['ini', '📋', 'Cargar stock inicial', 'Lo que ya tienes en cada bodega'] : null, ['bodegas', '🏬', 'Mis bodegas', 'Dónde se guarda cada cosa'], can('ventas_ver') || adm() ? ['pvs', '🏪', 'Puntos de venta', 'Cada uno vende desde su bodega'] : null, can('terceros_editar') || can('compras_ver') ? ['prov', '🚚', 'Proveedores', 'A quién le compras'] : null, can('ventas_ver') || can('terceros_editar') ? ['cli', '🧑', 'Clientes', 'A quién le vendes'] : null,
     ['negocio', '⚙️', 'Mi negocio', 'Nombre y tipo de negocio'], adm() ? ['clasica', '🧰', 'Opciones avanzadas', 'Equipo, roles, permisos, campos propios y más'] : null].filter(Boolean);
   return `<h1>Más</h1><div class="card">${it.map(x => `<div class="li" data-a="mas" data-p="${x[0]}"><span style="font-size:24px">${x[1]}</span><div class="t"><b>${x[2]}</b><span>${x[3]}</span></div><span class="tag">›</span></div>`).join('')}</div>
     <button class="btn g" data-a="cambiaremp">Cambiar de negocio</button><button class="link c" data-a="salir">Cerrar sesión</button>`;
@@ -406,6 +422,7 @@ const ACC = {
   mas: p => run(async () => {
     if (p === 'reportes') abrir(`<h1>Reportes</h1><p class="s">Se generan al momento en PDF.</p>${REPS.map(r => `<button class="opt" data-a="rep" data-p="${r[0]}"><b>${r[1]} ${r[2]}</b></button>`).join('')}<button class="link c" data-a="x">Cerrar</button>`);
     else if (p === 'bodegas') { const L = S.bod.filter(b => b.activa !== false); abrir(`<h1>Mis bodegas</h1><p class="s">Se crean solas cuando las necesitas; aquí las ves.</p><div class="card">${L.map(b => `<div class="li" style="cursor:default"><div class="t"><b>${esc(b.nombre)}</b><span>${esc(String(b.finalidad).replace(/_/g, ' ').toLowerCase())}</span></div></div>`).join('') || '<p class="sub">Aún no hay bodegas.</p>'}</div>${adm() ? `<label>Nueva bodega</label><input id="bn" placeholder="Ej.: Cuarto frío"><button class="btn" data-a="bodnueva">＋ Crear bodega</button><p class="sub">Para elegir qué categorías guarda cada una, usa «Opciones avanzadas».</p>` : ''}<button class="link c" data-a="x">Cerrar</button>`); }
+    else if (p === 'ini') flujo('inicial');
     else if (p === 'pvs') { const L = (await api('maestro.listar', { entidad: 'puntos_venta' })).filter(x => x.activo !== false); abrir(`<h1>Puntos de venta</h1><p class="s">Cada punto de venta descuenta de su bodega.</p><div class="card">${L.map(x => `<div class="li" style="cursor:default"><div class="t"><b>${esc(x.nombre)}</b><span>vende desde ${esc((S.bod.find(b => b.id === x.bodega_id) || {}).nombre || '')}</span></div></div>`).join('') || '<p class="sub">Aún no hay puntos de venta: se crea uno al hacer la primera venta, o créalo aquí.</p>'}</div>${adm() ? `<label>Nuevo punto de venta</label><input id="pvn" placeholder="Ej.: Tienda Guamo"><label>Descuenta de la bodega</label><select id="pvb">${realBods().map(b => `<option value="${esc(b.id)}">${esc(b.nombre)}</option>`).join('')}</select><button class="btn" data-a="pvnuevo">＋ Crear punto de venta</button>` : ''}<button class="link c" data-a="x">Cerrar</button>`); }
     else if (p === 'prov') await listaTerceros('proveedores', 'Proveedores', 'proveedores');
     else if (p === 'cli') await listaTerceros('clientes', 'Clientes', 'clientes');
