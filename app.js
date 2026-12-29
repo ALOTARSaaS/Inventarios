@@ -239,7 +239,7 @@ const puedeQC = k => (k === 'proveedor' || k === 'cliente') ? can('terceros_edit
 function crearRapidaUI() {
   Object.entries(QC).forEach(([id, [k, t]]) => {
     const sel = $('#' + id); if (!sel || $('#qcb_' + id) || !puedeQC(k)) return;
-    (sel.closest('label') || sel).insertAdjacentHTML('afterend', `<button type="button" class="link" id="qcb_${id}" data-a="qc" data-p="${k}|${id}">＋ Crear ${t}</button><div id="qc_${id}"></div>`);
+    (sel.closest('label') || sel).insertAdjacentHTML('afterend', `<button type="button" class="link qc" id="qcb_${id}" data-a="qc" data-p="${k}|${id}">＋ Crear ${t}</button><div id="qc_${id}"></div>`);
   });
 }
 function crearRapidaForm(k, id) {
@@ -263,7 +263,7 @@ function hintCat() {
   let h = $('#cathint'); if (!h) { h = document.createElement('div'); h.id = 'cathint'; h.className = 'sub'; sel.insertAdjacentElement('afterend', h); }
   if (!S.catSel) { h.innerHTML = ''; return; }
   const b = bodegasPara(S.catSel);
-  if (!(S.d.bodegas || []).some(on)) { h.innerHTML = 'Aún no tienes bodegas: más adelante crearás las bodegas y elegirás esta categoría en las que la guarden.'; return; }
+  if (!(S.d.bodegas || []).some(on)) { h.innerHTML = 'Aún no tienes bodegas. Si quieres cargar stock ahora, crea una en «Stock inicial» (más abajo); si no, la crearás después.'; return; }
   h.innerHTML = b.length ? `Se podrá guardar en: <b>${b.map(x => esc(x[1])).join(', ')}</b>.` : `<b style="color:var(--bad,#e07070)">⚠ Ninguna bodega guarda esta categoría todavía.</b> Puedes crear el producto, pero para ingresar stock agrégala a una bodega (Bodegas → Editar).`;
 }
 /** Al elegir la finalidad de una bodega nueva, se marcan las categorías que encajan con ella (se pueden cambiar). */
