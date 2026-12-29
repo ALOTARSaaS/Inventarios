@@ -258,6 +258,24 @@ function crearRapidaForm(k, id) {
   return `<div class="ia">${campo({ id: 'qc_nom', l: 'Nombre de la bodega', r: 1, ej: FINS[fin] }, FINS[fin])}${campo({ id: 'qc_fin', l: 'Finalidad', t: 'sel', o: () => Object.entries(FINS).filter(([x]) => !['EN_TERCEROS', 'TRANSITO'].includes(x)), r: 1 }, fin)}
     ${cat ? '<small class="ej">Guardará la categoría que elegiste arriba. Podrás agregarle más en Inventario → Bodegas.</small>' : `<label>Categorías que guardará <span class="rq">*</span></label>${cats.map(c => `<label class="chk"><input type="checkbox" class="qcc" value="${esc(c.id)}"><span>${esc(c.nombre)}</span></label>`).join('')}`}${ok}</div>`;
 }
+/* ===== Sensaciones de app móvil: vibración breve al tocar y «jalar para actualizar» ===== */
+const vibra = (ms = 8) => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} };
+document.addEventListener('click', e => { if (e.target.closest('nav button, .fab, .chip, .rap')) vibra(6); }, true);
+(() => {
+  let y0 = null, dy = 0, ind = null;
+  const libre = () => window.scrollY <= 0 && !(document.querySelector('#sheet') || { innerText: '' }).innerText.trim();
+  document.addEventListener('touchstart', e => { y0 = e.touches.length === 1 && libre() ? e.touches[0].clientY : null; dy = 0; }, { passive: true });
+  document.addEventListener('touchmove', e => {
+    if (y0 === null) return; dy = e.touches[0].clientY - y0;
+    if (dy < 10) { if (ind) ind.style.opacity = 0; return; }
+    if (!ind) { ind = document.createElement('div'); ind.className = 'ptr'; document.body.appendChild(ind); }
+    ind.style.opacity = Math.min(1, dy / 80); ind.style.transform = `translate(-50%, ${Math.min(dy, 110) * 0.6}px)`; ind.textContent = dy > 80 ? '↻ Suelta para actualizar' : '↓ Jala para actualizar';
+  }, { passive: true });
+  document.addEventListener('touchend', () => {
+    if (y0 !== null && dy > 80) { vibra(12); const b = document.querySelector('[data-a="refrescar"]'); if (b) b.click(); }
+    if (ind) { ind.remove(); ind = null; } y0 = null; dy = 0;
+  }, { passive: true });
+})();
 /** Al elegir «＋ Crear …» en la lista: se devuelve la lista a lo que tenía y se abre el mini formulario. */
 document.addEventListener('focusin', e => { const t = e.target; if (t.tagName === 'SELECT' && t.value !== '__nuevo__') t.dataset.prev = t.value; });
 document.addEventListener('change', e => {
@@ -713,6 +731,14 @@ function bannerPlan() {
   if (P.estado === 'PAGADA' && P.dias <= 7) return `<div class="plan a"${ir}>Tu plan vence ${P.dias === 0 ? 'hoy' : 'en ' + P.dias + (P.dias === 1 ? ' día' : ' días')}${adm() ? ' · <u>Renovar</u>' : ''}</div>`;
   return '';
 }
+/** Botón redondo con las iniciales de quien tiene la sesión (abre «Mi cuenta»); reemplaza la píldora larga fuera de Inicio. */
+const esInicio = () => S.tab === 'hoy' || S.tab === 'inicio';
+function avatarBtn() {
+  const n = (S.usuario && (S.usuario.nombre || S.usuario.email)) || '', ini = n.trim().split(/\s+/).slice(0, 2).map(x => x[0]).join('').toUpperCase() || '?';
+  return `<button class="rf av" data-a="yo" aria-label="Mi cuenta: ${esc(n)}" title="${esc(n)} · ${esc(rolNombre(S.emp.rol))}">${esc(ini)}</button>`;
+}
+/** El aviso del plan solo ocupa espacio en todas las pantallas cuando es urgente (vencido o a punto de vencer). */
+function planUrgente() { const P = S.plan; return !!P && (P.estado === 'VENCIDA' || ((P.estado === 'DEMO' || P.estado === 'PAGADA') && P.dias <= 7)); }
 function quienSoy() {
   const n = (S.usuario && (S.usuario.nombre || S.usuario.email)) || '', ini = n.trim().split(/\s+/).slice(0, 2).map(x => x[0]).join('').toUpperCase() || '?', id = S.usuario && S.usuario.id;
   // Bodegas y puntos de venta de los que esta persona es responsable
@@ -872,8 +898,8 @@ function franjaPaso() {
 /** Tarjeta de Inicio mientras la configuración no esté terminada. */
 function cardConfig() {
   const P = pasos(), sig = P.find(p => !p.ok); if (!sig) return '';
-  return `<div class="ia"><b>Configuración: ${P.filter(p => p.ok).length} de ${P.length} pasos listos</b><small class="ej">Siguiente: ${esc(sig.t)}</small>
-    <div class="btns"><button class="btn mini pri" data-a="tab" data-p="inicio">Continuar configurando</button></div></div>`;
+  const h = P.filter(p => p.ok).length, pct = Math.round(100 * h / P.length);
+  return `<button class="cfgbar" data-a="tab" data-p="inicio"><span class="cfgtxt"><b>Configuración ${h}/${P.length}</b><small>Siguiente: ${esc(sig.t)}</small></span><span class="cfgir">Continuar ›</span><i class="cfgpb"><i style="width:${pct}%"></i></i></button>`;
 }
 const ICO_NAV = { inicio:'🧭', hoy:'🏠', inventario:'📦', ventas:'🛒', compras:'📥', produccion:'🏭', mas:'☰', bodegas:'🏬', productos:'🏷️', ajustes:'⚙️' };
 function vShell() {
@@ -882,7 +908,8 @@ function vShell() {
   const body = { inicio: vInicio, hoy: vHoy, inventario: vInv, ventas: vVentas, compras: () => conListas('compras', 'Compras', vCompras), produccion: vProduccion, productos: () => conListas('productos', 'Productos', vProd), bodegas: vBod, ajustes: vAj, mas: vMas }[T[0]]();
   const fab = (T[0] === 'productos' && (embActivo('productos') ? puedeEditarEnt(embActivo('productos')) : can('productos_editar'))) || (adm() && (T[0] === 'bodegas' || (T[0] === 'ajustes' && !['func', 'roles', 'cuenta', 'almacen', 'vocab', 'plan'].includes(S.aj)))) || (T[0] === 'inventario' && (S.inv === 'bod' ? adm() : fabInv())) || (T[0] === 'ventas' && (embActivo('ventas') ? puedeEditarEnt(embActivo('ventas')) : S.vsub === 'formulas' ? can('formulas_crear') : puedeVender())) || (T[0] === 'compras' && (embActivo('compras') ? puedeEditarEnt(embActivo('compras')) : puedeComprar())) || (T[0] === 'produccion' && puedeProducir());
   const activo = k => operativo() && k === 'mas' ? GRUPO_MAS.includes(T[0]) : T[0] === k;
-  return `<div class="app"><header><div class="top"><img class="marca-hd" src="alotar-marca.jpg" alt="ALOTAR Inventory System" width="46" height="46"><div class="tit"><h1>${esc(T[2])}</h1><div class="sub">${S.logo ? `<img class="elogo" src="${esc(S.logo)}" alt="">` : ''}${esc(S.emp.nombre)}<span class="desc"> · ${esc(T[3])}</span></div></div><span class="rfs"><button class="rf camp" data-a="campana" aria-label="Avisos${nSin() ? ' (' + nSin() + ' sin leer)' : ''}" title="Avisos">🔔${nSin() ? `<i class="pt">${nSin() > 9 ? '9+' : nSin()}</i>` : ''}</button><button class="rf" data-a="refrescar" aria-label="Actualizar datos" title="Actualizar datos">↻</button></span></div><div class="meta">${quienSoy()}${bannerPlan()}</div></header><main>${franjaPaso()}${body}</main></div>
+  const entra = S._ut !== S.tab; S._ut = S.tab;
+  return `<div class="app"><header><div class="top"><img class="marca-hd" src="alotar-marca.jpg" alt="ALOTAR Inventory System" width="46" height="46"><div class="tit"><h1>${esc(T[2])}</h1><div class="sub">${S.logo ? `<img class="elogo" src="${esc(S.logo)}" alt="">` : ''}${esc(S.emp.nombre)}<span class="desc"> · ${esc(T[3])}</span></div></div><span class="rfs">${esInicio() ? '' : avatarBtn()}<button class="rf camp" data-a="campana" aria-label="Avisos${nSin() ? ' (' + nSin() + ' sin leer)' : ''}" title="Avisos">🔔${nSin() ? `<i class="pt">${nSin() > 9 ? '9+' : nSin()}</i>` : ''}</button><button class="rf" data-a="refrescar" aria-label="Actualizar datos" title="Actualizar datos">↻</button></span></div>${esInicio() || planUrgente() ? `<div class="meta">${esInicio() ? quienSoy() : ''}${bannerPlan()}</div>` : ''}</header><main class="${entra ? 'ent' : ''}">${franjaPaso()}${body}</main></div>
     ${fab && !planVencido() ? '<button class="fab" data-a="nuevo" aria-label="Nuevo">+</button>' : ''}
     <nav>${nav.map(([k, l]) => `<button data-a="tab" data-p="${k}" class="${activo(k) ? 'on' : ''}"><span class="ni" aria-hidden="true">${l === 'Fórmulas' ? '💊' : ICO_NAV[k] || '•'}</span><span>${l}</span></button>`).join('')}</nav>`;
 }
@@ -1252,7 +1279,7 @@ function mvProd(pid) {
 /** Aviso para cargar el stock inicial (solo si falta y la persona puede hacerlo). */
 function bannerIni(donde) {
   const cerrado = (S.d.config || {}).inv_inicial_cerrado === 'true', hayIni = (S.d.movs || []).some(m => m.tipo === 'ENTRADA_INICIAL' && m.estado === 'CONFIRMADO');
-  return !cerrado && !hayIni && (S.d.productos || []).length && puedeCargar() ? `<div class="ia"><b>Carga tu stock inicial</b>
+  return !cerrado && !hayIni && !(((S.d.stock || {}).stock || []).some(x => Number(x.cantidad) > 0)) && (S.d.productos || []).length && puedeCargar() ? `<div class="ia"><b>Carga tu stock inicial</b>
     <small class="ej">Todo inventario empieza con las existencias que ya tienes hoy. Regístralas por bodega; desde ahí el sistema lleva el control.</small>
     <div class="btns"><button class="btn mini" data-a="${donde === 'hoy' ? 'rapido' : 'nuevo'}" data-p="stockini">Cargar stock inicial</button></div></div>` : '';
 }
@@ -1760,7 +1787,7 @@ function vResumen() {
   const venc = st.map(s => ({ s, l: lotes.find(x => x.id === s.lote_id) })).filter(x => x.l && x.l.fecha_vencimiento && Number(x.s.cantidad) > 0).map(x => ({ ...x, dias: diasPara(x.l.fecha_vencimiento) })).filter(x => x.dias <= 30).sort((a, b) => a.dias - b.dias).slice(0, 8);
   const A = avance(), rap = [usaPV() && puedeVender() && A.pv && A.stock ? ['venta', '🛒', 'Vender'] : null, puedeComprar() && A.proveedores ? ['compra', '📥', 'Comprar'] : null, usaProd() && puedeProducir() && A.recetas ? ['prod', '🏭', 'Producir'] : null,
     usaFormulas() && can('formulas_crear') && A.clientes ? ['formula', '💊', 'Formular'] : null, can('tras_crear') && A.bodegas > 1 && A.stock ? ['traslado', '🔁', 'Trasladar'] : null, can('aj_crear') && A.stock ? ['ajuste', '🛠', 'Ajustar'] : null].filter(Boolean);
-  return (rap.length ? `<div class="rapidos">${rap.map(r => `<button class="rap" data-a="rapido" data-p="${r[0]}"><span>${r[1]}</span>${r[2]}</button>`).join('')}</div>` : '') + `${ventasHoy ? `<button class="kpi" style="width:100%;margin-top:14px;text-align:left" data-a="ir" data-p="ventas"><b>${esc(ventasHoy[0])} ${esc(moneda())}</b><span>${esc(ventasHoy[1])}</span></button>` : ''}${(() => { const act = kp.filter(k => k[4] || Number(k[0]) > 0); // solo lo que tiene algo pendiente; lo demás no estorba
+  return (rap.length ? `<div class="rapidos" data-n="${rap.length}">${rap.map(r => `<button class="rap" data-a="rapido" data-p="${r[0]}"><span>${r[1]}</span>${r[2]}</button>`).join('')}</div>` : '') + `${ventasHoy ? `<button class="kpi" style="width:100%;margin-top:14px;text-align:left" data-a="ir" data-p="ventas"><b>${esc(ventasHoy[0])} ${esc(moneda())}</b><span>${esc(ventasHoy[1])}</span></button>` : ''}${(() => { const act = kp.filter(k => k[4] || Number(k[0]) > 0); // solo lo que tiene algo pendiente; lo demás no estorba
       return act.length ? `<h2 style="margin-top:18px">Requiere tu atención</h2><div class="kpis">${act.map(k => `<button class="kpi ${k[3] ? 'alerta' : ''}" data-a="ir" data-p="${k[2]}"><b>${esc(k[0])}</b><span>${esc(k[1])}</span></button>`).join('')}</div>` : !A.movs ? '' : '<div class="ia" style="margin-top:14px"><b>✓ Todo al día</b><small class="ej">No hay nada pendiente por aprobar, recibir o despachar.</small></div>'; })()}
     ${can('inv_ver') && A.stock ? '<h2 style="margin-top:22px">Alertas</h2>' : ''}
     ${bajos.length && (!alcanceBod() || restr()) ? `<div class="sub" style="margin-top:6px">Por reponer</div>${bajos.map(x => `<div class="al"><span>${esc(x.p.nombre)}<div class="sub">mínimo ${x.p.stock_minimo} ${esc(unidadCod(x.p))}</div></span><b class="${x.tot <= 0 ? 'err' : ''}" style="color:${x.tot <= 0 ? 'var(--bad)' : 'var(--warn)'}">${x.tot} ${esc(unidadCod(x.p))}</b></div>`).join('')}` : ''}

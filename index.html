@@ -193,6 +193,21 @@ nav button .ni{font-size:19px;line-height:1.1}
 }
 @media(min-width:900px){nav button{flex-direction:row;gap:8px;font-size:14px;padding:12px 2px}nav button .ni{font-size:17px}}
 .pgoc{display:none!important}.masbtn{width:100%;margin:10px 0 4px}
+
+/* ===== Experiencia de app móvil (v63): cabecera compacta, tarjeta de configuración, jalar para actualizar ===== */
+header{padding:10px 16px 4px}header .top{align-items:center}
+.marca-hd{width:38px;height:38px;border-radius:10px}
+header h1{font-size:22px;line-height:1.1}header .tit .sub{font-size:14px}
+header::after{margin-top:6px}
+.rf.av{font:700 13px var(--h);color:#1a1405;background:linear-gradient(135deg,#f6e27a,#c9a227 55%,#e9d58a);border:0}
+.cfgbar{position:relative;display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;margin:10px 0 4px;padding:12px 14px 16px;border-radius:14px;border:1px solid rgba(232,196,95,.55);background:linear-gradient(180deg,rgba(232,196,95,.12),var(--card));color:var(--ink);text-align:left;cursor:pointer;font:inherit}
+.cfgbar .cfgtxt{display:flex;flex-direction:column;gap:2px;min-width:0}.cfgbar b{color:var(--oro-txt);font-size:16px}.cfgbar small{color:var(--mute);font-size:14px}
+.cfgbar .cfgir{flex:none;font-weight:700;color:var(--oro-txt)}
+.cfgpb{position:absolute;left:14px;right:14px;bottom:7px;height:4px;border-radius:2px;background:var(--line);overflow:hidden}.cfgpb i{display:block;height:100%;background:var(--oro)}
+.rapidos{display:flex;flex-wrap:wrap}.rapidos .rap{flex:1 1 30%}.rapidos[data-n="4"] .rap{flex-basis:44%}
+main.ent{animation:entra .22s ease-out}@keyframes entra{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.ptr{position:fixed;top:0;left:50%;z-index:30;padding:8px 16px;border-radius:20px;background:var(--card);border:1px solid var(--line);color:var(--oro-txt);font:600 14px var(--h);pointer-events:none;box-shadow:0 4px 16px rgba(0,0,0,.4)}
+@media (prefers-reduced-motion:reduce){main.ent{animation:none}}
 </style>
 </head>
 <body>
