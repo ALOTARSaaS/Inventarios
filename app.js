@@ -196,7 +196,7 @@ const ENT = {
   productos: { t:'Productos', s:'producto', ti:r=>r.nombre,
     su:r=>r.sku + ' · ' + nom('categorias', r.categoria_id) + (r.subcategoria_id ? ' › ' + nom('categorias', r.subcategoria_id) : ''),
     f:[{k:'nombre',l:'Nombre',r:1,ej:'Leche entera 1 L',x:'autocomplete="off" maxlength="120"'},
-       {k:'sku',l:'SKU (código interno)',r:1,ej:'LEC-001',ay:'Se sugiere solo a partir del nombre; puedes cambiarlo. No se puede repetir en dos productos.',x:'autocomplete="off" autocapitalize="characters" maxlength="40"'},
+       {k:'sku',l:'Código del producto (SKU)',r:1,ej:'LEC-001',ay:'Es el código que tú manejas. Se sugiere solo a partir del nombre; puedes escribir el tuyo. No se puede repetir.',x:'autocomplete="off" autocapitalize="characters" maxlength="40"'},
        {k:'tipo',l:'Tipo de producto',t:'sel',o:()=>Object.entries(TIPOS),r:1,ej:'Insumo',ay:'Insumo: apoya el trabajo. Ingrediente: entra en la receta. Producto terminado: lo fabricas. Reventa: lo compras hecho.'},
        {k:'categoria_id',l:'Categoría',t:'sel',o:()=>catsPara(S.tipoSel),r:1,ej:'Alimentos',ay:'Obligatoria. Solo aparecen las categorías que guardan este tipo de producto. Define en qué bodegas se puede guardar.'},
        {k:'subcategoria_id',l:'Subcategoría',t:'sel',o:()=>subsDe(S.catSel),v:'— ninguna —',ej:'Lácteos',ay:'Opcional.'},
@@ -206,7 +206,7 @@ const ENT = {
        {k:'stock_minimo',l:'Stock mínimo',t:'num',ej:'20',ay:'Cuando baje de esta cantidad, el sistema te avisará.'},
        {k:'maneja_lote',l:'Maneja lote',t:'chk',ay:'Actívalo si necesitas saber de qué lote viene cada unidad.'},
        {k:'maneja_vencimiento',l:'Maneja vencimiento',t:'chk',ay:'Actívalo si el producto tiene fecha de vencimiento (también controlará el lote).'},
-       {k:'codigo_barras',l:'Código de barras',ej:'7701234567890',ay:'Opcional. Si tu producto ya trae uno, escríbelo o léelo con un lector.',x:'inputmode="numeric" autocomplete="off" maxlength="30"'}] }
+       {k:'codigo_barras',l:'Código de barras (opcional)',ej:'7701234567890',ay:'Si el producto ya trae uno, escanéalo o escríbelo. Si no, genera uno propio e imprime la etiqueta.',x:'autocomplete="off" maxlength="40"'}] }
 };
 
 /** Paso 1 al crear un producto: ¿qué es? Se explica cada opción con un ejemplo. */
@@ -229,7 +229,7 @@ const bloqueTipos = r => { const sel = String(r.tipos || '').split(','); return 
 /** Campos del producto agrupados en secciones: lo básico, costo y precio, y control de existencias. */
 function camposProd(E, r, sinTipo) {
   const F = k => { const f = E.f.find(x => x.k === k); return f ? campo(f, r[k]) : ''; }, H = t => `<h3 class="sec">${t}</h3>`;
-  return H('Datos básicos') + F('nombre') + F('sku') + (sinTipo ? '' : F('tipo')) + F('categoria_id') + F('subcategoria_id') + F('unidad_id') + F('codigo_barras') +
+  return H('Datos básicos') + F('nombre') + F('sku') + (sinTipo ? '' : F('tipo')) + F('categoria_id') + F('subcategoria_id') + F('unidad_id') + F('codigo_barras') + '<div id="bcx"></div>' +
     H('Costo y precio') + `<div class="row">${F('costo_promedio')}${F('precio')}</div><div id="mg" class="sub"></div>` +
     H('Control de existencias') + F('stock_minimo') + `<div id="ctl_lote">${F('maneja_lote')}</div><div id="ctl_venc">${F('maneja_vencimiento')}</div>`;
 }
@@ -307,6 +307,77 @@ let qcPend = false;
 new MutationObserver(() => { if (qcPend || !document.querySelector('#sheet select')) return; qcPend = true; requestAnimationFrame(() => { qcPend = false; crearRapidaUI(); }); }).observe(document.body, { childList: true, subtree: true });
 /** Agrega la opción recién creada a la lista y la deja elegida, sin tocar lo demás que ya escribiste. */
 function agregarOpc(id, valor, texto) { const el = $('#' + id); if (!el) return; const fin = el.querySelector('option[value="__nuevo__"]'), op = `<option value="${esc(valor)}">${esc(texto)}</option>`; if (fin) fin.insertAdjacentHTML('beforebegin', op); else el.insertAdjacentHTML('beforeend', op); el.value = valor; el.dispatchEvent(new Event('change', { bubbles: true })); }
+/* ===== Códigos de barras: dibujo (EAN-13 y Code 128), código propio, escáner de cámara y etiquetas ===== */
+const C128 = '212222 222122 222221 121223 121322 131222 122213 122312 132212 221213 221312 231212 112232 122132 122231 113222 123122 123221 223211 221132 221231 213212 223112 312131 311222 321122 321221 312212 322112 322211 212123 212321 232121 111323 131123 131321 112313 132113 132311 211313 231113 231311 112133 112331 132131 113123 113321 133121 313121 211331 231131 213113 213311 213131 311123 311321 331121 312113 312311 332111 314111 221411 431111 111224 111422 121124 121421 141122 141221 112214 112412 122114 122411 142112 142211 241211 221114 413111 241112 134111 111242 121142 121241 114212 124112 124211 411212 421112 421211 212141 214121 412121 111143 111341 131141 114113 114311 411113 411311 113141 114131 311141 411131 211412 211214 211232 2331112'.split(' ');
+const EAN_L = ['0001101','0011001','0010011','0111101','0100011','0110001','0101111','0111011','0110111','0001011'], EAN_G = ['0100111','0110011','0011011','0100001','0011101','0111001','0000101','0010001','0001001','0010111'],
+  EAN_R = ['1110010','1100110','1101100','1000010','1011100','1001110','1010000','1000100','1001000','1110100'], EAN_P = ['LLLLLL','LLGLGG','LLGGLG','LLGGGL','LGLLGG','LGGLLG','LGGGLL','LGLGLG','LGLGGL','LGGLGL'];
+const eanDig = d12 => { let t = 0; [...d12].forEach((x, i) => { t += Number(x) * (i % 2 ? 3 : 1); }); return String((10 - t % 10) % 10); };
+const esEAN13 = c => /^\d{13}$/.test(c) && eanDig(c.slice(0, 12)) === c[12];
+function modulos128(t) { const c = [104]; let sm = 104; [...String(t)].forEach((ch, i) => { const v = ch.charCodeAt(0) - 32; if (v < 0 || v > 95) throw new Error('El código tiene un carácter que no se puede dibujar.'); c.push(v); sm += v * (i + 1); }); c.push(sm % 103, 106);
+  return c.map(k => [...C128[k]].map((w, i) => (i % 2 ? '0' : '1').repeat(Number(w))).join('')).join(''); }
+function modulosEAN(c) { const d = [...c].map(Number), p = EAN_P[d[0]]; let m = '101'; for (let i = 1; i < 7; i++) m += (p[i - 1] === 'L' ? EAN_L : EAN_G)[d[i]]; m += '01010'; for (let i = 7; i < 13; i++) m += EAN_R[d[i]]; return m + '101'; }
+/** Dibuja el código como imagen vectorial (sirve en pantalla y al imprimir). */
+function svgBarras(codigo, alto = 56) {
+  const c = String(codigo || '').trim(); if (!c) return '';
+  let m; try { m = esEAN13(c) ? modulosEAN(c) : modulos128(c); } catch (e) { return `<small class="ej">${esc(e.message)}</small>`; }
+  const q = 10, w = m.length + q * 2; let r = '', x = q;
+  for (let i = 0; i < m.length;) { let j = i; while (j < m.length && m[j] === m[i]) j++; if (m[i] === '1') r += `<rect x="${x}" y="0" width="${j - i}" height="${alto}"/>`; x += j - i; i = j; }
+  return `<svg class="barras" viewBox="0 0 ${w} ${alto + 14}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Código de barras ${esc(c)}"><rect width="${w}" height="${alto + 14}" fill="#fff"/><g fill="#000">${r}</g><text x="${w / 2}" y="${alto + 11}" text-anchor="middle" font-size="10" font-family="monospace" fill="#000">${esc(c)}</text></svg>`;
+}
+/** Código propio (EAN-13 de uso interno, prefijo 20): el siguiente que no exista. */
+function codigoPropio() {
+  let n = 0; (S.d.productos || []).forEach(p => { const c = String(p.codigo_barras || ''); if (/^20\d{11}$/.test(c)) n = Math.max(n, Number(c.slice(2, 12))); });
+  const b = '20' + String(n + 1).padStart(10, '0'); return b + eanDig(b);
+}
+const normCod = c => String(c || '').replace(/\s+/g, '').toLowerCase();
+const productoPorCodigo = c => { const k = normCod(c); if (!k) return null; const L = S.d.productos || []; return L.find(p => normCod(p.codigo_barras) === k) || L.find(p => normCod(p.sku) === k) || null; };
+/** Lee un código con la cámara (Chrome/Android); si el celular no puede, se escribe a mano o se usa un lector USB/Bluetooth. */
+async function escanear(cb) {
+  const ov = document.createElement('div'); ov.id = 'scan';
+  ov.innerHTML = `<video playsinline muted></video><div class="scanmsg" id="scanmsg">Apunta la cámara al código de barras</div>
+    <div class="scanbox"><input id="scan_man" placeholder="…o escríbelo aquí" autocomplete="off" autocapitalize="characters"><button class="btn pri" id="scan_ok" type="button">Usar</button><button class="btn" id="scan_x" type="button">Cancelar</button></div>`;
+  document.body.appendChild(ov);
+  let stream = null, timer = null, fin = false;
+  const cerrarEsc = () => { fin = true; clearInterval(timer); if (stream) stream.getTracks().forEach(t => t.stop()); ov.remove(); };
+  const listo = v => { v = String(v || '').trim(); if (!v || fin) return; vibra(); cerrarEsc(); cb(v); };
+  $('#scan_x').onclick = cerrarEsc; $('#scan_ok').onclick = () => listo($('#scan_man').value);
+  $('#scan_man').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); listo(e.target.value); } });
+  if (!('BarcodeDetector' in window) || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { $('#scanmsg').textContent = 'Este navegador no lee códigos con la cámara. Escríbelo o usa un lector USB/Bluetooth (escribe como un teclado).'; $('#scan_man').focus(); return; }
+  try {
+    const fm = (await BarcodeDetector.getSupportedFormats()).filter(f => ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'code_39', 'itf'].includes(f)), det = new BarcodeDetector({ formats: fm }), v = ov.querySelector('video');
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false }); if (fin) { stream.getTracks().forEach(t => t.stop()); return; }
+    v.srcObject = stream; await v.play();
+    timer = setInterval(async () => { try { const r = await det.detect(v); if (r && r.length) listo(r[0].rawValue); } catch (e) { /* un fotograma sin lectura no es un error */ } }, 250);
+  } catch (e) { $('#scanmsg').textContent = 'No se pudo abrir la cámara (' + (e.name === 'NotAllowedError' ? 'permiso denegado' : e.message) + '). Escribe el código.'; $('#scan_man').focus(); }
+}
+/** Cuadro «escanea o escribe el código» sobre las líneas de un formulario (venta, compra, traslado, ajuste, stock inicial). */
+const codigoBox = pre => `<div class="codbox"><input id="cod_${pre}" placeholder="Escanea o escribe el código" autocomplete="off" enterkeyhint="done"><button type="button" class="btn mini" data-a="bcscan" data-p="${pre}" aria-label="Escanear con la cámara">📷</button></div><div class="sub" id="cod_${pre}_m"></div>`;
+function agregarPorCodigo(pre, codigo) {
+  const m = $('#cod_' + pre + '_m'), inp = $('#cod_' + pre), cod = String(codigo || '').trim(); if (!cod || !m) return;
+  const p = productoPorCodigo(cod); inp.value = ''; inp.focus();
+  if (!p) { m.innerHTML = `<b style="color:var(--bad,#e07070)">No hay un producto con el código «${esc(cod)}».</b>` + (can('productos_editar') ? ' Créalo primero en Productos (allí puedes escanear este mismo código).' : ''); return; }
+  if (!COLS[pre][0].o().some(o => o[0] === p.id)) { m.innerHTML = `<b style="color:var(--bad,#e07070)">«${esc(p.nombre)}» no está disponible aquí</b> (revisa la bodega o el punto de venta elegido).`; return; }
+  S.fil[pre] = leerFilas(pre); let f = S.fil[pre].find(x => x.producto_id === p.id);
+  if (f) f.cantidad = String((Number(f.cantidad) || 0) + 1);
+  else { f = S.fil[pre].find(x => !x.producto_id); if (!f) { f = {}; S.fil[pre].push(f); } f.producto_id = p.id; f.cantidad = '1'; if (pre === 'vt' && !f.precio) f.precio = p.precio; if (pre === 'oc' && !f.costo && Number(p.costo_promedio) > 0) f.costo = p.costo_promedio; }
+  $('#fil_' + pre).innerHTML = filasHTML(pre); if (pre === 'vt') previewVenta();
+  m.innerHTML = `✓ <b>${esc(p.nombre)}</b> × ${esc(f.cantidad)}`; vibra();
+}
+/** Hoja para imprimir etiquetas con código de barras (nombre, código y precio). */
+function etiquetasForm() {
+  const nombre = val('f_nombre').trim() || 'Producto', cod = val('f_codigo_barras').trim() || val('f_sku').trim(), precio = Number(val('f_precio')) || 0;
+  if (!cod) return toast('Primero escribe o genera un código.', true);
+  S.etq = { nombre, cod, precio };
+  abrir(`<h2>Etiquetas</h2><div class="sub">Vista previa. Se imprimen en hojas con la cantidad que elijas; también puedes «Guardar como PDF».</div>
+    <div class="etq-prev">${etiquetaHTML(S.etq)}</div>${campo({ id:'et_n', l:'¿Cuántas etiquetas?', t:'num', ej:'24' }, 24)}
+    <div class="btns"><button class="btn" data-a="x">Cerrar</button><button class="btn pri" data-a="etqprint" type="button">Imprimir</button></div>`);
+}
+const etiquetaHTML = e => `<div class="etq"><b>${esc(e.nombre)}</b>${svgBarras(e.cod, 44)}${e.precio ? `<span>${esc(fmt(e.precio))} ${esc(moneda())}</span>` : ''}</div>`;
+function imprimirEtiquetas() {
+  const n = Math.max(1, Math.min(500, Math.floor(Number(val('et_n')) || 1))); let box = $('#etq'); if (!box) { box = document.createElement('div'); box.id = 'etq'; document.body.appendChild(box); }
+  box.innerHTML = Array.from({ length: n }, () => etiquetaHTML(S.etq)).join(''); document.body.classList.add('imp-etq');
+  const fin = () => { document.body.classList.remove('imp-etq'); box.innerHTML = ''; window.removeEventListener('afterprint', fin); }; window.addEventListener('afterprint', fin); setTimeout(() => window.print(), 80);
+}
 /** Muestra solo lo que aplica al producto: precio según el tipo, lote/vencimiento según la empresa, margen, SKU y unidad. */
 function ajustarProd(ini) {
   if (!$('#f_nombre') || !$('#f_tipo')) return;
@@ -324,6 +395,12 @@ function ajustarProd(ini) {
   const u = (S.d.unidades || []).find(x => x.id === val('f_unidad_id')), sm = $('#f_stock_minimo');
   if (sm && sm.closest('label')) { const ay = sm.closest('label').querySelector('small.ej'); if (ay) ay.textContent = 'Cuando baje de esta cantidad' + (u ? ' (en ' + u.nombre.toLowerCase() + ')' : '') + ', el sistema te avisará.'; }
   if (cl && u && cl.closest('label')) { const t = cl.closest('label').firstChild; if (t && t.nodeType === 3) t.textContent = 'Costo por ' + u.nombre.toLowerCase(); }
+  { const bx = $('#bcx'), cb = val('f_codigo_barras').trim(); if (bx) {
+    const dup = cb && (S.d.productos || []).find(x => x.id !== S.editId && (normCod(x.codigo_barras) === normCod(cb) || normCod(x.sku) === normCod(cb))), raro = cb && /^\d{13}$/.test(cb) && !esEAN13(cb);
+    bx.innerHTML = `<div class="bcbtn"><button type="button" class="link" data-a="bcescan">📷 Escanear</button><button type="button" class="link" data-a="bcgen">✨ Generar código propio</button></div>` +
+      (dup ? `<div class="sub"><b style="color:var(--bad,#e07070)">⚠ Ese código ya lo usa «${esc(dup.nombre)}».</b></div>` : '') +
+      (raro ? '<div class="sub">⚠ Los 13 dígitos no cuadran con el dígito de control: puede estar mal leído. Revísalo.</div>' : '') +
+      ((cb || val('f_sku').trim()) ? `<div class="bcprev">${svgBarras(cb || val('f_sku').trim(), 48)}<button type="button" class="link" data-a="etq">🖨 Imprimir etiquetas</button></div>` : ''); } }
   const sku = val('f_sku').trim().toUpperCase(), sw = $('#skuw'), se = $('#f_sku');
   if (se && !$('#skuw')) se.closest('label').insertAdjacentHTML('afterend', '<div id="skuw" class="sub"></div>');
   const dup = sku && (S.d.productos || []).find(x => String(x.sku).toUpperCase() === sku && x.id !== S.editId);
@@ -340,7 +417,7 @@ function autoSku() {
 document.addEventListener('input', e => { const t = e.target; if (!t.id || !$('#f_tipo') || !t.closest || !t.closest('#sheet')) return;
   if (t.id === 'f_sku') t.dataset.manual = t.value ? '1' : '';
   if (t.id === 'f_nombre') autoSku();
-  if (/^f_(nombre|sku|precio|costo_promedio)$/.test(t.id)) ajustarProd(); });
+  if (/^f_(nombre|sku|precio|costo_promedio|codigo_barras)$/.test(t.id)) ajustarProd(); });
 document.addEventListener('change', e => { const t = e.target; if (t.id && /^f_(tipo|unidad_id|maneja_lote|maneja_vencimiento)$/.test(t.id) && $('#f_nombre')) ajustarProd(); });
 /** Debajo de «Categoría» del producto: en qué bodegas podrá guardarse (o aviso si ninguna la acepta). */
 function hintCat() {
@@ -781,9 +858,9 @@ function ayudaCategorias() {
 }
 function listaProd() {
   const q = ($('#q') || {}).value ? $('#q').value.toLowerCase() : '';
-  return lista((S.d.productos || []).filter(p => !q || [p.nombre, p.sku, nom('categorias', p.categoria_id), nom('categorias', p.subcategoria_id)].join(' ').toLowerCase().includes(q)), 'productos', 'Aún no hay productos. Toca + para crear el primero.');
+  return lista((S.d.productos || []).filter(p => !q || [p.nombre, p.sku, p.codigo_barras, nom('categorias', p.categoria_id), nom('categorias', p.subcategoria_id)].join(' ').toLowerCase().includes(q)), 'productos', 'Aún no hay productos. Toca + para crear el primero.');
 }
-const vProd = () => `<input id="q" type="search" placeholder="Buscar por nombre, SKU o categoría. Ej.: leche" style="margin-top:10px"><div id="lista">${listaProd()}</div>`;
+const vProd = () => `<div class="codbox" style="margin-top:10px"><input id="q" type="search" placeholder="Buscar por nombre, código o categoría. Ej.: leche"><button type="button" class="btn mini" data-a="bcbuscar" aria-label="Escanear con la cámara">📷</button></div><div id="lista">${listaProd()}</div>`;
 /** Sugerencia de categorías o bodegas para el tipo de negocio: la empresa decide si la usa, elige cuáles o empieza desde cero. */
 function cajaSugerencia(que) {
   if (!adm()) return '';
@@ -1457,7 +1534,7 @@ function formStockIni() {
   S.fil.ini = [{}];
   abrir(`<h2>Cargar stock inicial</h2><div class="sub">Registra lo que tienes hoy en una bodega. Desde esta carga el sistema lleva el control. Puedes cargar varias bodegas, una a la vez.</div>
     ${campo({ id:'s2_bod', l:'Bodega', t:'sel', o:() => (S.d.bodegas || []).filter(b => on(b) && !['EN_TERCEROS', 'TRANSITO'].includes(b.finalidad)).map(b => [b.id, b.nombre]), r:1, ej:'Materias primas', ay:'Solo podrás elegir productos de las categorías que esta bodega guarda.' }, '')}
-    <h2 style="margin-top:16px">Productos</h2><div id="fil_ini">${filasHTML('ini')}</div>
+    <h2 style="margin-top:16px">Productos</h2>${codigoBox('ini')}<div id="fil_ini">${filasHTML('ini')}</div>
     <button type="button" class="btn mini" data-a="filaadd" data-p="ini" style="margin-top:8px">+ Agregar producto</button>
     ${campo({ id:'s2_motivo', l:'Nota (opcional)', ej:'Conteo físico del 1 de enero' }, '')}
     <div class="btns"><button class="btn" data-a="x">Cancelar</button><button class="btn pri" data-a="inicialya">Guardar stock inicial</button></div>
@@ -1499,7 +1576,7 @@ function formCompra(pidPre, cantPre) {
     ${campo({ id:'oc_prov', l:'Proveedor', t:'sel', o:() => (S.d.proveedores || []).filter(on).map(x => [x.id, x.nombre]), r:1, ej:'Distribuidora La Sabana' })}
     ${campo({ id:'oc_bod', l:'Bodega donde llegará', t:'sel', o:bodegasActivas, r:1, ej:'Materias primas', ay:'Solo podrás elegir productos de las categorías que esta bodega guarda.' })}
     ${campo({ id:'oc_fecha', l:'Fecha esperada de entrega', t:'date', ej:'2026-12-20' })}
-    <h2 style="margin-top:16px">Productos</h2><div id="fil_oc">${filasHTML('oc')}</div>
+    <h2 style="margin-top:16px">Productos</h2>${codigoBox('oc')}<div id="fil_oc">${filasHTML('oc')}</div>
     <button type="button" class="btn mini" data-a="filaadd" data-p="oc" style="margin-top:8px">+ Agregar producto</button>
     ${campo({ id:'oc_notas', l:'Notas', ej:'Entregar en la mañana' })}
     <div class="btns"><button class="btn" data-a="x">Cancelar</button><button class="btn pri" data-a="ocguardar">Guardar compra</button></div>`);
@@ -1690,7 +1767,7 @@ function formTraslado() {
   abrir(`<h2>Nuevo traslado</h2><div class="sub">Mueve productos de una bodega a otra. Sale con una guía de remisión y queda «en tránsito» hasta que la otra bodega lo recibe.</div>
     ${campo({ id:'tr_o', l:'Bodega de origen', t:'sel', o:bodegasActivas, r:1, ej:'Producto terminado' })}
     ${campo({ id:'tr_d', l:'Bodega de destino', t:'sel', o:bodegasActivas, r:1, ej:'Tienda', ay:'Solo podrás elegir productos de las categorías que la bodega de destino guarda.' })}
-    <h2 style="margin-top:16px">Productos</h2><div id="fil_tr">${filasHTML('tr')}</div><button type="button" class="btn mini" data-a="filaadd" data-p="tr" style="margin-top:8px">+ Agregar producto</button>
+    <h2 style="margin-top:16px">Productos</h2>${codigoBox('tr')}<div id="fil_tr">${filasHTML('tr')}</div><button type="button" class="btn mini" data-a="filaadd" data-p="tr" style="margin-top:8px">+ Agregar producto</button>
     ${campo({ id:'tr_notas', l:'Notas', ej:'Reposición de la semana' })}
     <div class="btns"><button class="btn" data-a="x">Cancelar</button><button class="btn pri" data-a="trguardar">Crear traslado</button></div>`);
 }
@@ -1751,7 +1828,7 @@ function formVenta(fid) {
     ${fo ? `<div class="ia"><b>Paciente: ${esc(nom('clientes', fo.cliente_id))}</b><div class="sub">Se cargó lo que falta por dispensar. Baja la cantidad si hoy entregas solo una parte; el resto queda pendiente en la fórmula.</div></div>` : usaFormulas() && can('formulas_ver') ? '<div class="btns"><button class="btn" data-a="vtformula">Dispensar una fórmula</button></div>' : ''}
     ${campo({ id:'vt_pv', l:'Punto de venta', t:'sel', o:() => pvActivos().map(p => [p.id, p.nombre]), r:1, ej:'Caja 1', ay:'La venta descuenta el inventario de la bodega de este punto.' }, S.emp.pv || (pvActivos().length === 1 ? pvActivos()[0].id : ''))}
     ${fo ? '' : campo({ id:'vt_cli', l:'Cliente', t:'sel', o:() => (S.d.clientes || []).filter(on).map(c => [c.id, c.nombre]), v:'Sin cliente (mostrador)', ej:'Supermercado El Ahorro' })}
-    <h2 style="margin-top:16px">Productos</h2><div id="fil_vt">${filasHTML('vt')}</div><button type="button" class="btn mini" data-a="filaadd" data-p="vt" style="margin-top:8px">+ Agregar producto</button>
+    <h2 style="margin-top:16px">Productos</h2>${codigoBox('vt')}<div id="fil_vt">${filasHTML('vt')}</div><button type="button" class="btn mini" data-a="filaadd" data-p="vt" style="margin-top:8px">+ Agregar producto</button>
     ${campo({ id:'vt_desc', l:'Descuento (valor total)', t:'num', ej:'1000' })}
     ${campo({ id:'vt_medio', l:'Medio de pago', t:'sel', o:() => Object.entries(MEDIOS), ej:'Efectivo' }, 'EFECTIVO')}
     <div class="bd" id="vtot" style="margin-top:12px"></div>
@@ -1868,7 +1945,7 @@ function formAjuste() {
     ${campo({ id:'aj_tipo', l:'Tipo de ajuste', t:'sel', o:() => Object.entries(TIPO_AJ), r:1, ej:'Merma' })}
     <small class="ej" id="aj_hint">Elige el tipo y te explicamos qué cantidad escribir.</small>
     ${campo({ id:'aj_motivo', l:'Motivo', r:1, ej:'Se cayó una estiba', ay:'Queda registrado en el acta de ajuste.' })}
-    <h2 style="margin-top:16px">Productos</h2><div id="fil_aj">${filasHTML('aj')}</div><button type="button" class="btn mini" data-a="filaadd" data-p="aj" style="margin-top:8px">+ Agregar producto</button>
+    <h2 style="margin-top:16px">Productos</h2>${codigoBox('aj')}<div id="fil_aj">${filasHTML('aj')}</div><button type="button" class="btn mini" data-a="filaadd" data-p="aj" style="margin-top:8px">+ Agregar producto</button>
     <div class="btns"><button class="btn" data-a="x">Cancelar</button><button class="btn pri" data-a="ajguardar">${conAprob ? 'Enviar para aprobación' : 'Guardar ajuste'}</button></div>`);
 }
 function ajDet(id) {
@@ -2471,6 +2548,12 @@ document.addEventListener('click', e => {
     else if (a === 'sugsku') { $('#f_sku').value = p; sugerir(); }
     else if (a === 'sugcat') { $('#f_categoria_id').value = p1; S.catSel = p1; hintCat(); $('#f_subcategoria_id').innerHTML = '<option value="">— ninguna —</option>' + opc(subsDe(p1), p2); sugerir(); }
     else if (a === 'guardar') await guardarEnt(p1, p2);
+    else if (a === 'bcescan') escanear(v => { $('#f_codigo_barras').value = v; ajustarProd(); });
+    else if (a === 'bcgen') { $('#f_codigo_barras').value = codigoPropio(); ajustarProd(); toast('Código propio generado. Imprime la etiqueta y pégala en el producto.'); }
+    else if (a === 'bcscan') escanear(v => agregarPorCodigo(p, v));
+    else if (a === 'bcbuscar') escanear(v => { const pr = productoPorCodigo(v); if (pr) formEnt('productos', pr.id); else { $('#q').value = v; $('#lista').innerHTML = listaProd(); toast('No hay un producto con ese código.', true); } });
+    else if (a === 'etq') etiquetasForm();
+    else if (a === 'etqprint') imprimirEtiquetas();
     else if (a === 'sg') { const f = (S.sgAcc || [])[Number(p)]; cerrar(); if (f) setTimeout(() => run(async () => f()), 40); }
     else if (a === 'bguardar') await guardarBod(p);
     else if (a === 'estado') {
@@ -2544,6 +2627,9 @@ document.addEventListener('change', e => {
     catch (x) { await recargarConfig(); render(); throw x; }
   });
 });
+document.addEventListener('keydown', e => { if (e.key !== 'Enter') return; const t = e.target, m = /^cod_(\w+)$/.exec(t.id || '');
+  if (m) { e.preventDefault(); agregarPorCodigo(m[1], t.value); }
+  else if (t.id === 'q' && t.value.trim()) { const pr = productoPorCodigo(t.value); if (pr && (normCod(pr.codigo_barras) === normCod(t.value) || normCod(pr.sku) === normCod(t.value))) { e.preventDefault(); formEnt('productos', pr.id); } } });
 document.addEventListener('input', e => { if (e.target.id === 'q') $('#lista').innerHTML = listaProd(); if (e.target.id === 'f_nombre' || e.target.id === 'f_sku') sugerir(); if (e.target.id === 'qi') $('#lista_i').innerHTML = listaExist(); if (e.target.id === 'qm') $('#lista_m').innerHTML = listaMovs(); if (e.target.id === 'pr_cant') previewOP(); if ((e.target.id || '').startsWith('vt_')) previewVenta(); });
 
 const guardada = S.emp;
