@@ -50,7 +50,7 @@ async function refrescar(primera) {
   const seguro = p => p.catch(e => { S.aviso = e.message; return null; });
   S.aviso = null;
   const [cfg, bod, hoy, inv] = await Promise.all([seguro(api('config.listar')), seguro(api('bodegas.listar')), seguro(api('v2.hoy')), can('inv_ver') ? seguro(api('v2.inventario')) : null]);
-  S.cfg = cfg || S.cfg || {}; S.bod = bod || []; S.hoy = hoy; S.inv = inv; S.docs = null;
+  S.cfg = cfg || S.cfg || {}; S.bod = bod || []; S.hoy = hoy; S.inv = inv; S.docs = null; await cargarPend().catch(() => { });
   if (primera) { try { LS.set('emp', JSON.stringify(S.emp)); } catch (e) { /* nada */ } }
   render();
 }
@@ -112,6 +112,7 @@ function vHoy() {
   ${kp ? `<div class="row">${kp}</div>` : ''}
   ${vacio ? `<div class="card"><b>Empieza por tus productos</b><p class="sub" style="margin-top:4px">Crea el primero y desde ahí cargas lo que ya tienes. Todo lo demás se arma solo.</p>${can('productos_editar') ? '<button class="btn" data-a="nuevoprod">＋ Crear mi primer producto</button>' : ''}</div>` : ''}
   ${!vacio && can('inv_inicial') && bodsIni().length && items().length && items().every(p => p.stock <= 0) ? '<div class="card"><b>Carga lo que ya tienes</b><p class="sub" style="margin-top:4px">Tus productos están en cero. Registra el stock inicial de cada bodega.</p><button class="btn" data-a="verbo" data-p="inicial">📋 Cargar stock inicial</button></div>' : ''}
+  ${hayPend() ? `<div class="card"><b>Tienes ${hayPend()} ${hayPend() === 1 ? 'pendiente' : 'pendientes'}</b><p class="sub" style="margin-top:4px">Compras o ajustes que esperan tu decisión.</p><button class="btn" data-a="pendientes">Ver pendientes</button></div>` : ''}
   ${bajo.length || vence.length || sinCosto.length ? `<h2>Necesita tu atención</h2><div class="card">${sinCosto.map(p => `<div class="li" data-a="detalle" data-p="${p.id}"><div class="t"><b>${esc(p.nombre)}</b><span>Tiene existencias pero costo $0</span></div><span class="tag warn">Sin costo</span></div>`).join('')}${bajo.map(p => `<div class="li" data-a="detalle" data-p="${p.id}"><div class="t"><b>${esc(p.nombre)}</b><span>Quedan ${fmt(p.stock)} ${esc(p.unidad)} · mínimo ${fmt(p.minimo)}</span></div><span class="tag bad">Reponer</span></div>`).join('')}${vence.map(p => `<div class="li" data-a="detalle" data-p="${p.id}"><div class="t"><b>${esc(p.nombre)}</b><span>${p.estado === 'vencido' ? 'Venció' : 'Vence'} ${esc(p.vence)}</span></div><span class="tag warn">${p.estado === 'vencido' ? 'Vencido' : 'Vence'}</span></div>`).join('')}</div>` : ''}
   ${ver.length ? `<h2>¿Qué vas a hacer?</h2><div class="acts">${ver.map((k, i) => `<button class="act ${i === 0 ? 'main' : ''}" data-a="verbo" data-p="${k}"><i>${VERBOS[k].ic}</i><b>${VERBOS[k].t}</b><span>${VERBOS[k].d}</span></button>`).join('')}</div>` : ''}
   ${(h.ultimos || []).length ? `<h2>Lo último</h2><div class="card">${h.ultimos.map(u => `<div class="li" data-a="docver" data-p="${esc(u.id)}"><div class="t"><b>${esc(u.etiqueta)} ${esc(u.numero)}</b><span>${esc(u.usuario)}</span></div><span class="tag">${esc(String(u.fecha).slice(11, 16) || '')}</span></div>`).join('')}</div>` : ''}`;
@@ -170,10 +171,114 @@ function kardexLista(rows) {
   });
   return out.slice(0, 10);
 }
+/** Abre la versión clásica (equipo, roles, permisos, campos propios…). Busca en las carpetas donde puede estar publicada. */
+async function abrirClasica() {
+  for (const ruta of ['clasica/', '../clasica/', '../pwa/']) {
+    try { const r = await fetch(ruta + 'index.html', { cache: 'no-store' }); if (r.ok && /ALOTAR|Inventario/i.test((await r.text()).slice(0, 4000))) { location.href = ruta; return; } } catch (e) { /* sigue con la siguiente ruta */ }
+  }
+  abrir(`<h1>Falta publicar la versión clásica</h1><p class="s">Las opciones avanzadas (equipo, roles, permisos, campos propios) viven en la versión clásica, que aún no está publicada junto a esta app.</p>
+    <p class="sub">En tu repositorio de GitHub crea la carpeta <b>clasica</b> y sube dentro el contenido de la carpeta <b>pwa</b> del zip (o sube la carpeta <b>sitio_github</b> completa, que ya trae todo en su lugar). Luego vuelve a tocar «Opciones avanzadas».</p><button class="btn" data-a="x">Entendido</button>`);
+}
 function cierreIni() {
   abrir(`<h1>Cerrar inventario inicial</h1><p class="s">Cierra cada bodega cuando termines de cargar lo que tiene. Desde ese momento su stock solo cambia por compras, traslados, ventas, producción y ajustes. Las demás bodegas pueden seguir cargando.</p>
     <div class="card">${realBods().map(b => `<div class="li" style="cursor:default"><div class="t"><b>${esc(b.nombre)}</b><span>${iniAbierta(b.id) ? 'Abierta: puedes cargar stock inicial' : 'Cerrada'}</span></div>${iniAbierta(b.id) ? `<button class="btn mini" data-a="cerrarini1" data-p="${esc(b.id)}">Cerrar</button>` : '<span class="tag ok">🔒 Cerrada</span>'}</div>`).join('')}</div><button class="link c" data-a="x">Listo</button>`);
 }
+/* ===== Pendientes, devoluciones, anulaciones, equipo y roles (antes solo en la versión clásica) ===== */
+const nomProd = id => (prod(id) || {}).nombre || id;
+const nomBod = id => (S.bod.find(b => b.id === id) || {}).nombre || '';
+const hayPend = () => S.pend ? S.pend.compras.length + S.pend.recibir.length + S.pend.ajustes.length : 0;
+/** Lo que espera una decisión o una recepción. Cada lista respeta los permisos de la persona. */
+async function cargarPend() {
+  const P = { compras: [], recibir: [], ajustes: [] }, pr = [];
+  if (can('compras_aprobar') || can('compras_recibir')) pr.push(api('compras.listar').then(L => { if (can('compras_aprobar')) P.compras = L.filter(o => o.estado === 'SOLICITADA'); if (can('compras_recibir')) P.recibir = L.filter(o => ['APROBADA', 'RECIBIDA_PARCIAL'].includes(o.estado)); }).catch(() => { }));
+  if (can('aj_aprobar')) pr.push(api('ajustes.listar').then(L => { P.ajustes = L.filter(a => a.estado === 'PENDIENTE'); }).catch(() => { }));
+  await Promise.all(pr); S.pend = P;
+}
+function pendientes() {
+  const P = S.pend || { compras: [], recibir: [], ajustes: [] };
+  const fila = (t, s, btns) => `<div class="li" style="cursor:default;align-items:flex-start"><div class="t"><b>${esc(t)}</b><span>${esc(s)}</span></div><div style="display:flex;gap:6px">${btns}</div></div>`;
+  const lineas = d => d.map(l => nomProd(l.producto_id) + ' × ' + fmt(l.cantidad)).join(', ');
+  abrir(`<h1>Pendientes</h1><p class="s">Lo que espera tu decisión.</p>
+    ${hayPend() ? '' : '<div class="card"><p class="sub">No hay nada pendiente. 🎉</p></div>'}
+    ${P.compras.length ? `<h2>Compras por aprobar</h2><div class="card">${P.compras.map(o => fila('Compra ' + o.numero, lineas(o.detalle) + ' · ' + money(o.total), `<button class="btn mini" data-a="pendok" data-p="compra|${esc(o.id)}">Aprobar</button><button class="btn mini g" data-a="pendno" data-p="compra|${esc(o.id)}">No</button>`)).join('')}</div>` : ''}
+    ${P.recibir.length ? `<h2>Compras por recibir</h2><div class="card">${P.recibir.map(o => fila('Compra ' + o.numero, nomBod(o.bodega_destino_id) + ' · ' + lineas(o.detalle.filter(l => l.cantidad - l.recibido > 1e-9)), `<button class="btn mini" data-a="pendrec" data-p="${esc(o.id)}">Recibir</button>`)).join('')}</div>` : ''}
+    ${P.ajustes.length ? `<h2>Ajustes por aprobar</h2><div class="card">${P.ajustes.map(a => fila('Ajuste ' + a.numero, nomBod(a.bodega_id) + ' · ' + a.tipo.toLowerCase() + ' · ' + esc(a.motivo), `<button class="btn mini" data-a="pendok" data-p="ajuste|${esc(a.id)}">Aprobar</button><button class="btn mini g" data-a="pendno" data-p="ajuste|${esc(a.id)}">No</button>`)).join('')}</div>` : ''}
+    <button class="link c" data-a="x">Cerrar</button>`);
+}
+async function pendRecibir(id) {
+  const o = S.pend.recibir.find(x => x.id === id), L = o.detalle.filter(l => l.cantidad - l.recibido > 1e-9);
+  S.pr = { id, lineas: L };
+  abrir(`<h1>Recibir compra ${esc(o.numero)}</h1><p class="s">Llega a ${esc(nomBod(o.bodega_destino_id))}. Confirma lo que llegó.</p>
+    ${L.map((l, i) => { const p = prod(l.producto_id) || {}; return `<div class="card"><b>${esc(nomProd(l.producto_id))}</b><div class="row"><div><label>Cantidad recibida</label><input data-pr="${i}|cantidad" type="number" inputmode="decimal" value="${l.cantidad - l.recibido}"></div>${p.maneja_lote || p.maneja_vencimiento ? `<div><label>Lote</label><input data-pr="${i}|lote" placeholder="Automático"></div>` : ''}</div>${p.maneja_vencimiento ? `<label>Vence</label><input data-pr="${i}|vencimiento" type="date">` : ''}</div>`; }).join('')}
+    <button class="btn" data-a="pendrec2">Confirmar recepción</button><button class="link c" data-a="pendientes">Volver</button>`);
+  S.pr.vals = L.map(l => ({ producto_id: l.producto_id, cantidad: l.cantidad - l.recibido, lote: '', vencimiento: '' }));
+}
+async function devolverLista() {
+  const L = (await api('ventas.listar')).filter(v => ['CONFIRMADA', 'DEVUELTA_PARCIAL'].includes(v.estado)).slice(0, 30);
+  abrir(`<h1>Devolver una venta</h1><p class="s">Elige la venta que se devuelve.</p><div class="card">${L.map(v => `<div class="li" data-a="devsel" data-p="${esc(v.id)}"><div class="t"><b>Venta ${esc(v.numero)}</b><span>${esc(String(v.fecha).slice(0, 16).replace('T', ' '))} · ${v.detalle.map(l => nomProd(l.producto_id)).join(', ')}</span></div><b>${money(v.total)}</b></div>`).join('') || '<p class="sub">No hay ventas para devolver.</p>'}</div><button class="link c" data-a="x">Cerrar</button>`);
+  S.vtas = L;
+}
+function devolverVenta(id) {
+  const v = S.vtas.find(x => x.id === id); S.dv = { id, vals: {} };
+  abrir(`<h1>Venta ${esc(v.numero)}</h1><p class="s">Escribe cuánto devuelve el cliente de cada producto.</p>
+    ${v.detalle.filter(l => l.cantidad - (l.devuelto || 0) > 1e-9).map(l => `<div class="li" style="cursor:default"><div class="t"><b>${esc(nomProd(l.producto_id))}</b><span>vendidos ${fmt(l.cantidad)}${l.devuelto ? ' · ya devueltos ' + fmt(l.devuelto) : ''}</span></div><input data-dv="${esc(l.producto_id)}" type="number" inputmode="decimal" min="0" placeholder="0" style="width:90px"></div>`).join('')}
+    <label>Motivo</label><input id="dv_m" placeholder="Ej.: El cliente se arrepintió"><button class="btn" data-a="devok">Registrar devolución</button><button class="link c" data-a="dev">Volver</button>`);
+}
+async function equipoPantalla() {
+  const [E, R, pv] = await Promise.all([api('equipo.listar'), api('roles.listar'), api('maestro.listar', { entidad: 'puntos_venta' })]);
+  S.eq = { E, R, pv: pv.filter(x => x.activo !== false) };
+  const nr = id => id === 'ADMIN' ? 'Administrador' : ((R.roles.find(r => r.id === id) || {}).nombre || id);
+  abrir(`<h1>Equipo</h1><p class="s">Quién puede entrar y qué hace cada uno.</p><div class="card">${E.map(m => `<div class="li" data-a="miembro" data-p="${esc(m.id)}"><div class="t"><b>${esc(m.nombre || m.email)}</b><span>${esc(m.email || '')} · ${esc(nr(m.rol))}</span></div><span class="tag ${m.activo ? 'ok' : 'bad'}">${m.activo ? 'Activo' : 'Inactivo'}</span></div>`).join('')}</div>
+    <button class="btn" data-a="miembronuevo">＋ Agregar persona</button><button class="link c" data-a="x">Cerrar</button>`);
+}
+const opcionesRol = sel => ['<option value="ADMIN"' + (sel === 'ADMIN' ? ' selected' : '') + '>Administrador</option>'].concat(S.eq.R.roles.map(r => `<option value="${esc(r.id)}" ${r.id === sel ? 'selected' : ''}>${esc(r.nombre)}</option>`)).join('');
+function miembroForm(id) {
+  const m = id ? S.eq.E.find(x => x.id === id) : null; S.eq.cur = id;
+  abrir(`<h1>${m ? esc(m.nombre || m.email) : 'Agregar persona'}</h1>${m ? `<p class="s">${esc(m.email || '')}</p>` : '<p class="s">Si ya tiene cuenta, entra con su correo. Si no, se le crea con la contraseña temporal que escribas: dásela y que la cambie.</p><label>Nombre</label><input id="mb_n" autocomplete="off"><label>Correo</label><input id="mb_e" type="email" autocapitalize="none"><label>Contraseña temporal (mínimo 8)</label><input id="mb_c" type="text" autocomplete="off">'}
+    <label>Rol</label><select id="mb_r">${opcionesRol(m ? m.rol : 'ADMIN' === '' ? '' : (S.eq.R.roles[0] || {}).id)}</select>
+    ${S.eq.pv.length ? `<label>Punto de venta (opcional)</label><select id="mb_p"><option value="">Ninguno</option>${S.eq.pv.map(p => `<option value="${esc(p.id)}" ${m && m.punto_venta_id === p.id ? 'selected' : ''}>${esc(p.nombre)}</option>`).join('')}</select>` : ''}
+    <button class="btn" data-a="miembroguardar">${m ? 'Guardar cambios' : 'Agregar'}</button>
+    ${m ? `<button class="btn g" data-a="miembroestado">${m.activo ? 'Desactivar (ya no puede entrar)' : 'Activar de nuevo'}</button><button class="link" data-a="miembroborrar" style="color:var(--bad)">Quitar del equipo</button>` : ''}<button class="link c" data-a="equipo">Volver</button>`);
+}
+async function rolesPantalla() {
+  const R = await api('roles.listar'); S.rl = R;
+  abrir(`<h1>Roles y permisos</h1><p class="s">Un rol decide qué puede hacer cada persona. El administrador siempre puede todo.</p><div class="card">${R.roles.map(r => `<div class="li" data-a="rol" data-p="${esc(r.id)}"><div class="t"><b>${esc(r.nombre)}</b><span>${r.miembros} ${r.miembros === 1 ? 'persona' : 'personas'} · ${r.permisos.length} permisos</span></div><span class="tag">›</span></div>`).join('') || '<p class="sub">Aún no hay roles.</p>'}</div>
+    ${R.plantillas.length ? `<h2>Crear desde una sugerencia</h2>${R.plantillas.map(p => `<button class="opt" data-a="rolplantilla" data-p="${esc(p.id)}"><b>${esc(p.nombre)}</b><span>${esc(p.descripcion)}</span></button>`).join('')}` : ''}
+    <button class="btn g" data-a="rolnuevo">＋ Crear un rol desde cero</button><button class="link c" data-a="x">Cerrar</button>`);
+}
+function rolForm(id) {
+  const r = id ? S.rl.roles.find(x => x.id === id) : { nombre: '', descripcion: '', permisos: [], miembros: 0 }; S.rl.cur = id || '';
+  const grupos = {}; S.rl.catalogo.forEach(c => { (grupos[c.grupo] = grupos[c.grupo] || []).push(c); });
+  abrir(`<h1>${id ? esc(r.nombre) : 'Nuevo rol'}</h1><label>Nombre</label><input id="rl_n" value="${esc(r.nombre)}" placeholder="Ej.: Bodeguero"><label>Descripción (opcional)</label><input id="rl_d" value="${esc(r.descripcion || '')}">
+    ${Object.keys(grupos).map(g => `<h2>${esc(g)}</h2><div class="card">${grupos[g].map(c => `<div class="chk" style="margin:6px 0"><input type="checkbox" class="rp" id="rp_${esc(c.id)}" value="${esc(c.id)}" ${r.permisos.includes(c.id) ? 'checked' : ''}><label for="rp_${esc(c.id)}" style="margin:0;color:var(--tx)">${esc(c.etiqueta)}${c.ayuda ? `<br><span class="sub">${esc(c.ayuda)}</span>` : ''}</label></div>`).join('')}</div>`).join('')}
+    <button class="btn" data-a="rolguardar">Guardar rol</button>${id ? '<button class="link" data-a="roleliminar" style="color:var(--bad)">Eliminar este rol</button>' : ''}<button class="link c" data-a="roles">Volver</button>`);
+}
+const ACC_ADMIN = {
+  pendientes: async () => { await cargarPend(); pendientes(); },
+  pendok: async p => { const [t, id] = p.split('|'); if (t === 'compra') await api('compras.aprobar', { id, aprobar: true }); else await api('ajustes.aprobar', { id, aprobar: true }); await cargarPend(); await refrescar(); pendientes(); toast('Aprobado'); },
+  pendno: p => { const [t, id] = p.split('|'); abrir(`<h1>¿Por qué no?</h1><p class="s">Se le avisa a quien lo pidió.</p><label>Motivo</label><input id="pn_m" placeholder="Ej.: Hay que volver a contar"><button class="btn" data-a="pendno2" data-p="${p}">Rechazar</button><button class="link c" data-a="pendientes">Volver</button>`); },
+  pendno2: async p => { const [t, id] = p.split('|'), motivo = $('#pn_m').value.trim(); if (!motivo) throw new Error('Escribe el motivo.'); await api(t === 'compra' ? 'compras.aprobar' : 'ajustes.aprobar', { id, aprobar: false, motivo }); await cargarPend(); await refrescar(); pendientes(); toast('Rechazado'); },
+  pendrec: p => pendRecibir(p),
+  pendrec2: async () => { const lineas = S.pr.vals.filter(v => v.cantidad > 0); await api('compras.recibir', { id: S.pr.id, lineas }); await cargarPend(); await refrescar(); pendientes(); toast('Compra recibida'); },
+  dev: () => devolverLista(), devsel: p => devolverVenta(p),
+  devok: async () => { const L = $$('[data-dv]').map(i => ({ producto_id: i.dataset.dv, cantidad: num(i.value) })).filter(l => l.cantidad > 0); if (!L.length) throw new Error('Escribe cuánto devuelve el cliente de al menos un producto.'); const m = $('#dv_m').value.trim(); if (!m) throw new Error('Escribe el motivo de la devolución.'); await api('ventas.devolver', { id: S.dv.id, motivo: m, lineas: L }); await refrescar(); cerrar(); toast('Devolución registrada'); },
+  anular: p => abrir(`<h1>Anular documento</h1><p class="s">No se borra: se crea un movimiento contrario y el documento queda marcado como anulado.</p><label>Motivo</label><input id="an_m" placeholder="Ej.: Cantidad mal digitada"><button class="btn" data-a="anular2" data-p="${esc(p)}">Anular</button><button class="link c" data-a="x">Cancelar</button>`),
+  anular2: async p => { const m = $('#an_m').value.trim(); if (!m) throw new Error('Escribe el motivo de la anulación.'); await api('inventario.anular', { id: p, motivo: m }); S.docs = null; await refrescar(); cerrar(); toast('Documento anulado'); },
+  equipo: () => equipoPantalla(), miembro: p => miembroForm(p), miembronuevo: () => miembroForm(''),
+  miembroguardar: async () => {
+    const id = S.eq.cur, rol = $('#mb_r').value, pvid = $('#mb_p') ? $('#mb_p').value : '';
+    if (id) await api('equipo.actualizar', { id, rol, punto_venta_id: pvid });
+    else { const n = $('#mb_n').value.trim(), e = $('#mb_e').value.trim(), c = $('#mb_c').value; if (!n || !e) throw new Error('Escribe el nombre y el correo.'); await api('equipo.agregar', { nombre: n, email: e, clave: c, rol, punto_venta_id: pvid }); }
+    await equipoPantalla(); toast(id ? 'Cambios guardados' : 'Persona agregada');
+  },
+  miembroestado: async () => { const m = S.eq.E.find(x => x.id === S.eq.cur); await api('equipo.actualizar', { id: m.id, activo: !m.activo }); await equipoPantalla(); toast(m.activo ? 'Desactivado' : 'Activado'); },
+  miembroborrar: p => abrir(`<h1>¿Quitar del equipo?</h1><p class="s">Ya no podrá entrar a este negocio. Si ya hizo movimientos, mejor desactívalo.</p><button class="btn" data-a="miembroborrar2" style="background:var(--bad);color:#fff">Sí, quitar</button><button class="link c" data-a="equipo">Cancelar</button>`),
+  miembroborrar2: async () => { await api('equipo.eliminar', { id: S.eq.cur }); await equipoPantalla(); toast('Quitado del equipo'); },
+  roles: () => rolesPantalla(), rol: p => rolForm(p), rolnuevo: () => rolForm(''),
+  rolplantilla: async p => { await api('roles.guardar', { plantilla: p }); await rolesPantalla(); toast('Rol creado: revisa sus permisos'); },
+  rolguardar: async () => { const perms = $$('.rp').filter(c => c.checked).map(c => c.value), n = $('#rl_n').value.trim(); await api('roles.guardar', { id: S.rl.cur || undefined, nombre: n, descripcion: $('#rl_d').value.trim(), permisos: perms }); await rolesPantalla(); toast('Rol guardado'); },
+  roleliminar: async () => { await api('roles.eliminar', { id: S.rl.cur }); await rolesPantalla(); toast('Rol eliminado'); }
+};
 const QUE_ES = [['REVENTA', '🛒', 'Lo compro y lo vendo', 'Mercancía de reventa'], ['PRODUCTO_TERMINADO', '🍞', 'Lo fabrico yo', 'Producto terminado'], ['MATERIA_PRIMA', '🧂', 'Es un ingrediente', 'Entra en lo que fabrico'], ['INSUMO', '📦', 'Es un insumo', 'Empaques, limpieza, herramientas']];
 const NOMCAT = { INSUMO: 'Insumos', MATERIA_PRIMA: 'Ingredientes', PRODUCTO_TERMINADO: 'Producto terminado', REVENTA: 'Mercancía' };
 function queEs() {
@@ -419,7 +524,7 @@ async function bajarPdf(accion, datos, compartir) {
 const REPS = [['EXISTENCIAS', '📦', 'Existencias por bodega'], ['MINIMOS', '⚠️', 'Lo que hay que reponer'], ['VENCIMIENTOS', '⏳', 'Lotes por vencer'], ['VALORIZACION', '💰', 'Valor del inventario'], ['ROTACION', '🔄', 'Rotación']];
 function vMas() {
   const it = [can('rep_ver') ? ['reportes', '📊', 'Reportes', 'Existencias, vencimientos, valor del inventario'] : null, can('inv_inicial') && bodsIni().length ? ['ini', '📋', 'Cargar stock inicial', 'Lo que ya tienes en cada bodega'] : null, adm() && bodsIni().length ? ['cierreini', '🔒', 'Cerrar inventario inicial', 'Bodega por bodega, cuando termines de cargar'] : null, ['bodegas', '🏬', 'Mis bodegas', 'Dónde se guarda cada cosa'], can('ventas_ver') || adm() ? ['pvs', '🏪', 'Puntos de venta', 'Cada uno vende desde su bodega'] : null, can('terceros_editar') || can('compras_ver') ? ['prov', '🚚', 'Proveedores', 'A quién le compras'] : null, can('ventas_ver') || can('terceros_editar') ? ['cli', '🧑', 'Clientes', 'A quién le vendes'] : null,
-    ['negocio', '⚙️', 'Mi negocio', 'Nombre y tipo de negocio'], adm() ? ['clasica', '🧰', 'Opciones avanzadas', 'Equipo, roles, permisos, campos propios y más'] : null].filter(Boolean);
+    hayPend() ? ['pendientes', '⏳', 'Pendientes (' + hayPend() + ')', 'Compras y ajustes por aprobar o recibir'] : (can('compras_aprobar') || can('aj_aprobar') || can('compras_recibir') ? ['pendientes', '⏳', 'Pendientes', 'Nada por ahora'] : null), can('ventas_devolver') ? ['dev', '↩️', 'Devolver una venta', 'El cliente devuelve productos'] : null, adm() ? ['equipo', '👥', 'Equipo', 'Personas que entran a tu negocio'] : null, adm() ? ['roles', '🛡️', 'Roles y permisos', 'Qué puede hacer cada rol'] : null, ['negocio', '⚙️', 'Mi negocio', 'Nombre y tipo de negocio'], adm() ? ['clasica', '🧰', 'Más opciones', 'Campos propios, nombres, plan (versión clásica)'] : null].filter(Boolean);
   return `<h1>Más</h1><div class="card">${it.map(x => `<div class="li" data-a="mas" data-p="${x[0]}"><span style="font-size:24px">${x[1]}</span><div class="t"><b>${x[2]}</b><span>${x[3]}</span></div><span class="tag">›</span></div>`).join('')}</div>
     <button class="btn g" data-a="cambiaremp">Cambiar de negocio</button><button class="link c" data-a="salir">Cerrar sesión</button>`;
 }
@@ -459,7 +564,7 @@ const ACC = {
   paso1: () => { S.fl.paso = 1; pintaFlujo(); }, paso2: () => { if (!nSel()) return; S.fl.paso = 2; pintaFlujo(); }, cancelarfl: () => { S.fl = null; render(); $('#app').classList.remove('enflujo'); },
   confirmarfl: async () => { const b = $('#fok'); b.disabled = true; try { await confirmarFl(); } finally { if (b && b.isConnected) b.disabled = false; } },
   pdfult: () => run(async () => { const L = await api('documentos.listar'), d = L.find(x => x.numero === (S.ult || {}).numero) || L[0]; if (!d) throw new Error('No encontré el documento.'); await bajarPdf('documentos.pdf', { id: d.id }, true); }),
-  docver: p => { const d = (S.docs || (S.hoy && S.hoy.ultimos) || []).find(x => x.id === p); if (!d) return; abrir(`<h1>${esc(d.etiqueta)} ${esc(d.numero)}</h1><p class="s">${esc(String(d.fecha).slice(0, 16).replace('T', ' '))} · ${esc(d.usuario)}${d.firmado ? ' · firmado' : ''}</p><div class="row"><button class="btn g" data-a="docpdf" data-p="${esc(p)}|d">⬇ Descargar PDF</button><button class="btn" data-a="docpdf" data-p="${esc(p)}|c">↗ Compartir</button></div><button class="link c" data-a="x">Cerrar</button>`); },
+  docver: p => { const d = (S.docs || (S.hoy && S.hoy.ultimos) || []).find(x => x.id === p); if (!d) return; abrir(`<h1>${esc(d.etiqueta)} ${esc(d.numero)}</h1><p class="s">${esc(String(d.fecha).slice(0, 16).replace('T', ' '))} · ${esc(d.usuario)}${d.firmado ? ' · firmado' : ''}</p><div class="row"><button class="btn g" data-a="docpdf" data-p="${esc(p)}|d">⬇ Descargar PDF</button><button class="btn" data-a="docpdf" data-p="${esc(p)}|c">↗ Compartir</button></div>${can('inv_anular') && d.movimiento_id && d.estado !== 'ANULADO' && ['NOTA_RECEPCION', 'COMPROBANTE_VENTA', 'ACTA_INVENTARIO_INICIAL'].includes(d.tipo) ? `<button class="link" data-a="anular" data-p="${esc(d.movimiento_id)}" style="color:var(--bad)">Anular este documento</button>` : ''}<button class="link c" data-a="x">Cerrar</button>`); },
   docpdf: p => { const [id, m] = p.split('|'); return bajarPdf('documentos.pdf', { id }, m === 'c'); },
   etq: p => { const x = prod(p); if (!x) return; S.etq = { nombre: x.nombre, cod: x.codigo_barras || x.sku, precio: x.precio }; abrir(`<h1>Etiquetas</h1><div class="bcprev">${etiquetaHTML(S.etq)}</div><label>¿Cuántas etiquetas?</label><input id="et_n" type="number" inputmode="numeric" value="24" min="1"><button class="btn" data-a="etqprint">Imprimir</button><button class="link c" data-a="x">Cerrar</button>`); },
   iniprod: async p => {
@@ -484,12 +589,13 @@ const ACC = {
     if (p === 'reportes') abrir(`<h1>Reportes</h1><p class="s">Se generan al momento en PDF.</p>${REPS.map(r => `<button class="opt" data-a="rep" data-p="${r[0]}"><b>${r[1]} ${r[2]}</b></button>`).join('')}<button class="link c" data-a="x">Cerrar</button>`);
     else if (p === 'bodegas') { const L = S.bod.filter(b => b.activa !== false); abrir(`<h1>Mis bodegas</h1><p class="s">Se crean solas cuando las necesitas; aquí las ves.</p><div class="card">${L.map(b => `<div class="li" style="cursor:default"><div class="t"><b>${esc(b.nombre)}</b><span>${esc(String(b.finalidad).replace(/_/g, ' ').toLowerCase())}</span></div></div>`).join('') || '<p class="sub">Aún no hay bodegas.</p>'}</div>${adm() ? `<label>Nueva bodega</label><input id="bn" placeholder="Ej.: Cuarto frío"><button class="btn" data-a="bodnueva">＋ Crear bodega</button><p class="sub">Para elegir qué categorías guarda cada una, usa «Opciones avanzadas».</p>` : ''}<button class="link c" data-a="x">Cerrar</button>`); }
     else if (p === 'ini') flujo('inicial');
+    else if (['pendientes', 'dev', 'equipo', 'roles'].includes(p)) await ACC_ADMIN[p]();
     else if (p === 'cierreini') cierreIni();
     else if (p === 'pvs') { const L = (await api('maestro.listar', { entidad: 'puntos_venta' })).filter(x => x.activo !== false); abrir(`<h1>Puntos de venta</h1><p class="s">Cada punto de venta descuenta de su bodega.</p><div class="card">${L.map(x => `<div class="li" style="cursor:default"><div class="t"><b>${esc(x.nombre)}</b><span>vende desde ${esc((S.bod.find(b => b.id === x.bodega_id) || {}).nombre || '')}</span></div></div>`).join('') || '<p class="sub">Aún no hay puntos de venta: se crea uno al hacer la primera venta, o créalo aquí.</p>'}</div>${adm() ? `<label>Nuevo punto de venta</label><input id="pvn" placeholder="Ej.: Tienda Guamo"><label>Descuenta de la bodega</label><select id="pvb">${realBods().map(b => `<option value="${esc(b.id)}">${esc(b.nombre)}</option>`).join('')}</select><button class="btn" data-a="pvnuevo">＋ Crear punto de venta</button>` : ''}<button class="link c" data-a="x">Cerrar</button>`); }
     else if (p === 'prov') await listaTerceros('proveedores', 'Proveedores', 'proveedores');
     else if (p === 'cli') await listaTerceros('clientes', 'Clientes', 'clientes');
     else if (p === 'negocio') abrir(`<h1>${esc(S.emp.nombre)}</h1><p class="s">Tipo de negocio: ${esc((TIPOS_NEG.find(t => t[2] === S.emp.tipo_negocio) || ['', S.emp.tipo_negocio || ''])[1])}</p><p class="sub">Tu rol: ${adm() ? 'Administrador' : esc(S.emp.rol_nombre || 'Miembro')}</p><button class="link c" data-a="x">Cerrar</button>`);
-    else if (p === 'clasica') location.href = '../';
+    else if (p === 'clasica') await abrirClasica();
   }),
   pvnuevo: async () => { const n = $('#pvn').value.trim(); if (!n) throw new Error('Escribe el nombre del punto de venta.'); await api('maestro.guardar', { entidad: 'puntos_venta', registro: { nombre: n, bodega_id: $('#pvb').value } }); toast('Punto de venta creado'); await ACC.mas('pvs'); },
   rep: p => bajarPdf('reportes.pdf', { tipo: p }, true),
@@ -507,6 +613,7 @@ function agregarCodigo(v) {
   if (S.fl.k === 'contar') { $('#fq').value = ''; S.fl.q = ''; $('#fl').innerHTML = listaFl(); const i = $(`.qn[data-id="${CSS.escape(p.id)}"]`); if (i) { i.focus(); i.scrollIntoView({ block: 'center' }); } m.innerHTML = `Escribe cuánto hay de <b>${esc(p.nombre)}</b>.`; return; }
   setQ(p.id, num(S.fl.c[p.id]) + 1); $('#fq').value = ''; S.fl.q = ''; $('#fl').innerHTML = listaFl(); m.innerHTML = `✓ <b>${esc(p.nombre)}</b> × ${fmt(S.fl.c[p.id])}`; $('#fq').focus();
 }
+Object.assign(ACC, ACC_ADMIN);
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-a]'); if (!t) return; const a = t.dataset.a, f = ACC[a]; if (!f) return;
   if (a === 'fondo' && e.target !== t) return;
@@ -519,6 +626,7 @@ document.addEventListener('input', e => {
   else if (t.classList && t.classList.contains('qn')) { const v = t.value; if (S.fl.k === 'contar') { if (v === '') delete S.fl.c[t.dataset.id]; else S.fl.c[t.dataset.id] = v; } else { const n = num(v); if (n > 0) S.fl.c[t.dataset.id] = n; else delete S.fl.c[t.dataset.id]; } const b = $('#fcont'); if (b) { b.textContent = `Continuar (${nSel()})`; b.disabled = !nSel(); } }
   else if (t.dataset && t.dataset.x) { S.fl.x[t.dataset.x] = t.value; if (/^pr_/.test(t.dataset.x)) { const tot = lineasSel().reduce((s, p) => s + num(S.fl.c[p.id]) * num(S.fl.x['pr_' + p.id] ?? p.precio), 0); const el = $('#ftot'); if (el) el.textContent = money(tot); } }
   else if (t.dataset && t.dataset.rc) { const [i, k] = t.dataset.rc.split('|'); S.rc.filas[Number(i)][k] = t.value; }
+  else if (t.dataset && t.dataset.pr) { const [i, k] = t.dataset.pr.split('|'); S.pr.vals[Number(i)][k] = k === 'cantidad' ? num(t.value) : t.value; }
 });
 document.addEventListener('change', e => {
   const t = e.target;
