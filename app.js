@@ -448,7 +448,7 @@ async function paso2() {
   if (F.k === 'vender') {
     const total = sel.reduce((s, p) => s + cant(p) * num(F.x['pr_' + p.id] ?? p.precio), 0);
     const sinStock = sel.filter(p => cant(p) > p.stock);
-    extra = `<div class="card">${sel.map(p => `<div class="li" style="cursor:default"><div class="t"><b>${esc(p.nombre)}</b><span>${fmt(cant(p))} ${esc(p.unidad)} × </span></div><input data-x="pr_${esc(p.id)}" inputmode="decimal" value="${esc(F.x['pr_' + p.id] ?? p.precio)}" style="width:110px"></div>`).join('')}<div class="li" style="cursor:default"><div class="t"><b>Total</b></div><b id="ftot">${money(total)}</b></div></div>
+    extra = `<div class="card">${sel.map(p => `<div class="li" style="cursor:default"><div class="t"><b>${esc(p.nombre)}</b><span>${fmt(cant(p))} ${esc(p.unidad)} × · hay ${fmt(p.stock)} → <b style="color:var(--${cant(p) > p.stock ? 'bad' : 'ok'})">quedarán ${fmt(Math.round((p.stock - cant(p)) * 1e4) / 1e4)}</b></span></div><input data-x="pr_${esc(p.id)}" inputmode="decimal" value="${esc(F.x['pr_' + p.id] ?? p.precio)}" style="width:110px"></div>`).join('')}<div class="li" style="cursor:default"><div class="t"><b>Total</b></div><b id="ftot">${money(total)}</b></div></div>
       ${sinStock.length ? `<div class="note bad">No alcanza el stock de: ${sinStock.map(p => esc(p.nombre) + ' (hay ' + fmt(p.stock) + ')').join(', ')}.</div>` : ''}
       <label>¿Cómo pagó?</label><select data-x="medio">${[['EFECTIVO', 'Efectivo'], ['TRANSFERENCIA', 'Transferencia'], ['TARJETA', 'Tarjeta'], ['CREDITO', 'Crédito'], ['OTRO', 'Otro']].map(x => `<option value="${x[0]}">${x[1]}</option>`).join('')}</select>
       <div id="fpvbox"></div>
@@ -458,7 +458,7 @@ async function paso2() {
   } else if (F.k === 'recibir' || F.k === 'inicial') {
     const ini = F.k === 'inicial';
     if (ini && !F.x.bodega) { const bs = bodsIni(), b0 = bs.find(b => b.finalidad === FINAL_TIPO[sel[0].tipo]) || bs[0]; F.x.bodega = b0 ? b0.id : ''; }
-    extra = `${ini ? `<div class="note">Carga lo que hay hoy en <b>una bodega</b>. Si tienes otra bodega, repite este paso con ella.</div><label>¿En qué bodega está?</label><select data-x="bodega">${bodsIni().map(b => `<option value="${esc(b.id)}" ${F.x.bodega === b.id ? 'selected' : ''}>${esc(b.nombre)}</option>`).join('')}</select>` : ''}<div class="card">${sel.map(p => `<div style="padding:8px 0;border-bottom:1px solid #23262d"><b>${esc(p.nombre)}</b> <span class="sub">${fmt(cant(p))} ${esc(p.unidad)}</span><div class="row">
+    extra = `${ini ? `<div class="note">Carga lo que hay hoy en <b>una bodega</b>. Si tienes otra bodega, repite este paso con ella.</div><label>¿En qué bodega está?</label><select data-x="bodega">${bodsIni().map(b => `<option value="${esc(b.id)}" ${F.x.bodega === b.id ? 'selected' : ''}>${esc(b.nombre)}</option>`).join('')}</select>` : ''}<div class="card">${sel.map(p => `<div style="padding:8px 0;border-bottom:1px solid #23262d"><b>${esc(p.nombre)}</b> <span class="sub">${fmt(cant(p))} ${esc(p.unidad)}${ini ? '' : ` · hay ${fmt(p.stock)} → <b style="color:var(--ok)">quedarán ${fmt(Math.round((p.stock + cant(p)) * 1e4) / 1e4)}</b>`}</span><div class="row">
       ${can('costos_ver') ? `<div><label>Costo por unidad</label><input data-x="co_${esc(p.id)}" inputmode="decimal" value="${esc(F.x['co_' + p.id] ?? (p.costo || ''))}"></div>` : ''}
       ${p.maneja_lote || p.maneja_vencimiento ? `<div><label>Lote</label><input data-x="lo_${esc(p.id)}" value="${esc(F.x['lo_' + p.id] ?? '')}" placeholder="Automático"></div>` : ''}</div>
       ${p.maneja_vencimiento ? `<label>Vence</label><input data-x="ve_${esc(p.id)}" type="date" value="${esc(F.x['ve_' + p.id] ?? '')}">` : ''}</div>`).join('')}</div>
@@ -480,13 +480,14 @@ async function paso2() {
     if (!F.x.origen || !ori.some(b => b.id === F.x.origen)) F.x.origen = ori.length ? ori[0].id : '';
     const dest = bs.filter(b => b.id !== F.x.origen);
     if (F.x.destino === F.x.origen) F.x.destino = '';
-    extra = `<div class="card">${sel.map(p => `<div class="li" style="cursor:default"><div class="t"><b>${esc(p.nombre)}</b><span>en la bodega de origen hay ${fmt(hay(p, F.x.origen))}</span></div><b>${fmt(cant(p))} ${esc(p.unidad)}</b></div>`).join('')}</div>
+    extra = `<div class="card">${sel.map(p => `<div class="li" style="cursor:default"><div class="t"><b>${esc(p.nombre)}</b><span>en origen hay ${fmt(hay(p, F.x.origen))} → <b style="color:var(--${cant(p) > hay(p, F.x.origen) ? 'bad' : 'ok'})">quedarán ${fmt(Math.round((hay(p, F.x.origen) - cant(p)) * 1e4) / 1e4)}</b>${F.x.destino && F.x.destino !== '__nuevo__' ? ` · en destino pasará de ${fmt(hay(p, F.x.destino))} a ${fmt(Math.round((hay(p, F.x.destino) + cant(p)) * 1e4) / 1e4)}` : ''}</span></div><b>${fmt(cant(p))} ${esc(p.unidad)}</b></div>`).join('')}</div>
       ${ori.length ? '' : '<div class="note bad">Ninguno de estos productos tiene existencias en una bodega.</div>'}
       <label>De la bodega</label><select data-x="origen">${ori.map(b => `<option value="${esc(b.id)}" ${F.x.origen === b.id ? 'selected' : ''}>${esc(b.nombre)}</option>`).join('')}</select>
       <label>A la bodega</label><select data-x="destino"><option value="">— elige —</option>${dest.map(b => `<option value="${esc(b.id)}" ${F.x.destino === b.id ? 'selected' : ''}>${esc(b.nombre)}</option>`).join('')}${adm() ? '<option value="__nuevo__">＋ Crear bodega nueva…</option>' : ''}</select>`;
   } else if (F.k === 'contar') {
     const bn = realBods().length > 1 ? nomBod(bodContar()) : '';
-    extra = `${bn ? `<div class="note">Conteo en <b>${esc(bn)}</b>.</div>` : ''}<div class="card">${sel.map(p => { const d = cant(p) - stockEn(p); return `<div class="li" style="cursor:default;flex-wrap:wrap"><div class="t"><b>${esc(p.nombre)}</b><span>Sistema ${fmt(stockEn(p))} → real ${fmt(cant(p))}</span></div><b style="color:var(--${d === 0 ? 'mut' : d > 0 ? 'ok' : 'bad'})">${d === 0 ? 'igual' : (d > 0 ? '+' : '−') + fmt(Math.abs(d))}</b>${d > 0 && p.maneja_vencimiento ? `<div style="width:100%"><label>Vence lo que sobra</label><input data-x="ve_${esc(p.id)}" type="date" value="${esc(F.x['ve_' + p.id] ?? '')}"></div>` : ''}</div>`; }).join('')}</div>
+    extra = `${bn ? `<div class="note">Conteo en <b>${esc(bn)}</b>.</div>` : ''}<div class="card">${sel.map(p => { const d = cant(p) - stockEn(p); return `<div class="li" style="cursor:default;flex-wrap:wrap"><div class="t"><b>${esc(p.nombre)}</b><span>Sistema ${fmt(stockEn(p))} → contaste ${fmt(cant(p))} ${esc(p.unidad)} · quedará en ${fmt(cant(p))}</span></div><b style="color:var(--${d === 0 ? 'mut' : d > 0 ? 'ok' : 'bad'})">${d === 0 ? 'Sin diferencia' : d > 0 ? 'Sobran ' + fmt(d) : 'Faltan ' + fmt(Math.abs(d))} ${esc(p.unidad)}</b>${d > 0 && p.maneja_vencimiento ? `<div style="width:100%"><label>Vence lo que sobra</label><input data-x="ve_${esc(p.id)}" type="date" value="${esc(F.x['ve_' + p.id] ?? '')}"></div>` : ''}</div>`; }).join('')}</div>
+      ${(() => { const fa = sel.filter(p => cant(p) < stockEn(p)).length, so = sel.filter(p => cant(p) > stockEn(p)).length, ig = sel.length - fa - so; return `<div class="note">${fa} con faltante · ${so} con sobrante · ${ig} sin diferencia. Al confirmar, el sistema genera el ajuste y deja el saldo igual a lo que contaste.</div>`; })()}
       <label>Motivo (opcional)</label><input data-x="motivo" value="${esc(F.x.motivo || '')}" placeholder="Conteo físico">`;
   }
   m.innerHTML = `${barra}<h1>Revisa</h1><p class="s">${V.verbo}:</p>${extra}
@@ -1075,6 +1076,10 @@ const btnDocs = D => D.map(d => `<button class="btn g" data-a="docpdf" data-p="$
 const filaOp = (o, l) => `<div class="card" data-ol style="padding:12px"><select data-lp><option value="">Elige el producto…</option>${items().filter(o.filtro || (() => true)).map(p => `<option value="${esc(p.id)}" ${l && l.producto_id === p.id ? 'selected' : ''}>${esc(p.nombre)}</option>`).join('')}</select>
   <div class="row"><div><label>Cantidad</label><input data-lc type="number" inputmode="decimal" min="0" value="${l && l.cantidad ? esc(l.cantidad) : ''}"></div>${o.costo ? `<div><label>Costo unitario</label><input data-lk type="number" inputmode="decimal" min="0" value="${l && l.costo != null ? esc(l.costo) : ''}"></div>` : ''}</div></div>`;
 const filasOp = (o, L) => `<div id="op_filas">${(L && L.length ? L : [null]).map(l => filaOp(o, l)).join('')}</div><button class="link" data-a="opadd">＋ Agregar otro producto</button>`;
+function ajCalc() {
+  const t = $('#aj_t'), b = $('#aj_b'); if (!t || !b) return; $$('[data-ol]').forEach(c => { const id = c.querySelector('[data-lp]').value, q = c.querySelector('[data-lc]').value, p = prod(id); let m = c.querySelector('.ajinfo'); if (!m) { m = document.createElement('p'); m.className = 'sub ajinfo'; c.appendChild(m); }
+    if (!p) { m.textContent = ''; return; } const hay = (p.por_bodega && p.por_bodega[b.value]) || 0, n = num(q), u = p.unidad || '';
+    m.textContent = q === '' ? `El sistema dice ${fmt(hay)} ${u} en esta bodega.` : t.value === 'CONTEO' ? `Sistema ${fmt(hay)} → contaste ${fmt(n)}: ${n === hay ? 'sin diferencia' : n > hay ? 'sobran ' + fmt(n - hay) : 'faltan ' + fmt(hay - n)} ${u}. Quedará en ${fmt(n)}.` : t.value === 'SOBRANTE' ? `Hay ${fmt(hay)} → quedarán ${fmt(Math.round((hay + n) * 1e4) / 1e4)} ${u}.` : `Hay ${fmt(hay)} → quedarán ${fmt(Math.round((hay - n) * 1e4) / 1e4)} ${u}.`; }); }
 const leerOp = () => $$('[data-ol]').map(c => ({ producto_id: c.querySelector('[data-lp]').value, cantidad: num(c.querySelector('[data-lc]').value), costo: c.querySelector('[data-lk]') ? num(c.querySelector('[data-lk]').value) : undefined })).filter(l => l.producto_id);
 const selBod = (id, sel, vacio, fin) => `<select id="${id}">${vacio ? `<option value="">${vacio}</option>` : ''}${realBods().map(b => `<option value="${esc(b.id)}" ${sel === b.id || (!sel && fin && b.finalidad === fin && b.id === (realBods().find(x => x.finalidad === fin) || {}).id) ? 'selected' : ''}>${esc(b.nombre)}</option>`).join('')}</select>`;
 const motivoSheet = (tit, acc, p, volver, ph) => abrir(`<h1>${tit}</h1><label>Motivo</label><input id="op_m" placeholder="${esc(ph || 'Escribe el motivo')}"><button class="btn" data-a="${acc}" data-p="${esc(p)}">Confirmar</button><button class="link c" data-a="${volver[0]}" data-p="${esc(volver[1] || '')}">Volver</button>`);
@@ -1177,7 +1182,7 @@ function kdxPantalla() {
 const tablaRep = r => `<p class="sub">${esc(r.titulo || '')}</p><div style="overflow-x:auto"><table class="tb"><tr>${r.cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr>${r.filas.map(f => `<tr>${f.map(x => `<td>${esc(x)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${r.cols.length}">Sin datos</td></tr>`}</table></div>${r.pie ? `<p class="sub">${esc(r.pie)}</p>` : ''}`;
 const ACC_OPS = {
   compras: () => run(comprasLista), ocdet: p => run(() => ocDet(p)), ocnueva: p => run(() => ocForm(p)),
-  opadd: () => { const f = $('#op_filas'); if (f) { const c = f.querySelector('[data-ol]').cloneNode(true); c.querySelectorAll('input').forEach(i => { i.value = ''; }); c.querySelector('select').value = ''; f.appendChild(c); } },
+  opadd: () => { const f = $('#op_filas'); if (f) { const c = f.querySelector('[data-ol]').cloneNode(true); c.querySelectorAll('input').forEach(i => { i.value = ''; }); c.querySelectorAll('.ajinfo').forEach(x => x.remove()); c.querySelector('select').value = ''; f.appendChild(c); } },
   ocguardar: p => run(async () => { const L = leerOp(); if (!L.length) throw new Error('Agrega al menos un producto.'); if (L.some(l => !(l.cantidad > 0))) throw new Error('Escribe la cantidad de cada producto.');
     const r = await api('compras.guardar', { id: p || undefined, proveedor_id: $('#oc_p').value, bodega_destino_id: $('#oc_b').value, fecha_esperada: $('#oc_f').value, notas: $('#oc_n').value.trim(), lineas: L.map(l => ({ producto_id: l.producto_id, cantidad: l.cantidad, costo: l.costo || 0 })) });
     await comprasLista(); toast((p ? 'Compra modificada ' : 'Compra creada ') + r.numero); }),
@@ -1216,7 +1221,7 @@ const ACC_OPS = {
   opanular: p => motivoSheet('Anular orden de producción', 'opanular2', p, ['opdet', p], 'Ej.: Ya no se fabrica'),
   opanular2: p => run(async () => { await api('produccion.anular', { id: p, motivo: $('#op_m').value.trim() }); await refrescar(); await prodLista(); toast('Orden anulada'); }),
   ajustes: () => run(ajLista), ajdet: p => run(() => ajDet(p)), ajnuevo: () => ajForm(),
-  ajtipo: () => { const t = $('#aj_t'); if (t) $('#aj_ayuda').textContent = t.value === 'CONTEO' ? 'En un conteo escribes lo que contaste; el sistema calcula la diferencia.' : t.value === 'SOBRANTE' ? 'Escribe cuánto sobra: entra al inventario.' : 'Escribe cuánto se perdió: sale del inventario.'; },
+  ajtipo: () => { ajCalc(); const t = $('#aj_t'); if (t) $('#aj_ayuda').textContent = t.value === 'CONTEO' ? 'En un conteo escribes lo que contaste; el sistema calcula la diferencia.' : t.value === 'SOBRANTE' ? 'Escribe cuánto sobra: entra al inventario.' : 'Escribe cuánto se perdió: sale del inventario.'; },
   ajguardar: () => run(async () => { const L = leerOp(); if (!L.length) throw new Error('Agrega al menos un producto.'); const m = $('#aj_m').value.trim(); if (m.length < 3) throw new Error('Escribe el motivo del ajuste.');
     const r = await api('ajustes.guardar', { tipo: $('#aj_t').value, bodega_id: $('#aj_b').value, motivo: m, lineas: L.map(l => ({ producto_id: l.producto_id, cantidad: l.cantidad })) }); await refrescar(); await ajLista(); toast('Ajuste ' + r.numero + (r.estado === 'PENDIENTE' ? ' enviado a aprobación' : ' aplicado')); }),
   ajaprobar: p => run(async () => { await api('ajustes.aprobar', { id: p, aprobar: true }); await refrescar(); await ajLista(); await ajDet(p); toast('Ajuste aprobado y aplicado'); }),
@@ -1232,7 +1237,8 @@ const ACC_OPS = {
   trazapdf: p => bajarPdf('reportes.pdf', { tipo: 'TRAZ_ATRAS', lote_id: p }, false)
 };
 Object.assign(ACC, ACC_OPS);
-document.addEventListener('change', e => { if (e.target.id === 'op_mod') ACC.opmod(); else if (e.target.id === 'aj_t') ACC.ajtipo(); });
+document.addEventListener('input', e => { if (e.target.closest && e.target.closest('[data-ol]')) ajCalc(); });
+document.addEventListener('change', e => { if (e.target.closest && (e.target.closest('[data-ol]') || e.target.id === 'aj_b')) ajCalc(); if (e.target.id === 'op_mod') ACC.opmod(); else if (e.target.id === 'aj_t') ACC.ajtipo(); });
 
 
 /* ---------- Logo de la empresa y avisos (antes solo en la clásica) ---------- */
