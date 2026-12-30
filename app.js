@@ -2,7 +2,9 @@
 /* ALOTAR Inventario — diseño v2. Cinco verbos (Vender, Recibir, Producir, Trasladar, Contar), todo desde el producto,
  * nada que configurar al empezar. Usa el mismo servidor (Apps Script + Google Sheets) y las acciones «v2.*». */
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
-const esc = t => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+/** Todo texto que viene de los datos del usuario pasa por esc(): lo anotamos para que el vocabulario nunca lo reescriba. */
+const DATOS = new Set();
+const esc = t => { const v = String(t == null ? '' : t); if (v.length > 1 && v.length < 160) { if (DATOS.size > 6000) DATOS.clear(); DATOS.add(v); } return v.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); };
 const LS = { get: k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* sin almacenamiento */ } }, del: k => { try { localStorage.removeItem(k); } catch (e) { /* idem */ } } };
 const S = { api: LS.get('api'), token: LS.get('token'), usuario: JSON.parse(LS.get('usuario') || 'null'), emp: JSON.parse(LS.get('emp') || 'null'), empresas: [], modo: 'login',
   tab: 'hoy', perm: [], cfg: {}, bod: [], hoy: null, inv: null, docs: null, sheet: null, fl: null, q: '', filtro: 'todos', pdfs: {} };
@@ -156,7 +158,7 @@ async function detalle(id) {
     ${p.tipo === 'PRODUCTO_TERMINADO' ? `<h2>Receta</h2><div class="card">${r.receta.length ? r.receta.map(c => `<div class="li"><div class="t"><b>${esc(c.nombre)}</b><span>hay ${fmt(c.stock)}</span></div><span>${fmt(c.cantidad)}${c.merma_pct ? ' +' + c.merma_pct + '%' : ''}</span></div>`).join('') + `<div class="sub" style="margin-top:6px">por cada ${fmt(r.rendimiento)} ${esc(p.unidad)}</div>` : '<p class="sub">Aún no tiene receta: sin ella no se puede producir ni conocer su costo.</p>'}${can('productos_editar') && usaProd() ? `<button class="btn g" data-a="receta" data-p="${p.id}">${r.receta.length ? 'Editar receta' : 'Definir de qué está hecho'}</button>` : ''}</div>` : ''}
     ${(p.codigo_barras || p.sku) ? `<h2>Código</h2><div class="card"><div class="bcprev">${svgBarras(p.codigo_barras || p.sku, 48)}</div><button class="link" data-a="etq" data-p="${p.id}">🖨 Imprimir etiquetas</button></div>` : ''}
     ${(() => { const K = kardexLista(r.kardex); return K.length ? `<h2>Últimos movimientos</h2><div class="card">${K.map(k => `<div class="li" style="cursor:default"><div class="t"><b>${esc(k.titulo)}</b><span>${esc(k.sub)}</span></div><b style="color:var(--${k.signo > 0 ? 'ok' : k.signo < 0 ? 'bad' : 'mut'})">${k.signo > 0 ? '+' : k.signo < 0 ? '−' : ''}${fmt(k.cantidad)}</b></div>`).join('')}</div>` : ''; })()}
-    ${can('productos_editar') ? `<button class="btn g" data-a="editarprod" data-p="${p.id}">✏️ Editar producto</button>` : ''}<button class="link c" data-a="x">Cerrar</button>`);
+    ${can('productos_editar') ? `<button class="btn g" data-a="editarprod" data-p="${p.id}">✏️ Editar producto</button><button class="link c" data-a="prodestado" data-p="${p.id}|0">Desactivar este producto</button>` : ''}${can('productos_eliminar') ? btnElim('productos', p.id, p.nombre) : ''}<button class="link c" data-a="x">Cerrar</button>`);
 }
 const TIPO_MOV = { ENTRADA_INICIAL: 'Stock inicial', ENTRADA_COMPRA: 'Compra recibida', SALIDA_VENTA: 'Venta', ENTRADA_DEVOLUCION: 'Devolución', ENTRADA_PRODUCCION: 'Producción', SALIDA_PRODUCCION: 'Se usó en producción', AJUSTE_POSITIVO: 'Ajuste (sobra)', AJUSTE_NEGATIVO: 'Ajuste (falta)', AJUSTE: 'Ajuste', CONTEO: 'Conteo', ANULACION: 'Anulación', ENTRADA_TRASLADO: 'Traslado: llega', SALIDA_TRASLADO: 'Traslado: sale', ENVIO_MAQUILA: 'Envío a maquila', DEVOLUCION_MAQUILA: 'Regreso de maquila' };
 /** Ordena el kardex para leerlo: oculta el paso «En tránsito» y junta cada traslado en una sola línea («Guamo → Bogotá»). */
@@ -555,10 +557,10 @@ function vMas() {
       can('ventas_devolver') ? ['dev', '↩️', 'Devolver una venta', 'El cliente devuelve productos'] : null,
       usaForm() && can('formulas_ver') ? ['formulas', '💊', 'Fórmulas médicas', 'Crear, firmar y dispensar fórmulas'] : null,
       ['avisos', '🔔', 'Avisos' + (N ? ' (' + N + ')' : ''), 'Lo que requiere tu atención']]],
+    ['Operaciones', [can('compras_ver') && modOk('compras') ? ['compras', '🛒', 'Compras', 'Pedir, aprobar y recibir mercancía'] : null, can('prod_ver') && usaProd() && modOk('produccion') ? ['produccion', '🏭', 'Producción', 'Órdenes, materiales y cierre'] : null,
+      can('tras_ver') && modOk('traslados') ? ['traslados', '🚚', 'Traslados', 'Entre bodegas, con su estado'] : null, can('aj_ver') ? ['ajustes', '⚖️', 'Ajustes', 'Merma, daño, sobrante y conteo'] : null, can('inv_ver') ? ['kardex', '🔎', 'Kardex y trazabilidad', 'Historial por producto y lote'] : null]],
     ['Inventario inicial', [can('inv_inicial') && bodsIni().length ? ['ini', '📋', 'Cargar stock inicial', 'Lo que ya tienes en cada bodega'] : null, adm() && bodsIni().length ? ['cierreini', '🔒', 'Cerrar inventario inicial', 'Bodega por bodega, cuando termines de cargar'] : null]],
-    ['Mis listas', [adm() ? ['catalogos', '📚', 'Catálogos', 'Bodegas y sus categorías, unidades, puntos de venta, proveedores, clientes'] : null,
-      no ? ['bodegas', '🏬', 'Mis bodegas', 'Dónde se guarda cada cosa'] : null, no && (can('ventas_ver')) ? ['pvs', '🏪', 'Puntos de venta', 'Cada uno vende desde su bodega'] : null,
-      no && (can('terceros_editar') || can('compras_ver')) ? ['prov', '🚚', 'Proveedores', 'A quién le compras'] : null, no && (can('ventas_ver') || can('terceros_editar')) ? ['cli', '🧑', 'Clientes', 'A quién le vendes'] : null]],
+    ['Mis listas', [['catalogos', '📚', 'Catálogos', 'Bodegas y sus categorías, unidades, puntos de venta, proveedores, clientes']]],
     ['Mi negocio', [['negocio', '⚙️', 'Mi negocio', adm() ? 'Cómo trabajas, logo y fórmulas' : 'Tu rol y tu negocio'], adm() ? ['equipo', '👥', 'Equipo', 'Personas que entran a tu negocio'] : null, adm() ? ['roles', '🛡️', 'Roles y permisos', 'Qué puede hacer cada rol'] : null,
       adm() ? ['campos', '🧩', 'Campos propios', 'Datos extra en productos, clientes, bodegas…'] : null, adm() ? ['vocab', '🗣️', 'Nombres de tu negocio', 'Cómo llamas a producto, bodega, cliente…'] : null]],
     ['Cuenta y plan', [adm() ? ['plan', '💳', 'Mi plan y pagos', 'Tu prueba o plan, cómo pagar y avisar el pago'] : null, S.sup ? ['plat', '🛠️', 'Administrar el servicio', 'Empresas, pagos por confirmar y planes'] : null,
@@ -628,7 +630,7 @@ const ACC = {
     if (p === 'reportes') abrir(`<h1>Reportes</h1><p class="s">Se generan al momento en PDF.</p>${REPS.map(r => `<button class="opt" data-a="rep" data-p="${r[0]}"><b>${r[1]} ${r[2]}</b></button>`).join('')}<button class="link c" data-a="x">Cerrar</button>`);
     else if (p === 'bodegas') await bodegasPantalla();
     else if (p === 'catalogos') catalogosMenu();
-    else if (p === 'campos' || p === 'vocab' || p === 'plan' || p === 'plat' || p === 'formulas' || p === 'avisos') await ACC[p]();
+    else if (p === 'campos' || p === 'vocab' || p === 'plan' || p === 'plat' || p === 'formulas' || p === 'avisos' || ['compras', 'produccion', 'traslados', 'ajustes', 'kardex'].includes(p)) await ACC[p]();
     else if (p === 'ini') flujo('inicial');
     else if (['pendientes', 'dev', 'equipo', 'roles'].includes(p)) await ACC_ADMIN[p]();
     else if (p === 'cierreini') cierreIni();
@@ -664,7 +666,7 @@ async function bodegasPantalla() {
   S.bod = await api('bodegas.listar'); const cs = await catsTop(), nom = id => (cs.find(c => c.id === id) || {}).nombre;
   const L = S.bod.filter(b => !['EN_TERCEROS', 'TRANSITO'].includes(b.finalidad));
   abrir(`<h1>Mis bodegas</h1><p class="s">Cada bodega guarda solo las categorías que le asignes. Toca una para cambiarlas.</p><div class="card">${L.map(b => `<div class="li" data-a="bodedit" data-p="${esc(b.id)}" ${b.activa === false ? 'style="opacity:.5"' : ''}><div class="t"><b>${esc(b.nombre)}${b.activa === false ? ' (inactiva)' : ''}</b><span>${esc(finNom(b.finalidad))} · ${(b.categorias || []).map(nom).filter(Boolean).map(esc).join(', ') || 'sin categorías'}</span></div><span class="tag">›</span></div>`).join('') || '<p class="sub">Aún no hay bodegas.</p>'}</div>
-    ${adm() ? '<button class="btn" data-a="bodedit" data-p="">＋ Nueva bodega</button>' : ''}<button class="link c" data-a="x">Cerrar</button>`);
+    ${can('bodegas_editar') ? '<button class="btn" data-a="bodedit" data-p="">＋ Nueva bodega</button>' : ''}<button class="link c" data-a="x">Cerrar</button>`);
 }
 async function bodegaForm(id) {
   const b = S.bod.find(x => x.id === id) || {}, cs = await catsTop();
@@ -676,7 +678,8 @@ async function bodegaForm(id) {
     <div class="card">${cs.map(c => `<label class="li" style="cursor:pointer"><input type="checkbox" data-bc="${esc(c.id)}" ${marc.includes(c.id) ? 'checked' : ''} style="width:22px;height:22px;flex:none"><div class="t"><b style="font-size:16px;color:inherit;text-transform:none;letter-spacing:0">${esc(c.nombre)}</b></div></label>`).join('')}</div>
     <label>Nota (opcional)</label><input id="bf_d" value="${esc(b.descripcion || '')}">${exH}
     <button class="btn" data-a="bodsave" data-p="${esc(id)}">Guardar</button>
-    ${id ? `<button class="link c" data-a="bodestado" data-p="${esc(id)}|${b.activa === false ? '1' : '0'}">${b.activa === false ? 'Volver a activar esta bodega' : 'Desactivar esta bodega'}</button>` : ''}<button class="link c" data-a="bodegas2">Volver</button>`);
+    ${id && can('bodegas_editar') ? `<button class="link c" data-a="bodestado" data-p="${esc(id)}|${b.activa === false ? '1' : '0'}">${b.activa === false ? 'Volver a activar esta bodega' : 'Desactivar esta bodega'}</button>` : ''}${id && can('bodegas_eliminar') ? btnElim('bodegas', id, b.nombre) : ''}<button class="link c" data-a="bodegas2">Volver</button>`);
+  if (!can('bodegas_editar')) soloLectura();
 }
 const CAT_DEF = {
   categorias: { t: 'Categorías', sing: 'categoría', act: 'activa', f: [['nombre', 'Nombre', 'Ej.: Ingredientes'], ['descripcion', 'Descripción (opcional)', '']], tit: x => x.nombre, sub: x => x.descripcion || '' },
@@ -686,21 +689,23 @@ const CAT_DEF = {
   clientes: { t: 'Clientes', sing: 'cliente', act: 'activo', f: [['nombre', 'Nombre', ''], ['nit', 'NIT o documento (opcional)', ''], ['contacto', 'Persona de contacto (opcional)', ''], ['telefono', 'Teléfono (opcional)', ''], ['email', 'Correo (opcional)', ''], ['direccion', 'Dirección (opcional)', '']], tit: x => x.nombre, sub: x => x.telefono || x.email || '' }
 };
 function catalogosMenu() {
-  abrir(`<h1>Catálogos</h1><p class="s">Las listas que usa tu negocio.</p><button class="opt" data-a="bodegas2"><b>🏬 Bodegas y sus categorías</b></button>${Object.keys(CAT_DEF).map(k => `<button class="opt" data-a="catlista" data-p="${k}"><b>${k === 'clientes' && usaForm() ? 'Clientes y pacientes' : CAT_DEF[k].t}</b></button>`).join('')}<button class="link c" data-a="x">Cerrar</button>`);
+  abrir(`<h1>Catálogos</h1><p class="s">Las listas que usa tu negocio.</p><button class="opt" data-a="bodegas2"><b>🏬 Bodegas y sus categorías</b></button>${Object.keys(CAT_DEF).map(k => `<button class="opt" data-a="catlista" data-p="${k}"><b>${k === 'clientes' && usaForm() ? 'Clientes y pacientes' : CAT_DEF[k].t}</b></button>`).join('')}${can('productos_editar') || can('productos_eliminar') ? '<button class="opt" data-a="prodinact"><b>📦 Productos desactivados</b></button>' : ''}<button class="link c" data-a="x">Cerrar</button>`);
 }
 async function catLista(ent) {
   const D = CAT_DEF[ent]; if (ent === 'puntos_venta') S.bod = await api('bodegas.listar');
   const L = await api('maestro.listar', { entidad: ent });
   abrir(`<h1>${D.t}</h1><div class="card">${L.map(x => `<div class="li" data-a="catedit" data-p="${ent}|${esc(x.id)}" ${x[D.act] === false ? 'style="opacity:.5"' : ''}><div class="t"><b>${esc(D.tit(x))}${x[D.act] === false ? ' (inactivo)' : ''}</b><span>${esc(D.sub(x))}</span></div><span class="tag">›</span></div>`).join('') || `<p class="sub">Aún no hay registros.</p>`}</div>
-    <button class="btn" data-a="catedit" data-p="${ent}|">＋ Nuevo (${D.sing})</button><button class="link c" data-a="catalogos">Volver</button>`);
+    ${puedeEd(ent) ? `<button class="btn" data-a="catedit" data-p="${ent}|">＋ Nuevo (${D.sing})</button>` : ''}<button class="link c" data-a="catalogos">Volver</button>`);
 }
 async function catForm(ent, id) {
   const D = CAT_DEF[ent]; if (ent === 'puntos_venta') S.bod = await api('bodegas.listar');
   const x = id ? (await api('maestro.listar', { entidad: ent })).find(r => r.id === id) || {} : {}, exH = await extraHtml(ent, x.extra);
   abrir(`<h1>${id ? 'Editar' : 'Nuevo'} ${D.sing}</h1>${D.f.map(f => f[3] === 'bodega' ? `<label>${f[1]}</label><select id="cf_${f[0]}">${realBods().map(b => `<option value="${esc(b.id)}" ${x[f[0]] === b.id ? 'selected' : ''}>${esc(b.nombre)}</option>`).join('')}</select>` : `<label>${f[1]}</label><input id="cf_${f[0]}" value="${esc(x[f[0]] || '')}" placeholder="${esc(f[2])}">`).join('')}
+    ${ent === 'proveedores' && usaProd() ? `<div class="chk"><input type="checkbox" id="cf_maq" ${x.maquilador === true ? 'checked' : ''}><label for="cf_maq" style="margin:0;color:var(--tx)">Presta servicio de maquila (fabrica por mí)</label></div>` : ''}
     ${ent === 'clientes' && usaForm() ? `<label>Categoría de paciente</label><select id="cf_catpac"><option value="">Sin categoría</option>${catsPac().map(c => `<option ${x.categoria_paciente === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>` : ''}
     ${exH}<button class="btn" data-a="catsave" data-p="${ent}|${esc(id)}">Guardar</button>
-    ${id ? `<button class="link c" data-a="catestado" data-p="${ent}|${esc(id)}|${x[D.act] === false ? '1' : '0'}">${x[D.act] === false ? 'Volver a activar' : 'Desactivar'}</button>` : ''}<button class="link c" data-a="catlista" data-p="${ent}">Volver</button>`);
+    ${id && puedeEd(ent) ? `<button class="link c" data-a="catestado" data-p="${ent}|${esc(id)}|${x[D.act] === false ? '1' : '0'}">${x[D.act] === false ? 'Volver a activar' : 'Desactivar'}</button>` : ''}${id && puedeEl(ent) ? btnElim(ent, id, D.tit(x)) : ''}<button class="link c" data-a="catlista" data-p="${ent}">Volver</button>`);
+  if (!puedeEd(ent)) soloLectura();
 }
 const ACC_CAT = {
   bodegas2: () => run(bodegasPantalla), bodedit: p => run(() => bodegaForm(p)), catalogos: () => catalogosMenu(),
@@ -716,12 +721,56 @@ const ACC_CAT = {
   catsave: p => run(async () => {
     const [ent, id] = p.split('|'), D = CAT_DEF[ent], reg = {}; if (id) reg.id = id;
     D.f.forEach(f => { reg[f[0]] = ($('#cf_' + f[0]).value || '').trim(); });
-    reg.extra = await extraLeer(ent); if (ent === 'clientes' && $('#cf_catpac')) reg.categoria_paciente = $('#cf_catpac').value;
+    reg.extra = await extraLeer(ent); if (ent === 'clientes' && $('#cf_catpac')) reg.categoria_paciente = $('#cf_catpac').value; if (ent === 'proveedores' && $('#cf_maq')) reg.maquilador = $('#cf_maq').checked;
     await api('maestro.guardar', { entidad: ent, registro: reg }); await refrescar(); await catLista(ent); toast('Guardado');
   }),
   catestado: p => run(async () => { const [ent, id, a] = p.split('|'); await api('maestro.estado', { entidad: ent, id, activo: a === '1' }); await refrescar(); await catLista(ent); toast(a === '1' ? 'Activado' : 'Desactivado'); })
 };
 Object.assign(ACC, ACC_CAT);
+
+/* ---------- Consultar, modificar y eliminar según permisos ---------- */
+const PERM_ENT = { productos: 'productos', proveedores: 'terceros', clientes: 'terceros', categorias: 'catalogos', unidades: 'catalogos', puntos_venta: 'catalogos', bodegas: 'bodegas' };
+const puedeEd = ent => can(PERM_ENT[ent] + '_editar'), puedeEl = ent => can(PERM_ENT[ent] + '_eliminar');
+const NOM_ENT = { productos: 'producto', proveedores: 'proveedor', clientes: 'cliente', categorias: 'categoría', unidades: 'unidad', puntos_venta: 'punto de venta', bodegas: 'bodega', campos: 'campo' };
+/** Deja el formulario en modo consulta: sin escribir y sin botón de guardar. */
+function soloLectura() {
+  $$('#sh input,#sh select,#sh textarea').forEach(e => { e.disabled = true; });
+  $$('#sh [data-a="bodsave"],#sh [data-a="catsave"],#sh [data-a="guardarprod"],#sh [data-a="campoguardar"]').forEach(b => b.remove());
+  const h = $('#sh h1'); if (h) h.insertAdjacentHTML('afterend', '<p class="sub">Solo consulta: tu rol no puede modificar esto.</p>');
+}
+const btnElim = (kind, id, nombre) => `<button class="link c" style="color:var(--bad)" data-a="elim" data-p="${kind}|${esc(id)}|${esc(String(nombre).replace(/\|/g, '/'))}">🗑 Eliminar ${NOM_ENT[kind]}</button>`;
+async function volverDe(kind) {
+  if (kind === 'productos') { cerrar(); await refrescar(); }
+  else if (kind === 'bodegas') { await refrescar(); await bodegasPantalla(); }
+  else if (kind === 'campos') { S.campos = null; await camposPantalla(); }
+  else { await refrescar(); await catLista(kind); }
+}
+const ACC_DEL = {
+  elim: p => { const [k, id, n] = p.split('|');
+    abrir(`<h1>¿Eliminar «${esc(n)}»?</h1><p class="s">Se borra del todo y no se puede deshacer. Si ya se usó en movimientos o documentos, el sistema no lo permite y te ofrece desactivarlo (deja de aparecer, pero conserva el historial).</p>
+      <button class="btn" style="background:var(--bad);color:#fff" data-a="elim2" data-p="${k}|${esc(id)}|${esc(n)}">Sí, eliminar</button><button class="link c" data-a="x">No, cancelar</button>`); },
+  elim2: p => run(async () => {
+    const [k, id, n] = p.split('|');
+    try { await api(k === 'bodegas' ? 'bodegas.eliminar' : k === 'campos' ? 'campos.eliminar' : 'maestro.eliminar', k === 'bodegas' || k === 'campos' ? { id } : { entidad: k, id }); }
+    catch (err) {
+      const puede = k !== 'campos';
+      abrir(`<h1>No se puede eliminar</h1><p class="s">${esc(err.message)}</p>${puede ? `<button class="btn" data-a="desact" data-p="${k}|${esc(id)}">Desactivar «${esc(n)}» en su lugar</button>` : ''}<button class="link c" data-a="x">Entendido</button>`); return;
+    }
+    cerrar(); await volverDe(k); toast('Eliminado');
+  }),
+  desact: p => run(async () => { const [k, id] = p.split('|'); await api(k === 'bodegas' ? 'bodegas.estado' : 'maestro.estado', k === 'bodegas' ? { id, activo: false } : { entidad: k, id, activo: false }); cerrar(); await volverDe(k); toast('Desactivado. Lo puedes volver a activar cuando quieras.'); }),
+  prodestado: p => run(async () => { const [id, a] = p.split('|'); await api('maestro.estado', { entidad: 'productos', id, activo: a === '1' }); cerrar(); await refrescar(); toast(a === '1' ? 'Producto activado' : 'Producto desactivado'); }),
+  prodinact: () => run(async () => {
+    const L = (await api('maestro.listar', { entidad: 'productos' })).filter(x => x.activo === false);
+    abrir(`<h1>Productos desactivados</h1><p class="s">No aparecen en Inventario ni se pueden vender. Toca uno para volver a activarlo o eliminarlo.</p><div class="card">${L.map(x => `<div class="li" data-a="inactdet" data-p="${esc(x.id)}"><div class="t"><b>${esc(x.nombre)}</b><span>${esc(x.sku)}</span></div><span class="tag">›</span></div>`).join('') || '<p class="sub">No hay productos desactivados.</p>'}</div><button class="link c" data-a="catalogos">Volver</button>`);
+  }),
+  inactdet: p => run(async () => {
+    const x = (await api('maestro.listar', { entidad: 'productos' })).find(r => r.id === p) || {};
+    abrir(`<h1>${esc(x.nombre)}</h1><p class="s">SKU ${esc(x.sku)} · desactivado</p>${puedeEd('productos') ? `<button class="btn" data-a="prodestado" data-p="${esc(p)}|1">Volver a activar</button>` : ''}${puedeEl('productos') ? btnElim('productos', p, x.nombre) : ''}<button class="link c" data-a="prodinact">Volver</button>`);
+  })
+};
+Object.assign(ACC, ACC_DEL);
+
 
 /* ---------- Campos propios (antes solo en la clásica) ---------- */
 const ENT_CAMPOS = { productos: 'Productos', categorias: 'Categorías', unidades: 'Unidades', proveedores: 'Proveedores', clientes: 'Clientes', puntos_venta: 'Puntos de venta', bodegas: 'Bodegas' };
@@ -758,7 +807,7 @@ function campoForm(id) {
     <div id="cp_ow" style="display:${c.tipo === 'lista' ? 'block' : 'none'}"><label>Opciones (separadas por coma)</label><input id="cp_o" value="${esc((c.opciones || []).join(', '))}" placeholder="Rojo, Azul, Verde"></div>
     <label>Ayuda (opcional)</label><input id="cp_a" value="${esc(c.ayuda || '')}" placeholder="Una frase corta que explique qué escribir">
     <div class="chk"><input type="checkbox" id="cp_r" ${c.requerido ? 'checked' : ''}><label for="cp_r" style="margin:0;color:var(--tx)">Es obligatorio</label></div>
-    <button class="btn" data-a="campoguardar" data-p="${esc(id)}">Guardar</button>${id ? `<button class="link c" data-a="campoestado" data-p="${esc(id)}|${c.activo === false ? '1' : '0'}">${c.activo === false ? 'Volver a activar' : 'Desactivar (conserva los datos ya escritos)'}</button>` : ''}<button class="link c" data-a="campos">Volver</button>`);
+    <button class="btn" data-a="campoguardar" data-p="${esc(id)}">Guardar</button>${id ? `<button class="link c" data-a="campoestado" data-p="${esc(id)}|${c.activo === false ? '1' : '0'}">${c.activo === false ? 'Volver a activar' : 'Desactivar (conserva los datos ya escritos)'}</button>${btnElim('campos', id, c.etiqueta)}` : ''}<button class="link c" data-a="campos">Volver</button>`);
 }
 
 /* ---------- Vocabulario: cada negocio con sus palabras (antes solo en la clásica) ---------- */
@@ -789,7 +838,10 @@ function vocNodo(n) {
   if (n.nodeType === 3) {
     const p = n.parentElement; if (!p || /^(SCRIPT|STYLE|TEXTAREA|INPUT|SELECT)$/.test(p.tagName) || p.closest('[data-nv]') || (p.closest('.li,#lst') && !p.closest('[data-voc]'))) return;
     if (p.tagName === 'OPTION' ? p.value !== '' : !(VOC_TAGS.test(p.tagName) || p.closest(VOC_SEL))) return;
-    const v = VT(n.nodeValue); if (v !== n.nodeValue) n.nodeValue = v; return;
+    const o = n.nodeValue, t0 = VT(o); if (t0 === o) return;
+    const prot = [...DATOS].filter(d => o.includes(d)).sort((a, b) => b.length - a.length); let v = o;
+    prot.forEach((d, i) => { v = v.split(d).join('\uE000' + i + '\uE001'); });
+    v = VT(v).replace(/\uE000(\d+)\uE001/g, (m, i) => prot[+i]); if (v !== o) n.nodeValue = v; return;
   }
   if (n.nodeType !== 1 || n.closest('[data-nv]')) return;
   const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT); let t; const L = []; while ((t = w.nextNode())) L.push(t); L.forEach(vocNodo);
@@ -1004,6 +1056,182 @@ const ACC_FOR = {
   cfgtxt2: p => run(async () => { const [k, id] = p.split('|'); await api('config.guardar', { clave: k, valor: $('#' + id).value.trim() }); S.cfg = await api('config.listar'); toast('Guardado'); })
 };
 Object.assign(ACC, ACC_FOR);
+
+/* ---------- Operaciones formales: compras, producción, traslados, ajustes, kardex y trazabilidad ---------- */
+const EST_OPS = { SOLICITADA: ['Por aprobar', 'warn'], APROBADA: ['Aprobada', 'ok'], RECIBIDA_PARCIAL: ['Recibida en parte', 'warn'], RECIBIDA: ['Recibida', 'ok'], RECHAZADA: ['Rechazada', 'bad'], ANULADA: ['Anulada', 'bad'], ANULADO: ['Anulado', 'bad'],
+  SOLICITADO: ['Por despachar', 'warn'], EN_TRANSITO: ['En camino', 'warn'], RECIBIDO: ['Recibido', 'ok'], DESPACHADA: ['Materiales entregados', 'warn'], CERRADA: ['Cerrada', 'ok'], PENDIENTE: ['Por aprobar', 'warn'], APROBADO: ['Aprobado', 'ok'], RECHAZADO: ['Rechazado', 'bad'] };
+const tagE = e => { const x = EST_OPS[e] || [String(e || '').toLowerCase(), '']; return `<span class="tag ${x[1]}">${esc(x[0])}</span>`; };
+const f10 = x => String(x || '').slice(0, 10);
+const bn = id => (S.bod.find(b => b.id === id) || {}).nombre || '—';
+const TIPO_AJ = { MERMA: 'Merma', DANO: 'Daño', PERDIDA: 'Pérdida', SOBRANTE: 'Sobrante', CONTEO: 'Conteo físico' };
+const opLista = (titulo, sub, filas, nuevo) => abrir(`<h1>${titulo}</h1><p class="s">${sub}</p><div class="card">${filas || '<p class="sub">Aún no hay registros.</p>'}</div>${nuevo || ''}<button class="link c" data-a="x">Cerrar</button>`);
+const opFila = (a, id, t, s, e) => `<div class="li" data-a="${a}" data-p="${esc(id)}"><div class="t"><b>${esc(t)}</b><span>${esc(s)}</span></div>${tagE(e)}</div>`;
+async function provs() { return (await api('maestro.listar', { entidad: 'proveedores' })).filter(x => x.activo !== false); }
+async function docsDe(id) { try { return (await api('documentos.listar', {})).filter(d => d.movimiento_id === id); } catch (e) { return []; } }
+const btnDocs = D => D.map(d => `<button class="btn g" data-a="docpdf" data-p="${esc(d.id)}">📄 ${esc(String(d.tipo).replace(/_/g, ' ').toLowerCase())} ${esc(d.numero)}</button>`).join('');
+/** Filas de productos para los formularios (producto + cantidad [+ costo]). */
+const filaOp = (o, l) => `<div class="card" data-ol style="padding:12px"><select data-lp><option value="">Elige el producto…</option>${items().filter(o.filtro || (() => true)).map(p => `<option value="${esc(p.id)}" ${l && l.producto_id === p.id ? 'selected' : ''}>${esc(p.nombre)}</option>`).join('')}</select>
+  <div class="row"><div><label>Cantidad</label><input data-lc type="number" inputmode="decimal" min="0" value="${l && l.cantidad ? esc(l.cantidad) : ''}"></div>${o.costo ? `<div><label>Costo unitario</label><input data-lk type="number" inputmode="decimal" min="0" value="${l && l.costo != null ? esc(l.costo) : ''}"></div>` : ''}</div></div>`;
+const filasOp = (o, L) => `<div id="op_filas">${(L && L.length ? L : [null]).map(l => filaOp(o, l)).join('')}</div><button class="link" data-a="opadd">＋ Agregar otro producto</button>`;
+const leerOp = () => $$('[data-ol]').map(c => ({ producto_id: c.querySelector('[data-lp]').value, cantidad: num(c.querySelector('[data-lc]').value), costo: c.querySelector('[data-lk]') ? num(c.querySelector('[data-lk]').value) : undefined })).filter(l => l.producto_id);
+const selBod = (id, sel, vacio, fin) => `<select id="${id}">${vacio ? `<option value="">${vacio}</option>` : ''}${realBods().map(b => `<option value="${esc(b.id)}" ${sel === b.id || (!sel && fin && b.finalidad === fin && b.id === (realBods().find(x => x.finalidad === fin) || {}).id) ? 'selected' : ''}>${esc(b.nombre)}</option>`).join('')}</select>`;
+const motivoSheet = (tit, acc, p, volver, ph) => abrir(`<h1>${tit}</h1><label>Motivo</label><input id="op_m" placeholder="${esc(ph || 'Escribe el motivo')}"><button class="btn" data-a="${acc}" data-p="${esc(p)}">Confirmar</button><button class="link c" data-a="${volver[0]}" data-p="${esc(volver[1] || '')}">Volver</button>`);
+
+/* ----- Compras ----- */
+async function comprasLista() {
+  const [L, P] = await Promise.all([api('compras.listar'), provs()]); S.ocs = L; S.provL = P;
+  opLista('Compras', 'Pide al proveedor, aprueba (si tu negocio lo exige) y recibe en la bodega.', L.map(o => opFila('ocdet', o.id, o.numero + ' · ' + ((P.find(p => p.id === o.proveedor_id) || {}).nombre || '—'), f10(o.fecha) + (can('costos_ver') ? ' · ' + money(o.total) : ''), o.estado)).join(''), can('compras_crear') ? '<button class="btn" data-a="ocnueva">＋ Nueva compra</button>' : '');
+}
+async function ocDet(id) {
+  if (!S.ocs) await comprasLista(); const o = S.ocs.find(x => x.id === id); if (!o) return; const D = await docsDe(id), pv = (S.provL.find(p => p.id === o.proveedor_id) || {}).nombre || '—';
+  const nada = o.detalle.every(l => !(l.recibido > 0)), edit = ['SOLICITADA', 'APROBADA'].includes(o.estado) && nada;
+  abrir(`<h1>Compra ${esc(o.numero)}</h1><p class="s">${esc(pv)} · llega a ${esc(bn(o.bodega_destino_id))} · ${tagE(o.estado)}${o.fecha_esperada ? ' · esperada ' + esc(f10(o.fecha_esperada)) : ''}</p>
+    <div class="card">${o.detalle.map(l => `<div class="li" style="cursor:default"><div class="t"><b>${esc(nomProd(l.producto_id))}</b><span>${can('costos_ver') ? money(l.costo) + ' c/u · ' : ''}recibido ${fmt(l.recibido)} de ${fmt(l.cantidad)}</span></div></div>`).join('')}</div>${o.notas ? `<p class="sub">Notas: ${esc(o.notas)}</p>` : ''}
+    ${o.estado === 'SOLICITADA' && can('compras_aprobar') ? `<button class="btn" data-a="ocaprobar" data-p="${esc(id)}">✅ Aprobar</button><button class="btn g" data-a="ocrechazar" data-p="${esc(id)}">Rechazar</button>` : ''}
+    ${['APROBADA', 'RECIBIDA_PARCIAL'].includes(o.estado) && can('compras_recibir') ? `<button class="btn" data-a="ocrecibir" data-p="${esc(id)}">📥 Recibir mercancía</button>` : ''}${btnDocs(D)}
+    ${edit && can('compras_crear') ? `<button class="btn g" data-a="ocnueva" data-p="${esc(id)}">✏️ Modificar</button>` : ''}${edit && can('compras_anular') ? `<button class="link c" style="color:var(--bad)" data-a="ocanular" data-p="${esc(id)}">Anular esta compra</button>` : ''}<button class="link c" data-a="compras">Volver</button>`);
+}
+async function ocForm(id) {
+  const P = await provs(); if (!P.length) throw new Error('Primero crea un proveedor (Más → Catálogos → Proveedores).'); if (!S.ocs) await comprasLista(); const o = id ? S.ocs.find(x => x.id === id) : null;
+  abrir(`<h1>${o ? 'Modificar compra ' + esc(o.numero) : 'Nueva compra'}</h1><label>Proveedor</label><select id="oc_p">${P.map(p => `<option value="${esc(p.id)}" ${o && o.proveedor_id === p.id ? 'selected' : ''}>${esc(p.nombre)}</option>`).join('')}</select>
+    <label>¿A qué bodega llega?</label>${selBod('oc_b', o && o.bodega_destino_id)}<label>Fecha esperada (opcional)</label><input id="oc_f" type="date" value="${esc(o ? f10(o.fecha_esperada) : '')}">
+    <h3 class="sec">Productos</h3>${filasOp({ costo: can('costos_ver') || true }, o && o.detalle)}<label>Notas (opcional)</label><input id="oc_n" value="${esc(o ? o.notas || '' : '')}">
+    <button class="btn" data-a="ocguardar" data-p="${esc(id || '')}">Guardar compra</button><button class="link c" data-a="${o ? 'ocdet' : 'compras'}" data-p="${esc(id || '')}">Volver</button>`);
+}
+async function ocRecibir(id) {
+  const o = S.ocs.find(x => x.id === id), pend = o.detalle.filter(l => l.cantidad - l.recibido > 1e-9);
+  abrir(`<h1>Recibir ${esc(o.numero)}</h1><p class="s">Escribe lo que realmente llegó. Puedes recibir por partes.</p>${pend.map(l => { const p = prod(l.producto_id) || {}, falta = Math.round((l.cantidad - l.recibido) * 1e4) / 1e4;
+    return `<div class="card" data-rl="${esc(l.producto_id)}" style="padding:12px"><b>${esc(nomProd(l.producto_id))}</b><p class="sub" style="margin:2px 0">Faltan ${fmt(falta)}</p><div class="row"><div><label>Llegó</label><input data-rc type="number" inputmode="decimal" min="0" max="${falta}" value="${falta}"></div>
+      ${p.maneja_lote || p.maneja_vencimiento || usaLotes() ? `<div><label>Lote</label><input data-rlote placeholder="Opcional"></div>` : ''}</div>${p.maneja_vencimiento || usaVenc() ? `<label>Vence</label><input data-rv type="date">` : ''}</div>`; }).join('')}
+    <button class="btn" data-a="ocrecibir2" data-p="${esc(id)}">Recibir y dar entrada</button><button class="link c" data-a="ocdet" data-p="${esc(id)}">Volver</button>`);
+}
+/* ----- Traslados ----- */
+async function trasLista() {
+  const L = await api('traslados.listar'); S.trs = L;
+  opLista('Traslados', 'Salen de una bodega, van en camino y se reciben en la otra.', L.map(t => opFila('trdet', t.id, t.numero + ' · ' + bn(t.bodega_origen_id) + ' → ' + bn(t.bodega_destino_id), f10(t.fecha) + ' · ' + t.detalle.length + (t.detalle.length === 1 ? ' producto' : ' productos'), t.estado)).join(''), can('tras_crear') ? '<button class="btn" data-a="trnuevo">＋ Nuevo traslado</button>' : '');
+}
+async function trDet(id) {
+  if (!S.trs) await trasLista(); const t = S.trs.find(x => x.id === id); if (!t) return; const D = await docsDe(id);
+  abrir(`<h1>Traslado ${esc(t.numero)}</h1><p class="s">${esc(bn(t.bodega_origen_id))} → ${esc(bn(t.bodega_destino_id))} · ${tagE(t.estado)}</p>
+    <div class="card">${t.detalle.map(l => `<div class="li" style="cursor:default"><div class="t"><b>${esc(nomProd(l.producto_id))}</b><span>pedido ${fmt(l.cantidad)}${t.estado !== 'SOLICITADO' ? ' · recibido ' + fmt(l.recibido) : ''}</span></div></div>`).join('')}</div>${t.notas ? `<p class="sub">Notas: ${esc(t.notas)}</p>` : ''}
+    ${t.estado === 'SOLICITADO' && can('tras_despachar') ? `<button class="btn" data-a="trdespachar" data-p="${esc(id)}">📤 Despachar (sacar de la bodega)</button>` : ''}
+    ${t.estado === 'EN_TRANSITO' && can('tras_recibir') ? `<button class="btn" data-a="trrecibir" data-p="${esc(id)}">📥 Recibir en destino</button>` : ''}${btnDocs(D)}
+    ${t.estado === 'SOLICITADO' && can('tras_crear') ? `<button class="btn g" data-a="trnuevo" data-p="${esc(id)}">✏️ Modificar</button>` : ''}${['SOLICITADO', 'EN_TRANSITO'].includes(t.estado) && can('tras_crear') ? `<button class="link c" style="color:var(--bad)" data-a="tranular" data-p="${esc(id)}">Anular este traslado</button>` : ''}<button class="link c" data-a="traslados">Volver</button>`);
+}
+async function trForm(id) {
+  if (!S.trs) await trasLista(); const t = id ? S.trs.find(x => x.id === id) : null;
+  abrir(`<h1>${t ? 'Modificar traslado ' + esc(t.numero) : 'Nuevo traslado'}</h1><label>Sale de</label>${selBod('tr_o', t && t.bodega_origen_id)}<label>Va para</label>${selBod('tr_d', t && t.bodega_destino_id)}
+    <h3 class="sec">Productos</h3>${filasOp({}, t && t.detalle)}<label>Notas (opcional)</label><input id="tr_n" value="${esc(t ? t.notas || '' : '')}">
+    <button class="btn" data-a="trguardar" data-p="${esc(id || '')}">Guardar traslado</button><button class="link c" data-a="${t ? 'trdet' : 'traslados'}" data-p="${esc(id || '')}">Volver</button>`);
+}
+/* ----- Producción ----- */
+async function prodLista() {
+  const L = await api('produccion.listar'); S.ops = L;
+  opLista('Producción', 'Pide materiales, aprueba, entrega, y registra lo producido (propia o con maquilador).', L.map(o => opFila('opdet', o.id, o.numero + ' · ' + nomProd(o.producto_id), fmt(o.cantidad_planificada) + ' planificadas · ' + f10(o.fecha_inicio) + (o.modalidad === 'MAQUILA' ? ' · maquila' : ''), o.estado)).join(''), can('prod_crear') ? '<button class="btn" data-a="opnueva">＋ Nueva orden de producción</button>' : '');
+}
+async function opDet(id) {
+  if (!S.ops) await prodLista(); const o = S.ops.find(x => x.id === id); if (!o) return; const s = o.solicitud || {}, c = o.consumo;
+  abrir(`<h1>Orden ${esc(o.numero)}</h1><p class="s">${esc(nomProd(o.producto_id))} · ${fmt(o.cantidad_planificada)} planificadas · ${tagE(o.estado)}${o.modalidad === 'MAQUILA' ? ' · maquila' : ''}</p>
+    <p class="sub">Materiales de ${esc(bn(o.bodega_mp_id))} → producto terminado a ${esc(bn(o.bodega_pt_id))}</p>
+    <h2>Materiales solicitados ${s.numero ? '(' + esc(s.numero) + ')' : ''}</h2><div class="card">${(s.detalle || []).map(l => `<div class="li" style="cursor:default"><div class="t"><b>${esc(nomProd(l.componente_id))}</b></div><b>${fmt(l.cantidad)}</b></div>`).join('') || '<p class="sub">—</p>'}</div>
+    ${o.estado === 'CERRADA' ? `<p class="sub">Producido: <b>${fmt(o.cantidad_producida)}</b> · merma ${fmt(o.merma_total)}</p>` : ''}${c && c.costo_total != null && can('costos_ver') ? `<p class="sub">Costo de materiales: ${money(c.costo_total)}</p>` : ''}
+    ${o.estado === 'SOLICITADA' && can('prod_aprobar') ? `<button class="btn" data-a="opaprobar" data-p="${esc(id)}">✅ Aprobar materiales</button><button class="btn g" data-a="oprechazar" data-p="${esc(id)}">Rechazar</button>` : ''}
+    ${o.estado === 'APROBADA' && can('prod_despachar') ? `<button class="btn" data-a="opdespachar" data-p="${esc(id)}">📤 ${o.modalidad === 'MAQUILA' ? 'Enviar materiales al maquilador' : 'Entregar materiales a producción'}</button>` : ''}
+    ${o.estado === 'DESPACHADA' && can('prod_cerrar') ? `<button class="btn" data-a="opcerrar" data-p="${esc(id)}">🏁 Registrar lo producido</button>` : ''}
+    ${!['CERRADA', 'ANULADA', 'RECHAZADA'].includes(o.estado) && can('prod_anular') ? `<button class="link c" style="color:var(--bad)" data-a="opanular" data-p="${esc(id)}">Anular esta orden</button>` : ''}<button class="link c" data-a="produccion">Volver</button>`);
+}
+async function opForm() {
+  const P = await provs(), mq = P.filter(x => x.maquilador === true), pts = items().filter(p => p.tipo === 'PRODUCTO_TERMINADO' && p.tiene_receta);
+  if (!pts.length) throw new Error('Primero necesitas un producto terminado con receta (Inventario → producto → Receta).');
+  abrir(`<h1>Nueva orden de producción</h1><label>¿Qué se va a fabricar?</label><select id="op_pr">${pts.map(p => `<option value="${esc(p.id)}">${esc(p.nombre)}</option>`).join('')}</select>
+    <label>Cantidad</label><input id="op_c" type="number" inputmode="decimal" min="0"><label>Los materiales salen de</label>${selBod('op_bm', '', '', 'MATERIA_PRIMA')}<label>El producto terminado entra a</label>${selBod('op_bp', '', '', 'PRODUCTO_TERMINADO')}
+    <label>¿Quién lo fabrica?</label><select id="op_mod" data-a="opmod"><option value="PROPIA">Mi propia producción</option>${mq.length ? '<option value="MAQUILA">Un maquilador (tercero)</option>' : ''}</select>
+    <div id="op_mq" style="display:none"><label>Maquilador</label><select id="op_t">${mq.map(p => `<option value="${esc(p.id)}">${esc(p.nombre)}</option>`).join('')}</select><label>Costo del servicio</label><input id="op_cs" type="number" inputmode="decimal" min="0"></div>
+    ${mq.length ? '' : '<p class="sub">Para fabricar con un tercero, marca «Presta servicio de maquila» en el proveedor (Catálogos → Proveedores).</p>'}<label>Notas (opcional)</label><input id="op_n">
+    <button class="btn" data-a="opguardar">Crear y pedir materiales</button><button class="link c" data-a="produccion">Volver</button>`);
+}
+/* ----- Ajustes ----- */
+async function ajLista() {
+  const L = await api('ajustes.listar'); S.ajs = L;
+  opLista('Ajustes', 'Merma, daño, pérdida, sobrante o conteo físico, con su motivo y aprobación.', L.map(a => opFila('ajdet', a.id, a.numero + ' · ' + (TIPO_AJ[a.tipo] || a.tipo), bn(a.bodega_id) + ' · ' + f10(a.fecha) + ' · ' + a.motivo, a.estado)).join(''), can('aj_crear') ? '<button class="btn" data-a="ajnuevo">＋ Nuevo ajuste</button>' : '');
+}
+async function ajDet(id) {
+  if (!S.ajs) await ajLista(); const a = S.ajs.find(x => x.id === id); if (!a) return;
+  abrir(`<h1>Ajuste ${esc(a.numero)}</h1><p class="s">${esc(TIPO_AJ[a.tipo] || a.tipo)} · ${esc(bn(a.bodega_id))} · ${tagE(a.estado)}</p><p class="sub">Motivo: ${esc(a.motivo)}</p>
+    <div class="card">${a.detalle.map(l => `<div class="li" style="cursor:default"><div class="t"><b>${esc(nomProd(l.producto_id))}</b><span>${l.conteo != null ? 'contó ' + fmt(l.conteo) + ' · el sistema decía ' + fmt(l.sistema) : ''}</span></div><b style="color:${l.signo > 0 ? 'var(--ok)' : 'var(--bad)'}">${l.signo > 0 ? '+' : '−'}${fmt(l.cantidad)}</b></div>`).join('')}</div>
+    ${a.estado === 'PENDIENTE' && can('aj_aprobar') ? `<button class="btn" data-a="ajaprobar" data-p="${esc(id)}">✅ Aprobar y aplicar</button><button class="btn g" data-a="ajrechazar" data-p="${esc(id)}">Rechazar</button>` : ''}<button class="link c" data-a="ajustes">Volver</button>`);
+}
+function ajForm() {
+  abrir(`<h1>Nuevo ajuste</h1><label>Tipo</label><select id="aj_t" data-a="ajtipo">${Object.keys(TIPO_AJ).map(k => `<option value="${k}">${TIPO_AJ[k]}</option>`).join('')}</select><p class="sub" id="aj_ayuda">En un conteo escribes lo que contaste; el sistema calcula la diferencia.</p>
+    <label>Bodega</label>${selBod('aj_b', '')}<label>Motivo</label><input id="aj_m" placeholder="Ej.: Se cayó una estiba"><h3 class="sec">Productos</h3>${filasOp({}, null)}
+    <button class="btn" data-a="ajguardar">Guardar ajuste</button><button class="link c" data-a="ajustes">Volver</button>`);
+}
+/* ----- Kardex y trazabilidad ----- */
+function kdxPantalla() {
+  abrir(`<h1>Kardex y trazabilidad</h1><h2>Kardex de un producto</h2><label>Producto</label><select id="kx_p"><option value="">Elige…</option>${items().map(p => `<option value="${esc(p.id)}">${esc(p.nombre)}</option>`).join('')}</select>
+    <label>Bodega (opcional)</label>${selBod('kx_b', '', 'Todas')}<button class="btn g" data-a="kdxver">Ver kardex</button><div id="kx_r"></div>
+    <h2>Trazabilidad de un lote</h2><p class="sub">Hacia atrás: de qué materias primas salió. Hacia adelante: a quién se vendió.</p><button class="btn g" data-a="trazalotes">Elegir un lote</button><div id="tz_r"></div><button class="link c" data-a="x">Cerrar</button>`);
+}
+const tablaRep = r => `<p class="sub">${esc(r.titulo || '')}</p><div style="overflow-x:auto"><table class="tb"><tr>${r.cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr>${r.filas.map(f => `<tr>${f.map(x => `<td>${esc(x)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${r.cols.length}">Sin datos</td></tr>`}</table></div>${r.pie ? `<p class="sub">${esc(r.pie)}</p>` : ''}`;
+const ACC_OPS = {
+  compras: () => run(comprasLista), ocdet: p => run(() => ocDet(p)), ocnueva: p => run(() => ocForm(p)),
+  opadd: () => { const f = $('#op_filas'); if (f) { const c = f.querySelector('[data-ol]').cloneNode(true); c.querySelectorAll('input').forEach(i => { i.value = ''; }); c.querySelector('select').value = ''; f.appendChild(c); } },
+  ocguardar: p => run(async () => { const L = leerOp(); if (!L.length) throw new Error('Agrega al menos un producto.'); if (L.some(l => !(l.cantidad > 0))) throw new Error('Escribe la cantidad de cada producto.');
+    const r = await api('compras.guardar', { id: p || undefined, proveedor_id: $('#oc_p').value, bodega_destino_id: $('#oc_b').value, fecha_esperada: $('#oc_f').value, notas: $('#oc_n').value.trim(), lineas: L.map(l => ({ producto_id: l.producto_id, cantidad: l.cantidad, costo: l.costo || 0 })) });
+    await comprasLista(); toast((p ? 'Compra modificada ' : 'Compra creada ') + r.numero); }),
+  ocaprobar: p => run(async () => { await api('compras.aprobar', { id: p, aprobar: true }); await comprasLista(); await ocDet(p); toast('Compra aprobada'); }),
+  ocrechazar: p => motivoSheet('Rechazar compra', 'ocrechazar2', p, ['ocdet', p], 'Ej.: Proveedor sin existencias'),
+  ocrechazar2: p => run(async () => { await api('compras.aprobar', { id: p, aprobar: false, motivo: $('#op_m').value.trim() }); await comprasLista(); toast('Compra rechazada'); }),
+  ocanular: p => motivoSheet('Anular compra', 'ocanular2', p, ['ocdet', p], 'Ej.: Se pidió por error'),
+  ocanular2: p => run(async () => { await api('compras.anular', { id: p, motivo: $('#op_m').value.trim() }); await comprasLista(); toast('Compra anulada'); }),
+  ocrecibir: p => run(() => ocRecibir(p)),
+  ocrecibir2: p => run(async () => { const L = $$('[data-rl]').map(c => ({ producto_id: c.dataset.rl, cantidad: num(c.querySelector('[data-rc]').value), lote: c.querySelector('[data-rlote]') ? c.querySelector('[data-rlote]').value.trim() : '', vencimiento: c.querySelector('[data-rv]') ? c.querySelector('[data-rv]').value : '' })).filter(l => l.cantidad > 0);
+    if (!L.length) throw new Error('Escribe lo que llegó de al menos un producto.'); await api('compras.recibir', { id: p, lineas: L }); await refrescar(); await comprasLista(); toast('Mercancía recibida y con entrada a la bodega'); }),
+  docpdf: p => bajarPdf('documentos.pdf', { id: p }, false),
+  traslados: () => run(trasLista), trdet: p => run(() => trDet(p)), trnuevo: p => run(() => trForm(p)),
+  trguardar: p => run(async () => { const L = leerOp(); if (!L.length) throw new Error('Agrega al menos un producto.'); if (L.some(l => !(l.cantidad > 0))) throw new Error('Escribe la cantidad de cada producto.');
+    const r = await api('traslados.guardar', { id: p || undefined, bodega_origen_id: $('#tr_o').value, bodega_destino_id: $('#tr_d').value, notas: $('#tr_n').value.trim(), lineas: L.map(l => ({ producto_id: l.producto_id, cantidad: l.cantidad })) });
+    await trasLista(); toast((p ? 'Traslado modificado ' : 'Traslado creado ') + r.numero); }),
+  trdespachar: p => run(async () => { await api('traslados.despachar', { id: p }); await refrescar(); await trasLista(); await trDet(p); toast('Despachado: ya va en camino'); }),
+  trrecibir: p => run(async () => { const t = S.trs.find(x => x.id === p);
+    abrir(`<h1>Recibir ${esc(t.numero)}</h1><p class="s">Escribe lo que llegó. Si falta algo, puedes recibir el resto después.</p>${t.detalle.filter(l => l.cantidad - l.recibido > 1e-9).map(l => { const f = Math.round((l.cantidad - l.recibido) * 1e4) / 1e4; return `<div class="card" data-tl="${esc(l.producto_id)}" style="padding:12px"><b>${esc(nomProd(l.producto_id))}</b><p class="sub" style="margin:2px 0">Faltan ${fmt(f)}</p><input data-tc type="number" inputmode="decimal" min="0" max="${f}" value="${f}"></div>`; }).join('')}
+      <button class="btn" data-a="trrecibir2" data-p="${esc(p)}">Recibir en ${esc(bn(t.bodega_destino_id))}</button><button class="link c" data-a="trdet" data-p="${esc(p)}">Volver</button>`); }),
+  trrecibir2: p => run(async () => { const L = $$('[data-tl]').map(c => ({ producto_id: c.dataset.tl, cantidad: num(c.querySelector('[data-tc]').value) })).filter(l => l.cantidad > 0); if (!L.length) throw new Error('Escribe lo que llegó de al menos un producto.');
+    await api('traslados.recibir', { id: p, lineas: L }); await refrescar(); await trasLista(); await trDet(p); toast('Recibido'); }),
+  tranular: p => motivoSheet('Anular traslado', 'tranular2', p, ['trdet', p], 'Ej.: Se canceló el envío'),
+  tranular2: p => run(async () => { await api('traslados.anular', { id: p, motivo: $('#op_m').value.trim() }); await refrescar(); await trasLista(); toast('Traslado anulado'); }),
+  produccion: () => run(prodLista), opdet: p => run(() => opDet(p)), opnueva: () => run(opForm),
+  opmod: () => { const m = $('#op_mod'); if (m) $('#op_mq').style.display = m.value === 'MAQUILA' ? 'block' : 'none'; },
+  opguardar: () => run(async () => { const c = num($('#op_c').value); if (!(c > 0)) throw new Error('Escribe cuánto vas a fabricar.');
+    const r = await api('produccion.guardar', { producto_id: $('#op_pr').value, cantidad: c, bodega_mp_id: $('#op_bm').value, bodega_pt_id: $('#op_bp').value, modalidad: $('#op_mod').value, tercero_id: $('#op_t') ? $('#op_t').value : '', costo_servicio: num(($('#op_cs') || {}).value), notas: $('#op_n').value.trim() });
+    await prodLista(); toast('Orden ' + r.numero + ' creada. Materiales pedidos: ' + r.solicitud); }),
+  opaprobar: p => run(async () => { await api('produccion.aprobar', { id: p, aprobar: true }); await prodLista(); await opDet(p); toast('Materiales aprobados'); }),
+  oprechazar: p => motivoSheet('Rechazar la solicitud de materiales', 'oprechazar2', p, ['opdet', p], 'Ej.: Faltan materiales'),
+  oprechazar2: p => run(async () => { await api('produccion.aprobar', { id: p, aprobar: false, motivo: $('#op_m').value.trim() }); await prodLista(); toast('Solicitud rechazada'); }),
+  opdespachar: p => run(async () => { await api('produccion.despachar', { id: p }); await refrescar(); await prodLista(); await opDet(p); toast('Materiales entregados'); }),
+  opcerrar: p => abrir(`<h1>Registrar lo producido</h1><label>Cantidad producida</label><input id="oc_prod" type="number" inputmode="decimal" min="0" placeholder="Escribe 0 si el lote se perdió"><label>Merma (opcional)</label><input id="oc_merma" type="number" inputmode="decimal" min="0"><button class="btn" data-a="opcerrar2" data-p="${esc(p)}">Cerrar la orden y dar entrada al producto terminado</button><button class="link c" data-a="opdet" data-p="${esc(p)}">Volver</button>`),
+  opcerrar2: p => run(async () => { await api('produccion.cerrar', { id: p, cantidad_producida: $('#oc_prod').value, merma: num($('#oc_merma').value) }); await refrescar(); await prodLista(); await opDet(p); toast('Orden cerrada: el producto terminado ya tiene entrada'); }),
+  opanular: p => motivoSheet('Anular orden de producción', 'opanular2', p, ['opdet', p], 'Ej.: Ya no se fabrica'),
+  opanular2: p => run(async () => { await api('produccion.anular', { id: p, motivo: $('#op_m').value.trim() }); await refrescar(); await prodLista(); toast('Orden anulada'); }),
+  ajustes: () => run(ajLista), ajdet: p => run(() => ajDet(p)), ajnuevo: () => ajForm(),
+  ajtipo: () => { const t = $('#aj_t'); if (t) $('#aj_ayuda').textContent = t.value === 'CONTEO' ? 'En un conteo escribes lo que contaste; el sistema calcula la diferencia.' : t.value === 'SOBRANTE' ? 'Escribe cuánto sobra: entra al inventario.' : 'Escribe cuánto se perdió: sale del inventario.'; },
+  ajguardar: () => run(async () => { const L = leerOp(); if (!L.length) throw new Error('Agrega al menos un producto.'); const m = $('#aj_m').value.trim(); if (m.length < 3) throw new Error('Escribe el motivo del ajuste.');
+    const r = await api('ajustes.guardar', { tipo: $('#aj_t').value, bodega_id: $('#aj_b').value, motivo: m, lineas: L.map(l => ({ producto_id: l.producto_id, cantidad: l.cantidad })) }); await refrescar(); await ajLista(); toast('Ajuste ' + r.numero + (r.estado === 'PENDIENTE' ? ' enviado a aprobación' : ' aplicado')); }),
+  ajaprobar: p => run(async () => { await api('ajustes.aprobar', { id: p, aprobar: true }); await refrescar(); await ajLista(); await ajDet(p); toast('Ajuste aprobado y aplicado'); }),
+  ajrechazar: p => motivoSheet('Rechazar ajuste', 'ajrechazar2', p, ['ajdet', p], 'Ej.: Verificar de nuevo el conteo'),
+  ajrechazar2: p => run(async () => { await api('ajustes.aprobar', { id: p, aprobar: false, motivo: $('#op_m').value.trim() }); await ajLista(); toast('Ajuste rechazado'); }),
+  kardex: () => kdxPantalla(),
+  kdxver: () => run(async () => { const id = $('#kx_p').value; if (!id) throw new Error('Elige un producto.'); const L = await api('kardex.listar', { producto_id: id, bodega_id: $('#kx_b').value || undefined });
+    $('#kx_r').innerHTML = `<div style="overflow-x:auto"><table class="tb"><tr><th>Fecha</th><th>Movimiento</th><th>Bodega</th><th>±</th><th>Saldo</th></tr>${L.slice(-60).reverse().map(k => `<tr><td>${esc(f10(k.fecha))}</td><td>${esc(String(k.tipo).replace(/_/g, ' ').toLowerCase())} ${esc(k.numero || '')}${k.estado === 'ANULADO' ? ' (anulado)' : ''}</td><td>${esc(bn(k.bodega_id))}</td><td>${k.signo > 0 ? '+' : '−'}${fmt(k.cantidad)}</td><td>${fmt(k.saldo)}</td></tr>`).join('') || '<tr><td colspan="5">Sin movimientos</td></tr>'}</table></div>`; }),
+  trazalotes: () => run(async () => { const L = await api('lotes.listar', {}); const sh = L.slice(0, 80);
+    abrir(`<h1>Elige el lote</h1><div class="card">${sh.map(l => `<div class="li" data-a="trazalote" data-p="${esc(l.id)}"><div class="t"><b>${esc(nomProd(l.producto_id))}</b><span>Lote ${esc(l.codigo || l.id)}${l.vencimiento ? ' · vence ' + esc(f10(l.vencimiento)) : ''}</span></div><span class="tag">›</span></div>`).join('') || '<p class="sub">Aún no hay lotes.</p>'}</div><button class="link c" data-a="kardex">Volver</button>`); }),
+  trazalote: p => run(async () => { const [a, b] = await Promise.all([api('reportes.ver', { tipo: 'TRAZ_ATRAS', lote_id: p }), api('reportes.ver', { tipo: 'TRAZ_ADELANTE', lote_id: p })]);
+    abrir(`<h1>Trazabilidad del lote</h1><h2>Hacia atrás: de qué salió</h2>${tablaRep(a)}<h2>Hacia adelante: a quién se vendió</h2>${tablaRep(b)}<button class="btn g" data-a="trazapdf" data-p="${esc(p)}">📄 Descargar PDF</button><button class="link c" data-a="kardex">Volver</button>`); }),
+  trazapdf: p => bajarPdf('reportes.pdf', { tipo: 'TRAZ_ATRAS', lote_id: p }, false)
+};
+Object.assign(ACC, ACC_OPS);
+document.addEventListener('change', e => { if (e.target.id === 'op_mod') ACC.opmod(); else if (e.target.id === 'aj_t') ACC.ajtipo(); });
+
 
 /* ---------- Logo de la empresa y avisos (antes solo en la clásica) ---------- */
 function logoComprimir(file) {
