@@ -39,7 +39,7 @@ function pedirFirma() {
 /* ===== Sesión y empresa ===== */
 async function iniciar(r) { S.token = r.token; S.usuario = r.usuario; LS.set('token', r.token); LS.set('usuario', JSON.stringify(r.usuario)); await cargarEmpresas(); }
 async function cargarEmpresas() { S.empresas = await api('empresas.mis'); S.emp = null; LS.del('emp'); render(); }
-function salir() { S.modo = 'login'; S.token = ''; S.usuario = null; S.emp = null; ['token', 'usuario', 'emp'].forEach(k => LS.del(k)); render(); }
+function salir() { S.sup = undefined; S.plan = null; S.voc = null; S.vocEmp = null; S.campos = null; S.platPl = null; S.modo = 'login'; S.token = ''; S.usuario = null; S.emp = null; ['token', 'usuario', 'emp'].forEach(k => LS.del(k)); render(); }
 async function entrar(emp) {
   S.emp = emp; LS.set('emp', JSON.stringify(emp)); S.tab = 'hoy'; S.hoy = S.inv = S.docs = null;
   S.perm = adm() ? [] : await api('permisos.mios').catch(() => []);
@@ -51,6 +51,7 @@ async function refrescar(primera) {
   const seguro = p => p.catch(e => { S.aviso = e.message; return null; });
   S.aviso = null;
   const [cfg, bod, hoy, inv] = await Promise.all([seguro(api('config.listar')), seguro(api('bodegas.listar')), seguro(api('v2.hoy')), can('inv_ver') ? seguro(api('v2.inventario')) : null]);
+  await cargarVoc().catch(() => { }); if (S.token && S.emp) S.plan = await api('plan.estado').catch(() => S.plan || null); if (S.token && S.emp) S.notifN = await api('notif.listar', { empresa_id: S.emp.id }).catch(() => S.notifN || null); if (S.sup === undefined && S.token) S.sup = !!((await api('plataforma.es').catch(() => ({}))).super);
   S.cfg = cfg || S.cfg || {}; S.bod = bod || []; S.hoy = hoy; S.inv = inv; S.docs = null; await cargarPend().catch(() => { });
   if (primera) { try { LS.set('emp', JSON.stringify(S.emp)); } catch (e) { /* nada */ } }
   render();
@@ -72,7 +73,7 @@ const VERBOS = {
   inicial: { t: 'Stock inicial', ic: '📋', d: 'Lo que ya tienes, por bodega', perm: 'inv_inicial', vale: () => true, verbo: 'Cargas', doc: 'Acta de inventario inicial' },
   contar:  { t: 'Contar', ic: '🧮', d: 'Corregir lo que hay', perm: 'aj_crear', vale: () => true, verbo: 'Cuentas', doc: 'Acta de ajuste' }
 };
-const verbosDisponibles = () => Object.keys(VERBOS).filter(k => can(VERBOS[k].perm) && (k !== 'producir' || usaProd()) && (k !== 'inicial' || bodsIni().length > 0));
+const verbosDisponibles = () => Object.keys(VERBOS).filter(k => can(VERBOS[k].perm) && modOk(MOD_VERBO[k]) && (k !== 'producir' || usaProd()) && (k !== 'inicial' || bodsIni().length > 0));
 
 /* ===== Pantalla base ===== */
 function render() {
@@ -81,7 +82,7 @@ function render() {
   if (!S.token) { a.innerHTML = vAuth(); return; }
   if (!S.emp) { a.innerHTML = vEmpresas(); return; }
   const nav = [['hoy', '🏠', 'Hoy'], ['inv', '📦', 'Inventario'], ['hacer', '＋', 'Hacer', 'plus'], ['doc', '🧾', 'Documentos'], ['mas', '☰', 'Más']];
-  a.innerHTML = `<header><div class="t"><b>${esc(S.emp.nombre)}</b><small>${esc(S.usuario ? S.usuario.nombre : '')}${adm() ? '' : ' · ' + esc(S.emp.rol_nombre || 'Miembro')}</small></div><button class="av" data-a="tab" data-p="mas" aria-label="Más">${esc((S.usuario && S.usuario.nombre || 'A')[0].toUpperCase())}</button></header>
+  a.innerHTML = `<header><div class="t"><b>${S.hoy && S.hoy.logo ? `<img src="${esc(S.hoy.logo)}" alt="" style="height:22px;width:auto;vertical-align:-5px;margin-right:8px;border-radius:4px;background:#fff">` : ''}${esc(S.emp.nombre)}</b><small>${esc(S.usuario ? S.usuario.nombre : '')}${adm() ? '' : ' · ' + esc(S.emp.rol_nombre || 'Miembro')}</small></div><button class="av" data-a="tab" data-p="mas" aria-label="Más">${esc((S.usuario && S.usuario.nombre || 'A')[0].toUpperCase())}</button></header>
     <main id="m"></main><nav>${nav.map(x => `<button class="${S.tab === x[0] ? 'on' : ''} ${x[3] || ''}" data-a="${x[0] === 'hacer' ? 'hacer' : 'tab'}" data-p="${x[0]}"><i>${x[1]}</i>${x[2]}</button>`).join('')}</nav><div id="sh"></div>`;
   $('#app').classList.toggle('enflujo', !!S.fl);
   if (S.fl) return pintaFlujo();
@@ -110,7 +111,7 @@ function vHoy() {
   const kp = [can('ventas_ver') ? `<div class="card kpi"><span>Vendido hoy</span><b>${money(h.vendido_hoy)}</b></div>` : '', can('inv_ver') ? `<div class="card kpi"><span>Productos</span><b>${fmt(h.productos)}</b></div>` : ''].join('');
   const vacio = can('inv_ver') && !(h.productos > 0);
   const sinCosto = can('costos_ver') ? items().filter(p => p.stock > 0 && !(p.costo > 0) && !(p.tipo === 'PRODUCTO_TERMINADO' && p.tiene_receta)).slice(0, 3) : [];
-  return `<h1>Buen día, ${esc((S.usuario.nombre || '').split(' ')[0])}</h1><p class="s">Esto es lo que importa hoy.</p>${S.aviso ? `<div class="note bad">${esc(S.aviso)}</div>` : ''}
+  return `<h1>Buen día, ${esc((S.usuario.nombre || '').split(' ')[0])}</h1><p class="s">Esto es lo que importa hoy.</p>${avisoPlan()}${S.aviso ? `<div class="note bad">${esc(S.aviso)}</div>` : ''}
   ${kp ? `<div class="row">${kp}</div>` : ''}
   ${vacio ? `<div class="card"><b>Empieza por tus productos</b><p class="sub" style="margin-top:4px">Crea el primero y desde ahí cargas lo que ya tienes. Todo lo demás se arma solo.</p>${can('productos_editar') ? '<button class="btn" data-a="nuevoprod">＋ Crear mi primer producto</button>' : ''}</div>` : ''}
   ${!vacio && can('inv_inicial') && bodsIni().length && items().length && items().every(p => p.stock <= 0) ? '<div class="card"><b>Carga lo que ya tienes</b><p class="sub" style="margin-top:4px">Tus productos están en cero. Registra el stock inicial de cada bodega.</p><button class="btn" data-a="verbo" data-p="inicial">📋 Cargar stock inicial</button></div>' : ''}
@@ -181,12 +182,13 @@ async function abrirClasica() {
   abrir(`<h1>Falta publicar la versión clásica</h1><p class="s">Las opciones avanzadas (equipo, roles, permisos, campos propios) viven en la versión clásica, que aún no está publicada junto a esta app.</p>
     <p class="sub">En tu repositorio de GitHub crea la carpeta <b>clasica</b> y sube dentro el contenido de la carpeta <b>pwa</b> del zip (o sube la carpeta <b>sitio_github</b> completa, que ya trae todo en su lugar). Luego vuelve a tocar «Opciones avanzadas».</p><button class="btn" data-a="x">Entendido</button>`);
 }
-const OPC_NEG = [['usa_produccion', '🍞 Fabrico lo que vendo', 'Activa recetas y la acción «Producir».'], ['usa_lotes', '🏷️ Control por lote', 'Sabes de qué lote salió cada producto.'], ['usa_vencimientos', '⏳ Fechas de vencimiento', 'Avisos de lo que vence pronto (incluye lotes).']];
+const OPC_NEG = [['usa_produccion', '🍞 Fabrico lo que vendo', 'Activa recetas y la acción «Producir».'], ['usa_lotes', '🏷️ Control por lote', 'Sabes de qué lote salió cada producto.'], ['usa_vencimientos', '⏳ Fechas de vencimiento', 'Avisos de lo que vence pronto (incluye lotes).'], ['usa_formulas', '💊 Fórmulas médicas', 'Fórmulas para pacientes y dispensación por ventas contra la fórmula.']];
 function abrirNeg() { negocioPantalla(); }
 function negocioPantalla() {
   const C = S.cfg || {};
   abrir(`<h1>${esc(S.emp.nombre)}</h1><p class="s">Tipo de negocio: ${esc((TIPOS_NEG.find(t => t[2] === S.emp.tipo_negocio) || ['', S.emp.tipo_negocio || ''])[1])} · Tu rol: ${adm() ? 'Administrador' : esc(S.emp.rol_nombre || 'Miembro')}</p>
-    ${adm() ? `<h2>¿Cómo trabajas?</h2><div class="card">${OPC_NEG.map(o => `<div class="chk" style="margin:8px 0;align-items:flex-start"><input type="checkbox" class="on_" data-o="${o[0]}" id="o_${o[0]}" ${C[o[0]] === 'true' ? 'checked' : ''}><label for="o_${o[0]}" style="margin:0;color:var(--tx)">${o[1]}<br><span class="sub">${o[2]}</span></label></div>`).join('')}</div>` : ''}
+    ${adm() ? `<h2>¿Cómo trabajas?</h2><div class="card">${OPC_NEG.map(o => `<div class="chk" style="margin:8px 0;align-items:flex-start"><input type="checkbox" class="on_" data-o="${o[0]}" id="o_${o[0]}" ${C[o[0]] === 'true' ? 'checked' : ''}><label for="o_${o[0]}" style="margin:0;color:var(--tx)">${o[1]}<br><span class="sub">${o[2]}</span></label></div>`).join('')}</div>${adm() && C.usa_formulas === 'true' ? formCfgHtml() : ''}` : ''}
+    ${logoHtml()}
     <button class="link c" data-a="x">Cerrar</button>`);
 }
 function cierreIni() {
@@ -299,7 +301,7 @@ async function unidades() { if (!S.unid) S.unid = await api('maestro.listar', { 
 async function formProd(tipo, id) {
   const und = await unidades(); let p = {};
   if (id) { const L = await api('maestro.listar', { entidad: 'productos' }); p = L.find(x => x.id === id) || {}; tipo = p.tipo; }
-  S.pf = { tipo, id: id || '' };
+  S.pf = { tipo, id: id || '' }; const exH = await extraHtml('productos', p.extra);
   abrir(`<h1>${id ? 'Editar' : 'Nuevo'} producto</h1><p class="s">${id ? esc(p.nombre) : 'Solo lo básico: el resto lo completas después.'}</p>
     <label>Nombre</label><input id="pf_n" value="${esc(p.nombre || '')}" placeholder="Ej.: Pan tajado" autocomplete="off">
     <div class="row"><div><label>Unidad</label><select id="pf_u">${und.map(u => `<option value="${esc(u.id)}" ${u.id === p.unidad_id || (!p.unidad_id && u.codigo === 'und') ? 'selected' : ''}>${esc(u.nombre)}</option>`).join('')}</select></div>
@@ -311,6 +313,7 @@ async function formProd(tipo, id) {
     ${usaVenc() ? `<div class="chk"><input type="checkbox" id="pf_v" ${id ? (p.maneja_vencimiento ? 'checked' : '') : 'checked'}><label for="pf_v" style="margin:0;color:var(--tx)">Tiene fecha de vencimiento</label></div>` : ''}
     ${!id && can('inv_inicial') && (bodsIni().length || (!realBods().length && adm())) ? `<h3 class="sec">¿Ya tienes de este producto?</h3><p class="sub">Escribe cuánto hay hoy en cada bodega. Deja en blanco donde no haya.</p>
       ${filasBodegas()}${usaVenc() ? '<div id="pf_sv" style="display:block"><label>Fecha de vencimiento de lo que hay</label><input id="pf_sd" type="date"></div>' : ''}` : ''}
+    ${usaForm() && ['REVENTA', 'PRODUCTO_TERMINADO'].includes(tipo) ? posHtml(p) : ''}${exH}
     <button class="btn" data-a="guardarprod">Guardar producto</button><button class="link c" data-a="x">Cancelar</button>`);
 }
 /** Guarda el producto con todo lo que antes había que decidir: categoría (se crea si falta), SKU (se sugiere). */
@@ -329,6 +332,7 @@ async function guardarProd() {
   Object.assign(reg, { nombre: n, unidad_id: $('#pf_u').value, codigo_barras: bar, stock_minimo: num($('#pf_m').value) });
   if ($('#pf_p')) reg.precio = num($('#pf_p').value); if ($('#pf_c')) reg.costo_promedio = num($('#pf_c').value);
   if ($('#pf_l')) reg.maneja_lote = $('#pf_l').checked; if ($('#pf_v')) { reg.maneja_vencimiento = $('#pf_v').checked; if (reg.maneja_vencimiento) reg.maneja_lote = true; }
+  reg.extra = await extraLeer('productos'); if ($('[data-ps]')) reg.posologia = posLeer();
   const r = await api('maestro.guardar', { entidad: 'productos', registro: reg });
   S.unid = null; let aviso = '';
   if (si) { try { await cargarInicial(r.id, filas, reg.costo_promedio || 0, venc); } catch (e) { aviso = e.message; } }
@@ -544,10 +548,24 @@ async function bajarPdf(accion, datos, compartir) {
 }
 const REPS = [['EXISTENCIAS', '📦', 'Existencias por bodega'], ['MINIMOS', '⚠️', 'Lo que hay que reponer'], ['VENCIMIENTOS', '⏳', 'Lotes por vencer'], ['VALORIZACION', '💰', 'Valor del inventario'], ['ROTACION', '🔄', 'Rotación']];
 function vMas() {
-  const it = [can('rep_ver') ? ['reportes', '📊', 'Reportes', 'Existencias, vencimientos, valor del inventario'] : null, can('inv_inicial') && bodsIni().length ? ['ini', '📋', 'Cargar stock inicial', 'Lo que ya tienes en cada bodega'] : null, adm() && bodsIni().length ? ['cierreini', '🔒', 'Cerrar inventario inicial', 'Bodega por bodega, cuando termines de cargar'] : null, ['bodegas', '🏬', 'Mis bodegas', 'Dónde se guarda cada cosa'], can('ventas_ver') || adm() ? ['pvs', '🏪', 'Puntos de venta', 'Cada uno vende desde su bodega'] : null, can('terceros_editar') || can('compras_ver') ? ['prov', '🚚', 'Proveedores', 'A quién le compras'] : null, can('ventas_ver') || can('terceros_editar') ? ['cli', '🧑', 'Clientes', 'A quién le vendes'] : null,
-    hayPend() ? ['pendientes', '⏳', 'Pendientes (' + hayPend() + ')', 'Compras y ajustes por aprobar o recibir'] : (can('compras_aprobar') || can('aj_aprobar') || can('compras_recibir') ? ['pendientes', '⏳', 'Pendientes', 'Nada por ahora'] : null), can('ventas_devolver') ? ['dev', '↩️', 'Devolver una venta', 'El cliente devuelve productos'] : null, adm() ? ['equipo', '👥', 'Equipo', 'Personas que entran a tu negocio'] : null, adm() ? ['roles', '🛡️', 'Roles y permisos', 'Qué puede hacer cada rol'] : null, ['negocio', '⚙️', 'Mi negocio', 'Nombre y tipo de negocio'], adm() ? ['clasica', '🧰', 'Más opciones', 'Campos propios, nombres, plan (versión clásica)'] : null].filter(Boolean);
-  return `<h1>Más</h1><div class="card">${it.map(x => `<div class="li" data-a="mas" data-p="${x[0]}"><span style="font-size:24px">${x[1]}</span><div class="t"><b>${x[2]}</b><span>${x[3]}</span></div><span class="tag">›</span></div>`).join('')}</div>
-    <button class="btn g" data-a="cambiaremp">Cambiar de negocio</button><button class="link c" data-a="salir">Cerrar sesión</button>`;
+  const N = (S.notifN && S.notifN.sin_leer) || 0, no = !adm();
+  const G = [
+    ['Cada día', [can('rep_ver') ? ['reportes', '📊', 'Reportes', 'Existencias, vencimientos, valor del inventario'] : null,
+      hayPend() ? ['pendientes', '⏳', 'Pendientes (' + hayPend() + ')', 'Compras y ajustes por aprobar o recibir'] : (can('compras_aprobar') || can('aj_aprobar') || can('compras_recibir') ? ['pendientes', '⏳', 'Pendientes', 'Nada por ahora'] : null),
+      can('ventas_devolver') ? ['dev', '↩️', 'Devolver una venta', 'El cliente devuelve productos'] : null,
+      usaForm() && can('formulas_ver') ? ['formulas', '💊', 'Fórmulas médicas', 'Crear, firmar y dispensar fórmulas'] : null,
+      ['avisos', '🔔', 'Avisos' + (N ? ' (' + N + ')' : ''), 'Lo que requiere tu atención']]],
+    ['Inventario inicial', [can('inv_inicial') && bodsIni().length ? ['ini', '📋', 'Cargar stock inicial', 'Lo que ya tienes en cada bodega'] : null, adm() && bodsIni().length ? ['cierreini', '🔒', 'Cerrar inventario inicial', 'Bodega por bodega, cuando termines de cargar'] : null]],
+    ['Mis listas', [adm() ? ['catalogos', '📚', 'Catálogos', 'Bodegas y sus categorías, unidades, puntos de venta, proveedores, clientes'] : null,
+      no ? ['bodegas', '🏬', 'Mis bodegas', 'Dónde se guarda cada cosa'] : null, no && (can('ventas_ver')) ? ['pvs', '🏪', 'Puntos de venta', 'Cada uno vende desde su bodega'] : null,
+      no && (can('terceros_editar') || can('compras_ver')) ? ['prov', '🚚', 'Proveedores', 'A quién le compras'] : null, no && (can('ventas_ver') || can('terceros_editar')) ? ['cli', '🧑', 'Clientes', 'A quién le vendes'] : null]],
+    ['Mi negocio', [['negocio', '⚙️', 'Mi negocio', adm() ? 'Cómo trabajas, logo y fórmulas' : 'Tu rol y tu negocio'], adm() ? ['equipo', '👥', 'Equipo', 'Personas que entran a tu negocio'] : null, adm() ? ['roles', '🛡️', 'Roles y permisos', 'Qué puede hacer cada rol'] : null,
+      adm() ? ['campos', '🧩', 'Campos propios', 'Datos extra en productos, clientes, bodegas…'] : null, adm() ? ['vocab', '🗣️', 'Nombres de tu negocio', 'Cómo llamas a producto, bodega, cliente…'] : null]],
+    ['Cuenta y plan', [adm() ? ['plan', '💳', 'Mi plan y pagos', 'Tu prueba o plan, cómo pagar y avisar el pago'] : null, S.sup ? ['plat', '🛠️', 'Administrar el servicio', 'Empresas, pagos por confirmar y planes'] : null,
+      adm() ? ['clasica', '🧰', 'Más opciones', 'Funciones avanzadas (versión clásica)'] : null]]
+  ].map(g => [g[0], g[1].filter(Boolean)]).filter(g => g[1].length);
+  const li = x => `<div class="li" data-a="mas" data-p="${x[0]}"><span style="font-size:24px">${x[1]}</span><div class="t"><b>${x[2]}</b><span>${x[3]}</span></div><span class="tag">›</span></div>`;
+  return `<h1>Más</h1><div data-voc>${G.map(g => `<h3 class="sec">${g[0]}</h3><div class="card">${g[1].map(li).join('')}</div>`).join('')}</div><button class="btn g" data-a="cambiaremp">Cambiar de negocio</button><button class="link c" data-a="salir">Cerrar sesión</button>`;
 }
 async function listaTerceros(ent, titulo, plural) {
   const L = (await api('maestro.listar', { entidad: ent })).filter(x => x.activo !== false);
@@ -608,7 +626,9 @@ const ACC = {
   etqprint: () => imprimirEtiquetas(),
   mas: p => run(async () => {
     if (p === 'reportes') abrir(`<h1>Reportes</h1><p class="s">Se generan al momento en PDF.</p>${REPS.map(r => `<button class="opt" data-a="rep" data-p="${r[0]}"><b>${r[1]} ${r[2]}</b></button>`).join('')}<button class="link c" data-a="x">Cerrar</button>`);
-    else if (p === 'bodegas') { const L = S.bod.filter(b => b.activa !== false); abrir(`<h1>Mis bodegas</h1><p class="s">Se crean solas cuando las necesitas; aquí las ves.</p><div class="card">${L.map(b => `<div class="li" style="cursor:default"><div class="t"><b>${esc(b.nombre)}</b><span>${esc(String(b.finalidad).replace(/_/g, ' ').toLowerCase())}</span></div></div>`).join('') || '<p class="sub">Aún no hay bodegas.</p>'}</div>${adm() ? `<label>Nueva bodega</label><input id="bn" placeholder="Ej.: Cuarto frío"><button class="btn" data-a="bodnueva">＋ Crear bodega</button><p class="sub">Para elegir qué categorías guarda cada una, usa «Opciones avanzadas».</p>` : ''}<button class="link c" data-a="x">Cerrar</button>`); }
+    else if (p === 'bodegas') await bodegasPantalla();
+    else if (p === 'catalogos') catalogosMenu();
+    else if (p === 'campos' || p === 'vocab' || p === 'plan' || p === 'plat' || p === 'formulas' || p === 'avisos') await ACC[p]();
     else if (p === 'ini') flujo('inicial');
     else if (['pendientes', 'dev', 'equipo', 'roles'].includes(p)) await ACC_ADMIN[p]();
     else if (p === 'cierreini') cierreIni();
@@ -635,6 +655,404 @@ function agregarCodigo(v) {
   setQ(p.id, num(S.fl.c[p.id]) + 1); $('#fq').value = ''; S.fl.q = ''; $('#fl').innerHTML = listaFl(); m.innerHTML = `✓ <b>${esc(p.nombre)}</b> × ${fmt(S.fl.c[p.id])}`; $('#fq').focus();
 }
 Object.assign(ACC, ACC_ADMIN);
+
+/* ---------- Catálogos y bodegas con sus categorías (antes solo en la versión clásica) ---------- */
+const FIN_BOD = [['MATERIA_PRIMA', 'Materias primas'], ['PRODUCTO_TERMINADO', 'Producto terminado'], ['MERCANCIA', 'Mercancía para vender'], ['MERMA_CUARENTENA', 'Merma o cuarentena'], ['OTRA', 'Otra']];
+const finNom = f => (FIN_BOD.find(x => x[0] === f) || [0, String(f || '').replace(/_/g, ' ').toLowerCase()])[1];
+const catsTop = async () => (await api('maestro.listar', { entidad: 'categorias' })).filter(c => c.activa !== false && !c.padre_id);
+async function bodegasPantalla() {
+  S.bod = await api('bodegas.listar'); const cs = await catsTop(), nom = id => (cs.find(c => c.id === id) || {}).nombre;
+  const L = S.bod.filter(b => !['EN_TERCEROS', 'TRANSITO'].includes(b.finalidad));
+  abrir(`<h1>Mis bodegas</h1><p class="s">Cada bodega guarda solo las categorías que le asignes. Toca una para cambiarlas.</p><div class="card">${L.map(b => `<div class="li" data-a="bodedit" data-p="${esc(b.id)}" ${b.activa === false ? 'style="opacity:.5"' : ''}><div class="t"><b>${esc(b.nombre)}${b.activa === false ? ' (inactiva)' : ''}</b><span>${esc(finNom(b.finalidad))} · ${(b.categorias || []).map(nom).filter(Boolean).map(esc).join(', ') || 'sin categorías'}</span></div><span class="tag">›</span></div>`).join('') || '<p class="sub">Aún no hay bodegas.</p>'}</div>
+    ${adm() ? '<button class="btn" data-a="bodedit" data-p="">＋ Nueva bodega</button>' : ''}<button class="link c" data-a="x">Cerrar</button>`);
+}
+async function bodegaForm(id) {
+  const b = S.bod.find(x => x.id === id) || {}, cs = await catsTop();
+  if (!cs.length) throw new Error('Primero crea una categoría (Más → Catálogos) o un producto: así se crea su categoría.');
+  const marc = id ? (b.categorias || []) : cs.map(c => c.id), exH = await extraHtml('bodegas', b.extra);
+  abrir(`<h1>${id ? 'Editar bodega' : 'Nueva bodega'}</h1><label>Nombre</label><input id="bf_n" value="${esc(b.nombre || '')}" placeholder="Ej.: Cuarto frío">
+    <label>¿Para qué es?</label><select id="bf_f">${FIN_BOD.map(f => `<option value="${f[0]}" ${(b.finalidad || 'MERCANCIA') === f[0] ? 'selected' : ''}>${f[1]}</option>`).join('')}</select>
+    <label>¿Qué categorías puede guardar?</label><p class="sub">El sistema rechaza cualquier ingreso de una categoría que no marques aquí.</p>
+    <div class="card">${cs.map(c => `<label class="li" style="cursor:pointer"><input type="checkbox" data-bc="${esc(c.id)}" ${marc.includes(c.id) ? 'checked' : ''} style="width:22px;height:22px;flex:none"><div class="t"><b style="font-size:16px;color:inherit;text-transform:none;letter-spacing:0">${esc(c.nombre)}</b></div></label>`).join('')}</div>
+    <label>Nota (opcional)</label><input id="bf_d" value="${esc(b.descripcion || '')}">${exH}
+    <button class="btn" data-a="bodsave" data-p="${esc(id)}">Guardar</button>
+    ${id ? `<button class="link c" data-a="bodestado" data-p="${esc(id)}|${b.activa === false ? '1' : '0'}">${b.activa === false ? 'Volver a activar esta bodega' : 'Desactivar esta bodega'}</button>` : ''}<button class="link c" data-a="bodegas2">Volver</button>`);
+}
+const CAT_DEF = {
+  categorias: { t: 'Categorías', sing: 'categoría', act: 'activa', f: [['nombre', 'Nombre', 'Ej.: Ingredientes'], ['descripcion', 'Descripción (opcional)', '']], tit: x => x.nombre, sub: x => x.descripcion || '' },
+  unidades: { t: 'Unidades de medida', sing: 'unidad', act: 'activa', f: [['codigo', 'Código', 'Ej.: kg'], ['nombre', 'Nombre', 'Ej.: Kilogramo']], tit: x => x.nombre, sub: x => x.codigo },
+  puntos_venta: { t: 'Puntos de venta', sing: 'punto de venta', act: 'activo', f: [['nombre', 'Nombre', 'Ej.: Caja principal'], ['bodega_id', 'Bodega de la que descuenta', '', 'bodega'], ['prefijo_doc', 'Prefijo de los documentos (opcional)', 'Ej.: GU']], tit: x => x.nombre, sub: x => (S.bod.find(b => b.id === x.bodega_id) || {}).nombre || '' },
+  proveedores: { t: 'Proveedores', sing: 'proveedor', act: 'activo', f: [['nombre', 'Nombre', ''], ['nit', 'NIT o documento (opcional)', ''], ['contacto', 'Persona de contacto (opcional)', ''], ['telefono', 'Teléfono (opcional)', ''], ['email', 'Correo (opcional)', ''], ['direccion', 'Dirección (opcional)', '']], tit: x => x.nombre, sub: x => x.telefono || x.email || '' },
+  clientes: { t: 'Clientes', sing: 'cliente', act: 'activo', f: [['nombre', 'Nombre', ''], ['nit', 'NIT o documento (opcional)', ''], ['contacto', 'Persona de contacto (opcional)', ''], ['telefono', 'Teléfono (opcional)', ''], ['email', 'Correo (opcional)', ''], ['direccion', 'Dirección (opcional)', '']], tit: x => x.nombre, sub: x => x.telefono || x.email || '' }
+};
+function catalogosMenu() {
+  abrir(`<h1>Catálogos</h1><p class="s">Las listas que usa tu negocio.</p><button class="opt" data-a="bodegas2"><b>🏬 Bodegas y sus categorías</b></button>${Object.keys(CAT_DEF).map(k => `<button class="opt" data-a="catlista" data-p="${k}"><b>${k === 'clientes' && usaForm() ? 'Clientes y pacientes' : CAT_DEF[k].t}</b></button>`).join('')}<button class="link c" data-a="x">Cerrar</button>`);
+}
+async function catLista(ent) {
+  const D = CAT_DEF[ent]; if (ent === 'puntos_venta') S.bod = await api('bodegas.listar');
+  const L = await api('maestro.listar', { entidad: ent });
+  abrir(`<h1>${D.t}</h1><div class="card">${L.map(x => `<div class="li" data-a="catedit" data-p="${ent}|${esc(x.id)}" ${x[D.act] === false ? 'style="opacity:.5"' : ''}><div class="t"><b>${esc(D.tit(x))}${x[D.act] === false ? ' (inactivo)' : ''}</b><span>${esc(D.sub(x))}</span></div><span class="tag">›</span></div>`).join('') || `<p class="sub">Aún no hay registros.</p>`}</div>
+    <button class="btn" data-a="catedit" data-p="${ent}|">＋ Nuevo (${D.sing})</button><button class="link c" data-a="catalogos">Volver</button>`);
+}
+async function catForm(ent, id) {
+  const D = CAT_DEF[ent]; if (ent === 'puntos_venta') S.bod = await api('bodegas.listar');
+  const x = id ? (await api('maestro.listar', { entidad: ent })).find(r => r.id === id) || {} : {}, exH = await extraHtml(ent, x.extra);
+  abrir(`<h1>${id ? 'Editar' : 'Nuevo'} ${D.sing}</h1>${D.f.map(f => f[3] === 'bodega' ? `<label>${f[1]}</label><select id="cf_${f[0]}">${realBods().map(b => `<option value="${esc(b.id)}" ${x[f[0]] === b.id ? 'selected' : ''}>${esc(b.nombre)}</option>`).join('')}</select>` : `<label>${f[1]}</label><input id="cf_${f[0]}" value="${esc(x[f[0]] || '')}" placeholder="${esc(f[2])}">`).join('')}
+    ${ent === 'clientes' && usaForm() ? `<label>Categoría de paciente</label><select id="cf_catpac"><option value="">Sin categoría</option>${catsPac().map(c => `<option ${x.categoria_paciente === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>` : ''}
+    ${exH}<button class="btn" data-a="catsave" data-p="${ent}|${esc(id)}">Guardar</button>
+    ${id ? `<button class="link c" data-a="catestado" data-p="${ent}|${esc(id)}|${x[D.act] === false ? '1' : '0'}">${x[D.act] === false ? 'Volver a activar' : 'Desactivar'}</button>` : ''}<button class="link c" data-a="catlista" data-p="${ent}">Volver</button>`);
+}
+const ACC_CAT = {
+  bodegas2: () => run(bodegasPantalla), bodedit: p => run(() => bodegaForm(p)), catalogos: () => catalogosMenu(),
+  bodsave: p => run(async () => {
+    const n = $('#bf_n').value.trim(); if (!n) throw new Error('Escribe el nombre de la bodega.');
+    const cats = $$('[data-bc]').filter(i => i.checked).map(i => i.dataset.bc); if (!cats.length) throw new Error('Marca al menos una categoría para esta bodega.');
+    const b = S.bod.find(x => x.id === p) || {};
+    await api('bodegas.guardar', { id: p || undefined, nombre: n, finalidad: $('#bf_f').value, descripcion: $('#bf_d').value.trim(), responsable_id: b.responsable_id || '', categorias: cats, extra: await extraLeer('bodegas') });
+    await refrescar(); await bodegasPantalla(); toast('Bodega guardada');
+  }),
+  bodestado: p => run(async () => { const [id, a] = p.split('|'); await api('bodegas.estado', { id, activo: a === '1' }); await refrescar(); await bodegasPantalla(); toast(a === '1' ? 'Bodega activada' : 'Bodega desactivada'); }),
+  catlista: p => run(() => catLista(p)), catedit: p => run(() => { const [e, id] = p.split('|'); return catForm(e, id); }),
+  catsave: p => run(async () => {
+    const [ent, id] = p.split('|'), D = CAT_DEF[ent], reg = {}; if (id) reg.id = id;
+    D.f.forEach(f => { reg[f[0]] = ($('#cf_' + f[0]).value || '').trim(); });
+    reg.extra = await extraLeer(ent); if (ent === 'clientes' && $('#cf_catpac')) reg.categoria_paciente = $('#cf_catpac').value;
+    await api('maestro.guardar', { entidad: ent, registro: reg }); await refrescar(); await catLista(ent); toast('Guardado');
+  }),
+  catestado: p => run(async () => { const [ent, id, a] = p.split('|'); await api('maestro.estado', { entidad: ent, id, activo: a === '1' }); await refrescar(); await catLista(ent); toast(a === '1' ? 'Activado' : 'Desactivado'); })
+};
+Object.assign(ACC, ACC_CAT);
+
+/* ---------- Campos propios (antes solo en la clásica) ---------- */
+const ENT_CAMPOS = { productos: 'Productos', categorias: 'Categorías', unidades: 'Unidades', proveedores: 'Proveedores', clientes: 'Clientes', puntos_venta: 'Puntos de venta', bodegas: 'Bodegas' };
+const TIPO_CAMPO = { texto: 'Texto corto', texto_largo: 'Texto largo', numero: 'Número', fecha: 'Fecha', lista: 'Lista de opciones', si_no: 'Sí / No' };
+async function camposDe(ent) { if (!S.campos) S.campos = await api('campos.listar').catch(() => []); return S.campos.filter(c => c.entidad === ent && c.activo !== false && c.tipo !== 'imagen'); }
+const parseEx = r => { try { return typeof r === 'string' ? JSON.parse(r || '{}') : (r || {}); } catch (e) { return {}; } };
+/** Casillas de los campos propios de una sección, ya con los valores guardados. */
+async function extraHtml(ent, extra) {
+  const L = await camposDe(ent), v = parseEx(extra); if (!L.length) return '';
+  return `<h3 class="sec">Datos propios de tu negocio</h3>` + L.map(c => {
+    const x = v[c.clave], id = 'ex_' + c.clave, ay = c.ayuda ? `<p class="sub">${esc(c.ayuda)}</p>` : '', et = `<label>${esc(c.etiqueta)}${c.requerido ? ' *' : ''}</label>`;
+    if (c.tipo === 'si_no') return `<div class="chk"><input type="checkbox" id="${id}" ${x === true || x === 'true' ? 'checked' : ''}><label for="${id}" style="margin:0;color:var(--tx)">${esc(c.etiqueta)}</label></div>${ay}`;
+    if (c.tipo === 'lista') return `${et}<select id="${id}"><option value="">—</option>${(c.opciones || []).map(o => `<option ${x === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>${ay}`;
+    if (c.tipo === 'texto_largo') return `${et}<textarea id="${id}" rows="3" placeholder="${esc(c.ejemplo || '')}">${esc(x || '')}</textarea>${ay}`;
+    return `${et}<input id="${id}" type="${c.tipo === 'numero' ? 'number' : c.tipo === 'fecha' ? 'date' : 'text'}" ${c.tipo === 'numero' ? 'inputmode="decimal"' : ''} value="${esc(x == null ? '' : x)}" placeholder="${esc(c.ejemplo || '')}">${ay}`;
+  }).join('');
+}
+async function extraLeer(ent) {
+  const o = {}; (await camposDe(ent)).forEach(c => { const e = $('#ex_' + c.clave); if (!e) return; o[c.clave] = c.tipo === 'si_no' ? e.checked : e.value; }); return o;
+}
+async function camposPantalla() {
+  S.campos = await api('campos.listar');
+  const L = S.campos.filter(c => ENT_CAMPOS[c.entidad]);
+  abrir(`<h1>Campos propios</h1><p class="s">Agrega a cada sección los datos que tu negocio necesita (color, talla, registro sanitario…). Aparecen en su formulario.</p>
+    ${Object.keys(ENT_CAMPOS).map(k => { const c = L.filter(x => x.entidad === k); return c.length ? `<label>${ENT_CAMPOS[k]}</label><div class="card">${c.map(x => `<div class="li" data-a="campoedit" data-p="${esc(x.id)}" ${x.activo === false ? 'style="opacity:.5"' : ''}><div class="t"><b>${esc(x.etiqueta)}</b><span>${esc(TIPO_CAMPO[x.tipo] || x.tipo)}${x.requerido ? ' · obligatorio' : ''}${x.activo === false ? ' · inactivo' : ''}</span></div><span class="tag">›</span></div>`).join('')}</div>` : ''; }).join('') || '<p class="sub">Aún no tienes campos propios.</p>'}
+    <button class="btn" data-a="campoedit" data-p="">＋ Nuevo campo</button><button class="link c" data-a="x">Cerrar</button>`);
+}
+function campoForm(id) {
+  const c = (S.campos || []).find(x => x.id === id) || {};
+  abrir(`<h1>${id ? 'Editar campo' : 'Nuevo campo'}</h1>
+    ${id ? `<p class="s">${esc(ENT_CAMPOS[c.entidad] || c.entidad)} · ${esc(TIPO_CAMPO[c.tipo] || c.tipo)} (esto no se cambia después)</p>` : `<label>¿En qué sección?</label><select id="cp_e">${Object.keys(ENT_CAMPOS).map(k => `<option value="${k}">${ENT_CAMPOS[k]}</option>`).join('')}</select>
+    <label>¿Qué tipo de dato es?</label><select id="cp_t" data-a="cptipo">${Object.keys(TIPO_CAMPO).map(k => `<option value="${k}">${TIPO_CAMPO[k]}</option>`).join('')}</select>`}
+    <label>Nombre del campo</label><input id="cp_n" value="${esc(c.etiqueta || '')}" placeholder="Ej.: Color">
+    <div id="cp_ow" style="display:${c.tipo === 'lista' ? 'block' : 'none'}"><label>Opciones (separadas por coma)</label><input id="cp_o" value="${esc((c.opciones || []).join(', '))}" placeholder="Rojo, Azul, Verde"></div>
+    <label>Ayuda (opcional)</label><input id="cp_a" value="${esc(c.ayuda || '')}" placeholder="Una frase corta que explique qué escribir">
+    <div class="chk"><input type="checkbox" id="cp_r" ${c.requerido ? 'checked' : ''}><label for="cp_r" style="margin:0;color:var(--tx)">Es obligatorio</label></div>
+    <button class="btn" data-a="campoguardar" data-p="${esc(id)}">Guardar</button>${id ? `<button class="link c" data-a="campoestado" data-p="${esc(id)}|${c.activo === false ? '1' : '0'}">${c.activo === false ? 'Volver a activar' : 'Desactivar (conserva los datos ya escritos)'}</button>` : ''}<button class="link c" data-a="campos">Volver</button>`);
+}
+
+/* ---------- Vocabulario: cada negocio con sus palabras (antes solo en la clásica) ---------- */
+/** MISMO código que la versión clásica y el backend: reemplaza los términos estándar cuidando artículos y género. */
+function vocabCrear(terminos, vocab) {
+  const mapa = {}, formas = [];
+  terminos.forEach(t => { const v = vocab[t.k]; if (!v) return; [[t.k, v.s], [t.p, v.p]].forEach(([f, dest]) => { if (!dest || (f.toLowerCase() === dest.toLowerCase() && v.g === t.g)) return; mapa[f.toLowerCase()] = { d: dest, g: v.g, gc: t.g }; formas.push(f); }); });
+  if (!formas.length) return x => x;
+  formas.sort((a, b) => b.length - a.length);
+  const rx = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const DET = 'de la|del|a la|al|la|el|los|las|unos|unas|una|un|estos|estas|este|esta|esos|esas|ese|esa|nuevos|nuevas|nuevo|nueva|ningún|ninguna|algún|alguna|otros|otras|otro|otra|todos|todas|cada';
+  const re = new RegExp('(?<![\\p{L}\\d])(?:(' + DET + ')\\s+)?(' + formas.map(rx).join('|') + ')(?![\\p{L}\\d])', 'giu');
+  const aF = { 'el': 'la', 'del': 'de la', 'al': 'a la', 'los': 'las', 'un': 'una', 'unos': 'unas', 'este': 'esta', 'estos': 'estas', 'ese': 'esa', 'esos': 'esas', 'nuevo': 'nueva', 'nuevos': 'nuevas', 'ningún': 'ninguna', 'algún': 'alguna', 'otro': 'otra', 'otros': 'otras', 'todos': 'todas' };
+  const aM = {}; Object.keys(aF).forEach(k => { aM[aF[k]] = k; });
+  const may = (o, x) => /^\p{Lu}/u.test(o) ? x.charAt(0).toUpperCase() + x.slice(1) : x;
+  return texto => String(texto).replace(re, (m, det, nombre) => {
+    const x = mapa[nombre.toLowerCase()]; if (!x) return m;
+    let d = x.d; if (nombre.length > 1 && nombre === nombre.toUpperCase() && /\p{L}/u.test(nombre)) d = d.toUpperCase(); else d = may(nombre, d);
+    if (!det) return d;
+    let dt = det; if (x.g !== x.gc) { const l = det.toLowerCase(), n = x.g === 'f' ? aF[l] : aM[l]; if (n) dt = may(det, n); }
+    return dt + ' ' + d;
+  });
+}
+let VT = x => x, VOC_ON = false;
+const VOC_TAGS = /^(LABEL|BUTTON|H[1-4]|P|SMALL|SUMMARY)$/, VOC_SEL = '[data-voc],.s,.sub,.note,.act,.opt,#toast,nav,.chk,.sec,.big';
+function vocNodo(n) {
+  if (!VOC_ON || !n) return;
+  if (n.nodeType === 3) {
+    const p = n.parentElement; if (!p || /^(SCRIPT|STYLE|TEXTAREA|INPUT|SELECT)$/.test(p.tagName) || p.closest('[data-nv]') || (p.closest('.li,#lst') && !p.closest('[data-voc]'))) return;
+    if (p.tagName === 'OPTION' ? p.value !== '' : !(VOC_TAGS.test(p.tagName) || p.closest(VOC_SEL))) return;
+    const v = VT(n.nodeValue); if (v !== n.nodeValue) n.nodeValue = v; return;
+  }
+  if (n.nodeType !== 1 || n.closest('[data-nv]')) return;
+  const w = document.createTreeWalker(n, NodeFilter.SHOW_TEXT); let t; const L = []; while ((t = w.nextNode())) L.push(t); L.forEach(vocNodo);
+}
+function armarVoc() {
+  const V = S.voc; VT = V ? vocabCrear(V.terminos, V.vocab) : (x => x); VOC_ON = !!V;
+  if (!armarVoc.ob) { armarVoc.ob = new MutationObserver(ms => { if (!VOC_ON) return; ms.forEach(m => { if (m.type === 'childList') m.addedNodes.forEach(vocNodo); }); }); armarVoc.ob.observe(document.body, { childList: true, subtree: true }); }
+  vocNodo($('#app')); vocNodo($('#toast'));
+}
+async function cargarVoc() { if (S.vocEmp !== (S.emp && S.emp.id)) { S.voc = await api('vocab.obtener').catch(() => null); S.vocEmp = S.emp && S.emp.id; S.campos = null; } armarVoc(); }
+async function vocabPantalla() {
+  S.voc = await api('vocab.obtener'); S.vocEmp = S.emp.id; const V = S.voc;
+  abrir(`<div data-nv><h1>Nombres de tu negocio</h1><p class="s">Cada negocio usa sus propias palabras. Cámbialas aquí y se aplican en las pantallas y documentos. Ya cargamos las sugeridas para tu tipo de negocio.</p>
+    ${V.terminos.map(t => { const x = V.vocab[t.k] || { s: t.k, p: t.p, g: t.g }; return `<div class="card" data-vk="${esc(t.k)}" style="padding:12px"><small class="sub">Estándar: ${esc(t.k)}</small><div class="row"><div><label>Singular</label><input data-vs value="${esc(x.s)}" maxlength="40"></div><div><label>Plural</label><input data-vp value="${esc(x.p)}" maxlength="40"></div></div><select data-vg><option value="m" ${x.g === 'm' ? 'selected' : ''}>el / un</option><option value="f" ${x.g === 'f' ? 'selected' : ''}>la / una</option></select></div>`; }).join('')}
+    <button class="btn" data-a="vocguardar">Guardar nombres</button><button class="link c" data-a="vocreset">Volver a los sugeridos</button><button class="link c" data-a="x">Cerrar</button></div>`);
+}
+const ACC_CAMPOS = {
+  campos: () => run(camposPantalla), campoedit: p => run(async () => { if (!S.campos) S.campos = await api('campos.listar'); campoForm(p); }),
+  cptipo: () => { const t = $('#cp_t'); if (t) $('#cp_ow').style.display = t.value === 'lista' ? 'block' : 'none'; },
+  campoguardar: p => run(async () => {
+    const d = { id: p || undefined, etiqueta: $('#cp_n').value.trim(), opciones: $('#cp_o') ? $('#cp_o').value : '', ayuda: $('#cp_a').value.trim(), requerido: $('#cp_r').checked };
+    if (!p) { d.entidad = $('#cp_e').value; d.tipo = $('#cp_t').value; } else { const c = S.campos.find(x => x.id === p) || {}; d.tipo = c.tipo; d.entidad = c.entidad; }
+    await api('campos.guardar', d); S.campos = null; await camposPantalla(); toast('Campo guardado');
+  }),
+  campoestado: p => run(async () => { const [id, a] = p.split('|'); await api('campos.estado', { id, activo: a === '1' }); S.campos = null; await camposPantalla(); toast(a === '1' ? 'Campo activado' : 'Campo desactivado'); }),
+  vocab: () => run(vocabPantalla),
+  vocguardar: () => run(async () => {
+    const vocab = {}; $$('[data-vk]').forEach(f => { vocab[f.dataset.vk] = { s: f.querySelector('[data-vs]').value, p: f.querySelector('[data-vp]').value, g: f.querySelector('[data-vg]').value }; });
+    S.voc = await api('vocab.guardar', { vocab }); armarVoc(); cerrar(); toast('Nombres guardados');
+  }),
+  vocreset: () => run(async () => { S.voc = await api('vocab.guardar', { restablecer: true }); armarVoc(); await vocabPantalla(); toast('Se restablecieron los nombres'); })
+};
+Object.assign(ACC, ACC_CAMPOS);
+
+/* ---------- Mi plan y pagos (antes solo en la clásica) ---------- */
+const ESTPLAN2 = { DEMO: 'Versión de prueba', PAGADA: 'Plan activo', VENCIDA: 'Vencido' };
+const MOD_VERBO = { recibir: 'compras', vender: 'ventas', mover: 'traslados', producir: 'produccion', contar: 'ajustes' };
+const modOk = m => !m || !S.plan || !S.plan.modulos || S.plan.modulos.includes(m);
+const fechaLarga = x => { const d = new Date(String(x).slice(0, 10) + 'T12:00:00'); return isNaN(d) ? '' : d.toLocaleDateString('es-CO', { day: 'numeric', month: 'long', year: 'numeric' }); };
+/** Aviso en «Hoy»: prueba por terminar o plan vencido. */
+function avisoPlan() {
+  const P = S.plan; if (!P || !adm()) return '';
+  if (P.estado === 'VENCIDA') return `<div class="note bad" data-a="plan" style="cursor:pointer"><b>${P.alguna_vez_pago ? 'Tu plan venció' : 'Tu prueba terminó'}.</b> Puedes consultar todo, pero para registrar movimientos hay que activar el plan. Toca para ver cómo.</div>`;
+  if (P.estado === 'DEMO' && P.dias <= 7) return `<div class="note" data-a="plan" style="cursor:pointer"><b>Tu prueba gratuita termina en ${P.dias} ${P.dias === 1 ? 'día' : 'días'}.</b> Toca para ver los planes.</div>`;
+  if (P.estado === 'PAGADA' && P.dias <= 5) return `<div class="note" data-a="plan" style="cursor:pointer"><b>Tu plan vence en ${P.dias} ${P.dias === 1 ? 'día' : 'días'}.</b> Toca para renovar.</div>`;
+  return '';
+}
+async function planPantalla() {
+  const [P, PL] = await Promise.all([api('plan.estado'), api('planes.listar')]); S.plan = P; S.planes = PL; S.cmp = null;
+  const pg = P.pago || {}, pend = (P.pagos || []).some(x => x.estado === 'REPORTADO'), mn = id => PL.modulos.find(m => m.id === id);
+  const tit = P.estado === 'DEMO' ? `Tu prueba gratuita termina el ${fechaLarga(P.hasta)}` : P.estado === 'PAGADA' ? `Tu plan está activo hasta el ${fechaLarga(P.hasta)}` : `${P.alguna_vez_pago ? 'Tu plan venció' : 'Tu prueba terminó'} el ${fechaLarga(P.hasta)}`;
+  abrir(`<h1>Mi plan</h1><div class="card"><b>${esc(ESTPLAN2[P.estado] || P.estado)} · ${P.dias} ${P.dias === 1 ? 'día' : 'días'}</b><p class="sub" style="margin:4px 0 0">${esc(tit)}.${P.estado === 'VENCIDA' ? ' No se borra nada: puedes consultar todo mientras tanto.' : ''}</p></div>
+    ${P.plan_nombre && P.uso ? `<p class="sub">Uso de «${esc(P.plan_nombre)}»: ${[['usuarios', 'usuarios'], ['productos', 'productos'], ['bodegas', 'bodegas'], ['pv', 'puntos de venta']].map(([k, t]) => P.limites[k] ? P.uso[k] + '/' + P.limites[k] + ' ' + t : P.uso[k] + ' ' + t).join(' · ')}</p>` : ''}
+    <h3 class="sec">Planes disponibles</h3>${PL.planes.map(x => `<div class="card" ${x.id === P.plan_id ? 'style="border:1px solid var(--gold)"' : ''}><b>${esc(x.nombre)}${x.id === P.plan_id ? ' · el tuyo' : ''}</b>${x.valor > 0 ? ` <span class="tag">${money(x.valor)} / ${x.dias} días</span>` : ''}<p class="sub" style="margin:4px 0 0">${esc(x.descripcion || '')}</p><p class="sub" style="margin:2px 0 0">${esc(x.modulos.map(m => (mn(m) || { n: m }).n.split(',')[0].split(':')[0]).join(' · ') || 'Inventario básico')}</p><p class="sub" style="margin:2px 0 0">${[['limite_usuarios', 'usuarios'], ['limite_productos', 'productos'], ['limite_bodegas', 'bodegas'], ['limite_pv', 'puntos de venta']].map(([k, t]) => x[k] ? 'hasta ' + x[k] + ' ' + t : '').filter(Boolean).join(' · ') || 'Sin límites'}</p></div>`).join('') || '<p class="sub">Aún no hay planes publicados.</p>'}
+    <h3 class="sec">Cómo pagar</h3>${pg.valor > 0 ? `<div class="card"><b>Valor a pagar: ${money(pg.valor)} ${esc(pg.moneda || 'COP')}</b><p class="sub" style="margin:4px 0 0">Cubre ${pg.dias || 30} días y se suma al tiempo que ya te quede.</p></div>` : pg.precio ? `<p class="sub"><b>${esc(pg.precio)}</b> por empresa.</p>` : ''}
+    ${pg.instrucciones ? `<p class="sub" style="white-space:pre-line">${esc(pg.instrucciones)}</p>` : `<p class="sub">Pide al proveedor del servicio los datos de pago${pg.contacto ? ': ' + esc(pg.contacto) : ''}.</p>`}
+    ${pg.url ? `<a class="btn" href="${esc(pg.url)}" target="_blank" rel="noopener" style="display:block;text-align:center;text-decoration:none">Ir a pagar</a>` : ''}
+    <h3 class="sec">Ya pagué</h3>${pend ? '<p class="sub">Tu aviso de pago está en revisión. Te activaremos en cuanto lo confirmemos.</p>' : `<p class="sub">Escribe la referencia de tu pago para que lo confirmemos.</p>
+      ${PL.planes.length ? `<label>Plan que pagas</label><select id="pg_plan">${PL.planes.map(x => `<option value="${esc(x.id)}" ${x.id === P.plan_id ? 'selected' : ''}>${esc(x.nombre)}${x.valor > 0 ? ' · ' + money(x.valor) : ''}</option>`).join('')}</select>` : ''}
+      <label>Referencia del pago</label><input id="pg_ref" placeholder="Ej.: Transferencia 123456"><label>Nota (opcional)</label><input id="pg_nota">
+      <label>Foto o PDF del comprobante (opcional)</label><input id="pg_file" type="file" accept="image/png,image/jpeg,image/webp,application/pdf" data-cmp="1"><p class="sub" id="pg_fs"></p>
+      <button class="btn" data-a="planaviso">Avisar que ya pagué</button>`}
+    ${(P.pagos || []).length ? `<h3 class="sec">Historial</h3><div class="card">${P.pagos.map(x => `<div class="li" style="cursor:default"><div class="t"><b>${x.estado === 'CONFIRMADO' ? 'Pago confirmado' : x.estado === 'REPORTADO' ? 'En revisión' : 'Rechazado'}</b><span>${esc(x.referencia)}${x.plan ? ' · ' + esc(x.plan) : ''} · ${esc(String(x.creado_en).slice(0, 10))}${x.hasta ? ' · hasta ' + esc(String(x.hasta).slice(0, 10)) : ''}</span></div></div>`).join('')}</div>` : ''}
+    <button class="link c" data-a="x">Cerrar</button>`);
+}
+const ACC_PLAN = {
+  plan: () => run(planPantalla),
+  planaviso: () => run(async () => {
+    const ref = $('#pg_ref').value.trim(); if (!ref) throw new Error('Escribe la referencia de tu pago.');
+    await api('plan.reportar', { referencia: ref, nota: $('#pg_nota').value.trim(), comprobante_id: S.cmp ? S.cmp.id : '', plan_id: ($('#pg_plan') || {}).value || '' });
+    S.cmp = null; await planPantalla(); toast('Aviso enviado. Te activaremos al confirmar el pago.');
+  })
+};
+Object.assign(ACC, ACC_PLAN);
+
+/* ---------- Administrar el servicio: empresas, pagos y planes (solo el dueño del servicio) ---------- */
+const dia10 = x => String(x || '').slice(0, 10);
+async function platMenu() {
+  const [pagos, emps] = await Promise.all([api('plataforma.pagos'), api('plataforma.empresas')]); S.platE = emps; S.platP = pagos;
+  const pend = pagos.filter(x => x.estado === 'REPORTADO');
+  abrir(`<h1>Administrar el servicio</h1><p class="s">${emps.length} ${emps.length === 1 ? 'empresa' : 'empresas'} · ${emps.filter(e => e.estado_plan === 'PAGADA').length} con plan pagado</p>
+    ${pend.length ? `<h3 class="sec">Pagos por confirmar (${pend.length})</h3><div class="card">${pend.map(x => `<div class="li" data-a="platpago" data-p="${esc(x.id)}"><div class="t"><b>${esc(x.empresa)}</b><span>${esc(x.referencia)}${x.plan ? ' · ' + esc(x.plan) : ''} · ${esc(dia10(x.creado_en))}</span></div><span class="tag">›</span></div>`).join('')}</div>` : '<p class="sub">No hay pagos por confirmar.</p>'}
+    <h3 class="sec">Empresas</h3><div class="card">${emps.map(e => `<div class="li" data-a="platemp" data-p="${esc(e.id)}" ${e.activa ? '' : 'style="opacity:.5"'}><div class="t"><b>${esc(e.nombre)}${e.activa ? '' : ' (suspendida)'}</b><span>${esc(e.estado_plan === 'DEMO' ? 'Prueba' : e.estado_plan === 'PAGADA' ? 'Pagada' : 'Vencida')} · ${e.plan_dias} d · ${esc(e.dueno_email)}${e.pago_pendiente ? ' · 💬 pago por confirmar' : ''}</span></div><span class="tag">›</span></div>`).join('') || '<p class="sub">Aún no hay empresas.</p>'}</div>
+    <button class="btn g" data-a="platplanes">Planes y precios</button><button class="link c" data-a="x">Cerrar</button>`);
+}
+function platEmp(id) {
+  const e = (S.platE || []).find(x => x.id === id); if (!e) return;
+  abrir(`<h1>${esc(e.nombre)}</h1><p class="s">${esc(e.dueno)} · ${esc(e.dueno_email)} · creada ${esc(dia10(e.creado_en))}</p><p class="sub">${e.usuarios} usuarios · ${e.productos} productos · ${e.movimientos} movimientos</p>
+    <div class="card"><b>${e.estado_plan === 'DEMO' ? 'En prueba' : e.estado_plan === 'PAGADA' ? 'Plan pagado' : 'Vencida'}</b> · ${e.plan_dias} días · hasta ${esc(dia10(e.plan_hasta))}<p class="sub" style="margin:4px 0 0">Plan: ${esc(e.plan_nombre || e.plan || 'Sin plan (todo incluido)')} · Pagado en total: ${money(e.pagado_total)}</p></div>
+    <button class="btn" data-a="platpagoreg" data-p="${esc(id)}">Registrar un pago</button>
+    <label>Dar más días de prueba</label><div class="row"><input id="pe_d" type="number" inputmode="numeric" min="1" max="365" placeholder="Días"><button class="btn g" data-a="platext" data-p="${esc(id)}">Dar días</button></div>
+    <label>Plan asignado</label><select id="pe_plan"><option value="">Sin plan (todo incluido)</option>${((S.platPl || {}).planes || []).map(x => `<option value="${esc(x.id)}" ${x.id === e.plan_id ? 'selected' : ''}>${esc(x.nombre)}${x.activo ? '' : ' (inactivo)'}</option>`).join('')}</select>
+    <button class="btn g" data-a="platasig" data-p="${esc(id)}">Guardar plan</button>
+    <button class="link c" data-a="platsusp" data-p="${esc(id)}|${e.activa ? '0' : '1'}">${e.activa ? 'Suspender esta empresa' : 'Reactivar esta empresa'}</button><button class="link c" data-a="plat">Volver</button>`);
+}
+async function platPagoForm(pagoId, empId) {
+  const x = pagoId ? (S.platP || []).find(p => p.id === pagoId) : null, eid = x ? x.empresa_id : empId, e = (S.platE || []).find(z => z.id === eid) || {};
+  if (!S.platPl) S.platPl = await api('plataforma.planes');
+  abrir(`<h1>${x ? 'Confirmar pago' : 'Registrar un pago'}</h1><p class="s">${esc(e.nombre || '')}${x ? ' · referencia ' + esc(x.referencia) : ''}</p>
+    ${x && x.nota ? `<p class="sub">Nota: ${esc(x.nota)}</p>` : ''}${x && x.comprobante ? `<button class="btn g" data-a="platcmp" data-p="${esc(x.id)}">📎 Ver comprobante</button>` : ''}
+    <label>Plan</label><select id="pp_plan"><option value="">El plan actual de la empresa</option>${S.platPl.planes.filter(p => p.activo).map(p => `<option value="${esc(p.id)}" ${x && x.plan_id === p.id ? 'selected' : ''}>${esc(p.nombre)}${p.valor > 0 ? ' · ' + money(p.valor) : ''}</option>`).join('')}</select>
+    <div class="row"><div><label>Valor recibido</label><input id="pp_v" type="number" inputmode="decimal" min="0" placeholder="Opcional"></div><div><label>Días que cubre</label><input id="pp_d" type="number" inputmode="numeric" min="1" placeholder="Los del plan"></div></div>
+    ${x ? '' : '<label>Referencia</label><input id="pp_r" placeholder="Ej.: Efectivo / Transferencia 123">'}
+    <button class="btn" data-a="platpagook" data-p="${esc(pagoId || '')}|${esc(eid)}">Confirmar pago y activar</button>
+    ${x ? `<button class="link c" data-a="platpagono" data-p="${esc(pagoId)}">Rechazar este aviso</button>` : ''}<button class="link c" data-a="plat">Volver</button>`);
+}
+async function platPlanes() {
+  S.platPl = await api('plataforma.planes'); const P = S.platPl;
+  abrir(`<h1>Planes y precios</h1><p class="s">Cada plan define qué módulos incluye, sus límites y su valor.</p><div class="card">${P.planes.map(x => `<div class="li" data-a="platplan" data-p="${esc(x.id)}" ${x.activo ? '' : 'style="opacity:.5"'}><div class="t"><b>${esc(x.nombre)}${x.activo ? '' : ' (inactivo)'}</b><span>${x.valor > 0 ? money(x.valor) + ' / ' + x.dias + ' d' : 'Sin valor'} · ${x.empresas} ${x.empresas === 1 ? 'empresa' : 'empresas'}</span></div><span class="tag">›</span></div>`).join('')}</div>
+    <button class="btn" data-a="platplan" data-p="">＋ Nuevo plan</button><button class="link c" data-a="plat">Volver</button>`);
+}
+function platPlanForm(id) {
+  const P = S.platPl, x = P.planes.find(z => z.id === id) || { nombre: '', descripcion: '', valor: 0, dias: 30, limite_usuarios: 0, limite_productos: 0, limite_bodegas: 0, limite_pv: 0, modulos: [], activo: true };
+  const n = (k, l, v) => `<div><label>${l}</label><input id="pc_${k}" type="number" inputmode="numeric" min="0" value="${esc(v)}"></div>`;
+  abrir(`<h1>${id ? 'Editar plan' : 'Nuevo plan'}</h1><label>Nombre</label><input id="pc_nombre" value="${esc(x.nombre)}" placeholder="Ej.: Profesional"><label>Descripción corta</label><input id="pc_desc" value="${esc(x.descripcion || '')}">
+    <div class="row">${n('valor', 'Valor', x.valor)}${n('dias', 'Días que cubre', x.dias)}</div><h3 class="sec">Límites (0 = sin límite)</h3>
+    <div class="row">${n('lu', 'Usuarios', x.limite_usuarios)}${n('lp', 'Productos', x.limite_productos)}</div><div class="row">${n('lb', 'Bodegas', x.limite_bodegas)}${n('lv', 'Puntos de venta', x.limite_pv)}</div>
+    <h3 class="sec">Módulos que incluye</h3>${P.modulos.map(m => `<div class="chk"><input type="checkbox" data-pmod="${esc(m.id)}" id="pm_${esc(m.id)}" ${x.modulos.includes(m.id) ? 'checked' : ''}><label for="pm_${esc(m.id)}" style="margin:0;color:var(--tx)">${esc(m.n)}</label></div>`).join('')}
+    <div class="chk"><input type="checkbox" id="pc_activo" ${x.activo ? 'checked' : ''}><label for="pc_activo" style="margin:0;color:var(--tx)">Plan activo (las empresas lo pueden elegir)</label></div>
+    <button class="btn" data-a="platplansave" data-p="${esc(id)}">Guardar plan</button><button class="link c" data-a="platplanes">Volver</button>`);
+}
+const ACC_PLAT = {
+  plat: () => run(platMenu), platemp: p => run(async () => { if (!S.platPl) S.platPl = await api('plataforma.planes'); platEmp(p); }),
+  platpago: p => run(() => platPagoForm(p, '')), platpagoreg: p => run(() => platPagoForm('', p)),
+  platpagook: p => run(async () => {
+    const [pid, eid] = p.split('|'), d = { empresa_id: eid, plan_id: $('#pp_plan').value, valor: num($('#pp_v').value), dias: num($('#pp_d').value) };
+    if (pid) d.pago_id = pid; else { d.referencia = $('#pp_r').value.trim(); if (!d.referencia) throw new Error('Escribe la referencia del pago.'); }
+    const r = await api('plataforma.pago', d); await platMenu(); toast('Pago confirmado. Activa hasta ' + dia10(r.hasta));
+  }),
+  platpagono: p => run(async () => { await api('plataforma.pago', { pago_id: p, rechazar: true }); await platMenu(); toast('Aviso rechazado'); }),
+  platcmp: p => run(async () => { const r = await api('plataforma.comprobante', { pago_id: p }), bytes = Uint8Array.from(atob(r.base64), c => c.charCodeAt(0)), u = URL.createObjectURL(new Blob([bytes], { type: r.mime })); window.open(u, '_blank'); setTimeout(() => URL.revokeObjectURL(u), 60000); }),
+  platext: p => run(async () => { const d = Math.floor(num($('#pe_d').value)); if (!(d >= 1 && d <= 365)) throw new Error('Escribe entre 1 y 365 días.'); const r = await api('plataforma.extender', { id: p, dias: d }); await platMenu(); toast('Listo: hasta ' + dia10(r.hasta)); }),
+  platasig: p => run(async () => { const e = S.platE.find(x => x.id === p); await api('plataforma.plan', { id: p, plan: e.plan, limite_usuarios: e.limite_usuarios, limite_productos: e.limite_productos, plan_id: $('#pe_plan').value }); await platMenu(); toast('Plan asignado'); }),
+  platsusp: p => run(async () => { const [id, a] = p.split('|'); await api('plataforma.estado', { id, activa: a === '1' }); await platMenu(); toast(a === '1' ? 'Empresa reactivada' : 'Empresa suspendida'); }),
+  platplanes: () => run(platPlanes), platplan: p => run(async () => { if (!S.platPl) S.platPl = await api('plataforma.planes'); platPlanForm(p); }),
+  platplansave: p => run(async () => {
+    const d = { id: p || undefined, nombre: $('#pc_nombre').value.trim(), descripcion: $('#pc_desc').value.trim(), valor: num($('#pc_valor').value), dias: num($('#pc_dias').value) || 30, limite_usuarios: num($('#pc_lu').value), limite_productos: num($('#pc_lp').value), limite_bodegas: num($('#pc_lb').value), limite_pv: num($('#pc_lv').value), modulos: $$('[data-pmod]').filter(i => i.checked).map(i => i.dataset.pmod), activo: $('#pc_activo').checked };
+    await api('plataforma.planGuardar', d); S.platPl = null; await platPlanes(); toast('Plan guardado');
+  })
+};
+Object.assign(ACC, ACC_PLAT);
+
+/* ---------- Fórmulas médicas, pacientes y dispensación (antes solo en la clásica) ---------- */
+const usaForm = () => S.cfg.usa_formulas === 'true' && modOk('formulas');
+const EST_FOR = { BORRADOR: 'Por firmar', PENDIENTE: 'Por dispensar', PARCIAL: 'Dispensada en parte', DISPENSADA: 'Dispensada', ANULADA: 'Anulada', VENCIDA: 'Vencida' };
+const catsPac = () => String(S.cfg.categorias_paciente === undefined ? 'Adulto,Niño,Adulto mayor' : S.cfg.categorias_paciente).split(',').map(x => x.trim()).filter(Boolean);
+async function formulasLista() {
+  const [F, cli] = await Promise.all([api('formulas.listar'), api('maestro.listar', { entidad: 'clientes' })]); S.form = F; S.pacs = cli;
+  const nm = id => (cli.find(c => c.id === id) || {}).nombre || '—', nec = (F.necesario || []).filter(x => !x.alcanza);
+  abrir(`<h1>Fórmulas médicas</h1><p class="s">Una fórmula no mueve inventario: se dispensa por ventas contra ella, completa o por partes.</p>
+    ${nec.length ? `<div class="note bad"><b>Para dispensar lo pendiente falta producir o comprar:</b> ${nec.map(x => esc(nomProd(x.producto_id)) + ' (hay ' + fmt(x.en_stock) + ', se necesitan ' + fmt(x.pendiente) + ')').join('; ')}.</div>` : ''}
+    <div class="card">${F.items.map(f => `<div class="li" data-a="fordet" data-p="${esc(f.id)}" ${['ANULADA', 'VENCIDA'].includes(f.estado) ? 'style="opacity:.55"' : ''}><div class="t"><b>${esc(f.numero)} · ${esc(nm(f.cliente_id))}</b><span>${esc(EST_FOR[f.estado] || f.estado)} · vigente hasta ${esc(String(f.vigente_hasta).slice(0, 10))}</span></div><span class="tag">›</span></div>`).join('') || '<p class="sub">Aún no hay fórmulas.</p>'}</div>
+    ${can('formulas_crear') ? '<button class="btn" data-a="fornueva">＋ Nueva fórmula</button>' : ''}<button class="link c" data-a="x">Cerrar</button>`);
+}
+function formulaDet(id) {
+  const f = S.form.items.find(x => x.id === id); if (!f) return; const nm = (S.pacs.find(c => c.id === f.cliente_id) || {}).nombre || '—';
+  const abierta = ['PENDIENTE', 'PARCIAL'].includes(f.estado);
+  abrir(`<h1>Fórmula ${esc(f.numero)}</h1><p class="s">${esc(nm)}${f.categoria_paciente ? ' · ' + esc(f.categoria_paciente) : ''} · ${esc(EST_FOR[f.estado] || f.estado)} · vigente hasta ${esc(String(f.vigente_hasta).slice(0, 10))}${f.medico ? ' · ' + esc(f.medico) : ''}</p>
+    <div class="card">${f.detalle.map(l => `<div class="li" style="cursor:default"><div class="t"><b>${esc(nomProd(l.producto_id))}</b><span>${[l.dosis, l.frecuencia, l.duracion].filter(Boolean).map(esc).join(' · ') || 'Sin indicaciones'}</span></div><span class="tag">${fmt(l.dispensado)} / ${fmt(l.cantidad)}</span></div>`).join('')}</div>
+    ${f.notas ? `<p class="sub">Notas: ${esc(f.notas)}</p>` : ''}
+    ${abierta && can('ventas_crear') ? `<button class="btn" data-a="fordisp" data-p="${esc(id)}">💊 Dispensar</button>` : ''}
+    ${f.estado === 'BORRADOR' && can('formulas_emitir') ? `<button class="btn" data-a="foremitir" data-p="${esc(id)}">✍️ Firmar y emitir</button>` : ''}
+    <button class="btn g" data-a="forpdf" data-p="${esc(id)}">📄 Descargar PDF</button>
+    ${!['ANULADA', 'DISPENSADA'].includes(f.estado) && (can('formulas_anular') || (f.estado === 'BORRADOR' && can('formulas_crear'))) ? `<button class="link c" data-a="foranular" data-p="${esc(id)}">Anular esta fórmula</button>` : ''}<button class="link c" data-a="formulas">Volver</button>`);
+}
+const filaFor = n => `<div class="card" data-fl="${n}" style="padding:12px"><select data-fp><option value="">Elige el producto…</option>${items().filter(p => ['PRODUCTO_TERMINADO', 'REVENTA'].includes(p.tipo)).map(p => `<option value="${esc(p.id)}">${esc(p.nombre)}</option>`).join('')}</select>
+  <div class="row"><div><label>Cantidad</label><input data-fc type="number" inputmode="decimal" min="0" placeholder="Ej.: 30"></div><div><label>Dosis</label><input data-fd placeholder="Ej.: 1 cápsula"></div></div>
+  <div class="row"><div><label>Frecuencia</label><input data-ff placeholder="Cada 8 horas"></div><div><label>Duración</label><input data-fu placeholder="10 días"></div></div></div>`;
+async function formulaNueva() {
+  const [pacs, F] = await Promise.all([api('maestro.listar', { entidad: 'clientes' }), api('formulas.listar')]); S.pacs = pacs; const act = pacs.filter(c => c.activo !== false);
+  if (!act.length) throw new Error('Primero crea al paciente (Más → Catálogos → Clientes).');
+  S.forN = 1;
+  abrir(`<h1>Nueva fórmula</h1><label>Paciente</label><select id="fo_cli">${act.map(c => `<option value="${esc(c.id)}">${esc(c.nombre)}${c.categoria_paciente ? ' (' + esc(c.categoria_paciente) + ')' : ''}</option>`).join('')}</select>
+    ${can('formulas_emitir') ? '' : `<label>Profesional que firmará</label><select id="fo_med">${(F.profesionales || []).map(m => `<option value="${esc(m.id)}">${esc(m.nombre)}${m.registro ? ' · ' + esc(m.registro) : ''}</option>`).join('')}</select>`}
+    <div class="row"><div><label>Vigencia (días)</label><input id="fo_dias" type="number" inputmode="numeric" min="1" placeholder="${esc(S.cfg.formula_vigencia_dias || 30)}"></div><div><label>Notas (opcional)</label><input id="fo_notas"></div></div>
+    <h3 class="sec">Productos</h3><div id="fo_filas">${filaFor(0)}</div><button class="link" data-a="formas">＋ Agregar otro producto</button><p class="sub">Si dejas la cantidad o las indicaciones en blanco, se usa la posología del producto para esa categoría de paciente.</p>
+    <button class="btn" data-a="forguardar">Guardar fórmula</button><button class="link c" data-a="formulas">Volver</button>`);
+}
+async function formulaDispensar(id) {
+  const f = S.form.items.find(x => x.id === id), pvs = (await api('maestro.listar', { entidad: 'puntos_venta' })).filter(x => x.activo !== false);
+  if (!pvs.length) throw new Error('Primero crea un punto de venta (Más → Catálogos → Puntos de venta).');
+  abrir(`<h1>Dispensar ${esc(f.numero)}</h1><p class="s">Se descuenta del inventario con el método de salida de tu negocio y queda anotado en la fórmula.</p>
+    <label>Punto de venta</label><select id="dp_pv">${pvs.map(x => `<option value="${esc(x.id)}">${esc(x.nombre)}</option>`).join('')}</select>
+    <div class="card">${f.detalle.filter(l => l.pendiente > 0).map(l => `<div class="li" style="cursor:default"><div class="t"><b>${esc(nomProd(l.producto_id))}</b><span>Pendiente: ${fmt(l.pendiente)}</span></div><input data-dp="${esc(l.producto_id)}" type="number" inputmode="decimal" min="0" max="${l.pendiente}" value="${l.pendiente}" style="width:90px"></div>`).join('')}</div>
+    <label>¿Cómo pagó?</label><select id="dp_medio">${[['EFECTIVO', 'Efectivo'], ['TRANSFERENCIA', 'Transferencia'], ['TARJETA', 'Tarjeta'], ['CREDITO', 'Crédito'], ['OTRO', 'Otro']].map(x => `<option value="${x[0]}">${x[1]}</option>`).join('')}</select>
+    <button class="btn" data-a="fordisp2" data-p="${esc(id)}">Dispensar y generar comprobante</button><button class="link c" data-a="fordet" data-p="${esc(id)}">Volver</button>`);
+}
+/** Posología sugerida por categoría de paciente (formulario de producto). */
+const posHtml = p => { const L = parseEx(p.posologia ? '{"a":' + p.posologia + '}' : '{}').a || []; const cats = catsPac();
+  return `<h3 class="sec">Posología sugerida (fórmulas)</h3><p class="sub">Opcional. Se usa para llenar la fórmula según la categoría del paciente.</p>${[0, 1, 2].map(i => { const x = L[i] || {}; return `<div class="card" data-ps="${i}" style="padding:12px"><select data-pc><option value="">Todas las categorías</option>${cats.map(c => `<option ${x.categoria === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select><div class="row"><div><label>Dosis</label><input data-pd value="${esc(x.dosis || '')}"></div><div><label>Frecuencia</label><input data-pf value="${esc(x.frecuencia || '')}"></div></div><div class="row"><div><label>Duración</label><input data-pu value="${esc(x.duracion || '')}"></div><div><label>Cantidad</label><input data-pq type="number" inputmode="decimal" min="0" value="${esc(x.cantidad || '')}"></div></div></div>`; }).join('')}`; };
+const posLeer = () => $$('[data-ps]').map(c => ({ categoria: c.querySelector('[data-pc]').value, dosis: c.querySelector('[data-pd]').value.trim(), frecuencia: c.querySelector('[data-pf]').value.trim(), duracion: c.querySelector('[data-pu]').value.trim(), cantidad: num(c.querySelector('[data-pq]').value) })).filter(x => x.dosis || x.frecuencia || x.duracion || x.cantidad > 0);
+const formCfgHtml = () => `<h3 class="sec">Fórmulas</h3><label>Categorías de pacientes (separadas por coma)</label><input id="cf_cats" value="${esc(catsPac().join(', '))}" placeholder="Adulto, Niño, Adulto mayor"><button class="btn g" data-a="cfgtxt2" data-p="categorias_paciente|cf_cats">Guardar categorías</button>
+  <label>Vigencia de una fórmula (días)</label><input id="cf_vig" type="number" inputmode="numeric" min="1" max="365" value="${esc(S.cfg.formula_vigencia_dias || 30)}"><button class="btn g" data-a="cfgtxt2" data-p="formula_vigencia_dias|cf_vig">Guardar vigencia</button>`;
+const ACC_FOR = {
+  formulas: () => run(formulasLista), fordet: p => run(async () => { if (!S.form) await formulasLista(); formulaDet(p); }),
+  fornueva: () => run(formulaNueva), formas: () => { $('#fo_filas').insertAdjacentHTML('beforeend', filaFor(S.forN++)); },
+  forguardar: () => run(async () => {
+    const L = $$('[data-fl]').map(c => ({ producto_id: c.querySelector('[data-fp]').value, cantidad: num(c.querySelector('[data-fc]').value), dosis: c.querySelector('[data-fd]').value.trim(), frecuencia: c.querySelector('[data-ff]').value.trim(), duracion: c.querySelector('[data-fu]').value.trim() })).filter(l => l.producto_id);
+    if (!L.length) throw new Error('Agrega al menos un producto a la fórmula.');
+    const r = await api('formulas.guardar', { cliente_id: $('#fo_cli').value, notas: $('#fo_notas').value.trim(), vigencia_dias: num($('#fo_dias').value) || undefined, medico_id: $('#fo_med') ? $('#fo_med').value : undefined, lineas: L });
+    await formulasLista(); toast(r.estado === 'BORRADOR' ? 'Borrador ' + r.numero + ' enviado al profesional para su firma' : 'Fórmula ' + r.numero + ' guardada');
+  }),
+  foremitir: p => run(async () => { await api('formulas.emitir', { id: p }); await formulasLista(); formulaDet(p); toast('Fórmula firmada y emitida'); }),
+  forpdf: p => bajarPdf('formulas.pdf', { id: p }, false),
+  foranular: p => abrir(`<h1>Anular fórmula</h1><label>Motivo</label><input id="fo_m" placeholder="Ej.: El médico cambió el tratamiento"><button class="btn" data-a="foranular2" data-p="${esc(p)}">Anular</button><button class="link c" data-a="fordet" data-p="${esc(p)}">Volver</button>`),
+  foranular2: p => run(async () => { const m = $('#fo_m').value.trim(); if (!m) throw new Error('Escribe el motivo.'); await api('formulas.anular', { id: p, motivo: m }); await formulasLista(); toast('Fórmula anulada'); }),
+  fordisp: p => run(() => formulaDispensar(p)),
+  fordisp2: p => run(async () => {
+    const L = $$('[data-dp]').map(i => ({ producto_id: i.dataset.dp, cantidad: num(i.value) })).filter(l => l.cantidad > 0); if (!L.length) throw new Error('Escribe cuánto dispensas de al menos un producto.');
+    await api('ventas.guardar', { punto_venta_id: $('#dp_pv').value, formula_id: p, medio_pago: $('#dp_medio').value, lineas: L }); S.docs = null; await refrescar(); await formulasLista(); toast('Dispensado. El comprobante quedó en Documentos.');
+  }),
+  cfgtxt2: p => run(async () => { const [k, id] = p.split('|'); await api('config.guardar', { clave: k, valor: $('#' + id).value.trim() }); S.cfg = await api('config.listar'); toast('Guardado'); })
+};
+Object.assign(ACC, ACC_FOR);
+
+/* ---------- Logo de la empresa y avisos (antes solo en la clásica) ---------- */
+function logoComprimir(file) {
+  return new Promise((ok, ko) => {
+    const img = new Image(), u = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(u);
+      const dibuja = (max, mime, q) => { const k = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k)); const g = c.getContext('2d'); if (mime === 'image/jpeg') { g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); } g.drawImage(img, 0, 0, c.width, c.height); return c.toDataURL(mime, q); };
+      for (const [m, mime, q] of [[256, 'image/png'], [192, 'image/png'], [256, 'image/jpeg', .82], [192, 'image/jpeg', .7], [128, 'image/jpeg', .7]]) { const d = dibuja(m, mime, q); if (d.length <= 44000) return ok(d); }
+      ko(new Error('El logo es muy pesado. Prueba con una imagen más simple o más pequeña.'));
+    };
+    img.onerror = () => ko(new Error('No se pudo leer la imagen. Usa un archivo PNG o JPG.'));
+    img.src = u;
+  });
+}
+const logoHtml = () => adm() ? `<h2>Logo de tu negocio</h2><p class="sub">Aparece junto al nombre en la app y en tus documentos. Usa una imagen cuadrada o apaisada (PNG o JPG).</p>
+  <div class="row" style="align-items:center">${S.hoy && S.hoy.logo ? `<img src="${esc(S.hoy.logo)}" alt="Logo" style="max-height:56px;max-width:120px;border-radius:8px;background:#fff;padding:4px">` : '<span class="sub">Aún no has subido un logo.</span>'}<label class="btn g" style="cursor:pointer;margin:0;text-align:center">${S.hoy && S.hoy.logo ? 'Cambiar' : 'Subir logo'}<input type="file" accept="image/png,image/jpeg,image/webp" data-logo="1" hidden></label></div>${S.hoy && S.hoy.logo ? '<button class="link c" data-a="logoquitar">Quitar logo</button>' : ''}` : '';
+async function avisosPantalla() {
+  const [N, pref] = await Promise.all([api('notif.listar', { empresa_id: S.emp.id }), api('notif.preferencias', {})]); S.notifN = N;
+  abrir(`<h1>Avisos</h1><p class="s">${N.sin_leer ? N.sin_leer + ' sin leer' : 'Estás al día'}</p><div class="card">${N.items.map(n => `<div class="li" data-a="avisoleer" data-p="${esc(n.id)}" ${n.leida ? 'style="opacity:.6"' : ''}><div class="t"><b>${n.leida ? '' : '● '}${esc(n.titulo)}</b><span>${esc(n.mensaje || '')} · ${esc(String(n.creada_en).slice(0, 10))}</span></div></div>`).join('') || '<p class="sub">Aún no tienes avisos.</p>'}</div>
+    ${N.sin_leer ? '<button class="btn g" data-a="avisotodos">Marcar todo como leído</button>' : ''}
+    <div class="chk"><input type="checkbox" id="av_correo" data-a="avisocorreo" ${pref.correo ? 'checked' : ''}><label for="av_correo" style="margin:0;color:var(--tx)">Recibir por correo lo que requiere mi acción</label></div><button class="link c" data-a="x">Cerrar</button>`);
+}
+const ACC_AVISOS = {
+  avisos: () => run(avisosPantalla),
+  avisoleer: p => run(async () => { await api('notif.leer', { empresa_id: S.emp.id, id: p }); await avisosPantalla(); }),
+  avisotodos: () => run(async () => { await api('notif.leer', { empresa_id: S.emp.id, todas: true }); await avisosPantalla(); }),
+  avisocorreo: () => run(async () => { const r = await api('notif.preferencias', { correo: $('#av_correo').checked }); toast(r.correo ? 'Recibirás por correo lo que requiere tu acción' : 'Solo verás los avisos en la app'); }),
+  logoquitar: () => run(async () => { await api('logo.guardar', { imagen: '' }); S.hoy.logo = ''; render(); negocioPantalla(); toast('Logo quitado'); })
+};
+Object.assign(ACC, ACC_AVISOS);
+document.addEventListener('change', e => {
+  const f = e.target; if (!f.dataset || !f.dataset.logo || !f.files || !f.files[0]) return;
+  run(async () => { const img = await logoComprimir(f.files[0]), r = await api('logo.guardar', { imagen: img }); if (S.hoy) S.hoy.logo = r.logo; render(); negocioPantalla(); toast('Logo guardado'); });
+});
+
+
+
+document.addEventListener('change', e => {
+  const f = e.target; if (!f.dataset || !f.dataset.cmp || !f.files || !f.files[0]) return; const file = f.files[0];
+  run(async () => {
+    if (file.size > 3 * 1024 * 1024) { f.value = ''; throw new Error('El comprobante debe pesar menos de 3 MB.'); }
+    const b64 = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = () => no(new Error('No se pudo leer el archivo.')); r.readAsDataURL(file); });
+    const r = await api('plan.comprobante', { nombre: file.name, mime: file.type, base64: b64 }); S.cmp = { id: r.id, nombre: file.name }; $('#pg_fs').textContent = '📎 ' + file.name + ' adjunto';
+  });
+});
+
+
+
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-a]'); if (!t) return; const a = t.dataset.a, f = ACC[a]; if (!f) return;
   if (a === 'fondo' && e.target !== t) return;
@@ -650,6 +1068,7 @@ document.addEventListener('input', e => {
   else if (t.dataset && t.dataset.pr) { const [i, k] = t.dataset.pr.split('|'); S.pr.vals[Number(i)][k] = k === 'cantidad' ? num(t.value) : t.value; }
 });
 document.addEventListener('change', e => {
+  if (e.target.id === 'cp_t') { ACC.cptipo(); return; }
   const t = e.target;
   if (t.classList && t.classList.contains('on_')) { run(async () => { const k = t.dataset.o; try { await api('config.guardar', { clave: k, valor: t.checked ? 'true' : 'false' }); if (k === 'usa_vencimientos' && t.checked) await api('config.guardar', { clave: 'usa_lotes', valor: 'true' }); S.cfg = await api('config.listar'); negocioPantalla(); toast('Guardado'); render(); abrirNeg(); } catch (x) { t.checked = !t.checked; throw x; } }); return; }
   if (t.id === 'pf_v' && $('#pf_sv')) $('#pf_sv').style.display = t.checked ? 'block' : 'none';
