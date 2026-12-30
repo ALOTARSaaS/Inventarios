@@ -567,7 +567,7 @@ function vMas() {
     ['Mis listas', [['catalogos', '📚', 'Catálogos', 'Bodegas y sus categorías, unidades, puntos de venta, proveedores, clientes']]],
     ['Mi negocio', [['negocio', '⚙️', 'Mi negocio', adm() ? 'Cómo trabajas, logo y fórmulas' : 'Tu rol y tu negocio'], adm() ? ['equipo', '👥', 'Equipo', 'Personas que entran a tu negocio'] : null, adm() ? ['roles', '🛡️', 'Roles y permisos', 'Qué puede hacer cada rol'] : null,
       adm() ? ['campos', '🧩', 'Campos propios', 'Datos extra en productos, clientes, bodegas…'] : null, adm() ? ['vocab', '🗣️', 'Nombres de tu negocio', 'Cómo llamas a producto, bodega, cliente…'] : null]],
-    ['Cuenta y plan', [adm() ? ['plan', '💳', 'Mi plan y pagos', 'Tu prueba o plan, cómo pagar y avisar el pago'] : null, S.sup ? ['plat', '🛠️', 'Administrar el servicio', 'Empresas, pagos por confirmar y planes'] : null,
+    ['Cuenta y plan', [adm() ? ['vaciar', '🧹', 'Vaciar datos de prueba', 'Limpia movimientos (o todo) de esta empresa'] : null, adm() ? ['plan', '💳', 'Mi plan y pagos', 'Tu prueba o plan, cómo pagar y avisar el pago'] : null, S.sup ? ['plat', '🛠️', 'Administrar el servicio', 'Empresas, pagos por confirmar y planes'] : null,
       adm() ? ['clasica', '🧰', 'Más opciones', 'Funciones avanzadas (versión clásica)'] : null]]
   ].map(g => [g[0], g[1].filter(Boolean)]).filter(g => g[1].length);
   const li = x => `<div class="li" data-a="mas" data-p="${x[0]}"><span style="font-size:24px">${x[1]}</span><div class="t"><b>${x[2]}</b><span>${x[3]}</span></div><span class="tag">›</span></div>`;
@@ -634,7 +634,7 @@ const ACC = {
     if (p === 'reportes') abrir(`<h1>Reportes</h1><p class="s">Se generan al momento en PDF.</p>${REPS.map(r => `<button class="opt" data-a="rep" data-p="${r[0]}"><b>${r[1]} ${r[2]}</b></button>`).join('')}<button class="link c" data-a="x">Cerrar</button>`);
     else if (p === 'bodegas') await bodegasPantalla();
     else if (p === 'catalogos') catalogosMenu();
-    else if (p === 'campos' || p === 'vocab' || p === 'plan' || p === 'plat' || p === 'formulas' || p === 'avisos' || ['compras', 'produccion', 'traslados', 'ajustes', 'kardex', 'empacar', 'pedidos'].includes(p)) await ACC[p]();
+    else if (p === 'campos' || p === 'vocab' || p === 'plan' || p === 'vaciar' || p === 'plat' || p === 'formulas' || p === 'avisos' || ['compras', 'produccion', 'traslados', 'ajustes', 'kardex', 'empacar', 'pedidos'].includes(p)) await ACC[p]();
     else if (p === 'ini') flujo('inicial');
     else if (['pendientes', 'dev', 'equipo', 'roles'].includes(p)) await ACC_ADMIN[p]();
     else if (p === 'cierreini') cierreIni();
@@ -758,10 +758,24 @@ const ACC_DEL = {
     try { await api(k === 'bodegas' ? 'bodegas.eliminar' : k === 'campos' ? 'campos.eliminar' : 'maestro.eliminar', k === 'bodegas' || k === 'campos' ? { id } : { entidad: k, id }); }
     catch (err) {
       const puede = k !== 'campos';
-      abrir(`<h1>No se puede eliminar</h1><p class="s">${esc(err.message)}</p>${puede ? `<button class="btn" data-a="desact" data-p="${k}|${esc(id)}">Desactivar «${esc(n)}» en su lugar</button>` : ''}<button class="link c" data-a="x">Entendido</button>`); return;
+      abrir(`<h1>No se puede eliminar</h1><p class="s">${esc(err.message)}</p>${puede ? `<button class="btn" data-a="desact" data-p="${k}|${esc(id)}">Desactivar «${esc(n)}» en su lugar</button>` : ''}${k === 'productos' && adm() ? `<button class="btn g" style="color:var(--bad)" data-a="etotal" data-p="${esc(id)}|${esc(String(n).replace(/\|/g, '/'))}">🗑 Borrar el producto con todo su historial…</button>` : ''}<button class="link c" data-a="x">Entendido</button>`); return;
     }
     cerrar(); await volverDe(k); toast('Eliminado');
   }),
+  vaciar: () => abrir(`<h1>🧹 Vaciar datos de prueba</h1><div class="note bad"><b>No se puede deshacer.</b> Úsalo para dejar la empresa limpia después de probar.</div>
+      <button class="opt" data-a="vaciar2" data-p="MOVIMIENTOS"><b>Borrar solo los movimientos</b><span>Compras, ventas, producción, traslados, ajustes, pedidos, documentos, stock y lotes. Conserva productos, recetas, bodegas, clientes, proveedores y usuarios. La numeración vuelve a 1.</span></button>
+      <button class="opt" data-a="vaciar2" data-p="TODO"><b>Borrar todo, incluso los productos</b><span>Lo anterior y además los productos y sus recetas. Conserva bodegas, categorías, clientes, proveedores y usuarios.</span></button><button class="link c" data-a="x">Cancelar</button>`),
+  vaciar2: p => run(async () => { const r = (await api('empresa.vaciar', { modo: p, simular: true })).borraria, NOM = { Movimientos: 'movimientos', Stock: 'existencias', Lotes: 'lotes', Documentos: 'documentos', Ventas: 'ventas', Ordenes_Compra: 'compras', Ordenes_Produccion: 'órdenes de producción', Solicitudes_Materiales: 'solicitudes de materiales', Traslados: 'traslados', Ajustes: 'ajustes', Pedidos: 'pedidos', Formulas: 'fórmulas', Recetas: 'recetas', Productos: 'productos' };
+    abrir(`<h1>Se borrará:</h1><div class="card">${Object.keys(NOM).filter(k => r[k] > 0).map(k => `<div class="li" style="cursor:default"><div class="t"><b>${NOM[k]}</b></div><b>${r[k]}</b></div>`).join('') || '<p class="sub">No hay nada que borrar.</p>'}</div>
+      <label>Para confirmar, escribe el nombre exacto de la empresa</label><input id="vc_n" placeholder="${esc(S.emp.nombre || '')}" autocomplete="off"><button class="btn" style="background:var(--bad);color:#fff" data-a="vaciar3" data-p="${p}">Vaciar definitivamente</button><button class="link c" data-a="x">Cancelar</button>`); }),
+  vaciar3: p => run(async () => { await api('empresa.vaciar', { modo: p, confirmar: $('#vc_n').value }); cerrar(); await refrescar(); toast('Listo: datos de prueba borrados'); }),
+  etotal: p => run(async () => { const [id, n] = p.split('|'); const r = await api('productos.eliminar_total', { id, simular: true }), b = r.borraria;
+    const L = [['movimientos', 'movimientos de inventario'], ['documentos', 'documentos'], ['ventas', 'ventas'], ['compras', 'compras'], ['produccion', 'órdenes de producción'], ['traslados', 'traslados'], ['ajustes', 'ajustes'], ['pedidos', 'pedidos'], ['formulas', 'fórmulas'], ['lotes', 'lotes'], ['stock', 'registros de existencias'], ['recetas', 'recetas']].filter(x => b[x[0]] > 0);
+    abrir(`<h1>Borrar todo de «${esc(n)}»</h1><div class="note bad"><b>Esto no se puede deshacer.</b> Cambia el historial: kardex, saldos, documentos y trazabilidad.</div>
+      <p class="s">Se borrará el producto y:</p><div class="card">${L.map(x => `<div class="li" style="cursor:default"><div class="t"><b>${esc(x[1])}</b></div><b>${b[x[0]]}</b></div>`).join('') || '<p class="sub">No tiene historial.</p>'}</div>
+      <p class="sub">Las ventas, compras, pedidos y traslados que incluyan otros productos se conservan sin este (con los totales recalculados). Los documentos que se quedan sin líneas se eliminan.</p>
+      <label>Para confirmar, escribe el nombre exacto del producto</label><input id="et_n" placeholder="${esc(n)}" autocomplete="off"><button class="btn" style="background:var(--bad);color:#fff" data-a="etotal2" data-p="${esc(id)}">Borrar todo definitivamente</button><button class="link c" data-a="x">Cancelar</button>`); }),
+  etotal2: p => run(async () => { const r = await api('productos.eliminar_total', { id: p, confirmar: $('#et_n').value }); cerrar(); await volverDe('productos'); toast('Borrado «' + r.producto + '» con todo su historial'); }),
   desact: p => run(async () => { const [k, id] = p.split('|'); await api(k === 'bodegas' ? 'bodegas.estado' : 'maestro.estado', k === 'bodegas' ? { id, activo: false } : { entidad: k, id, activo: false }); cerrar(); await volverDe(k); toast('Desactivado. Lo puedes volver a activar cuando quieras.'); }),
   prodestado: p => run(async () => { const [id, a] = p.split('|'); await api('maestro.estado', { entidad: 'productos', id, activo: a === '1' }); cerrar(); await refrescar(); toast(a === '1' ? 'Producto activado' : 'Producto desactivado'); }),
   prodinact: () => run(async () => {
