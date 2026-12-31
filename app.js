@@ -96,7 +96,7 @@ function cerrar() { S.sheet = null; const sh = $('#sh'); if (sh) sh.innerHTML = 
 const vSetup = () => `<main class="center"><img src="alotar-marca.png" alt=""><h1>Conecta tu servidor</h1><p class="s">Pega la dirección (URL) de tu servidor de Apps Script.</p><input id="url" placeholder="https://script.google.com/macros/s/…/exec" inputmode="url" autocapitalize="none"><button class="btn" data-a="url">Guardar</button></main>`;
 const vAuth = () => `<main class="center"><img src="alotar-marca.png" alt=""><h1>${S.modo === 'login' ? 'Entra a tu negocio' : 'Crea tu cuenta'}</h1><p class="s">${S.modo === 'login' ? 'Con tu correo y contraseña.' : 'Solo te toma un minuto.'}</p>
   ${S.modo === 'login' ? '' : '<label>Tu nombre</label><input id="a_nombre" autocomplete="name">'}<label>Correo</label><input id="a_email" type="email" autocomplete="email" autocapitalize="none"><label>Contraseña</label><input id="a_clave" type="password" autocomplete="${S.modo === 'login' ? 'current-password' : 'new-password'}" placeholder="${S.modo === 'login' ? '' : 'Mínimo 8 caracteres'}">
-  <button class="btn" data-a="${S.modo === 'login' ? 'login' : 'registro'}">${S.modo === 'login' ? 'Entrar' : 'Crear cuenta'}</button><button class="link c" data-a="modo">${S.modo === 'login' ? 'No tengo cuenta' : 'Ya tengo cuenta'}</button><button class="link c" data-a="cambiarurl">Cambiar servidor</button></main>`;
+  <button class="btn" data-a="${S.modo === 'login' ? 'login' : 'registro'}">${S.modo === 'login' ? 'Entrar' : 'Crear cuenta'}</button><button class="link c" data-a="modo">${S.modo === 'login' ? 'No tengo cuenta' : 'Ya tengo cuenta'}</button>${S.modo === 'login' ? '<button class="link c" data-a="olvide">Olvidé mi contraseña</button>' : ''}<button class="link c" data-a="cambiarurl">Cambiar servidor</button></main>`;
 function vEmpresas() {
   return `<main class="center"><img src="alotar-marca.png" alt=""><h1>Tus negocios</h1><p class="s">Hola, ${esc(S.usuario.nombre)}</p>
   ${S.empresas.map(e => `<button class="opt" data-a="empresa" data-p="${esc(e.id)}"><b>${esc(e.nombre)}</b><span>${esc(e.rol === 'ADMIN' ? 'Administrador' : e.rol_nombre || 'Miembro')}</span></button>`).join('')}
@@ -293,7 +293,7 @@ const ACC_ADMIN = {
   rolguardar: async () => { const perms = $$('.rp').filter(c => c.checked).map(c => c.value), n = $('#rl_n').value.trim(); await api('roles.guardar', { id: S.rl.cur || undefined, nombre: n, descripcion: $('#rl_d').value.trim(), permisos: perms }); await rolesPantalla(); toast('Rol guardado'); },
   roleliminar: async () => { await api('roles.eliminar', { id: S.rl.cur }); await rolesPantalla(); toast('Rol eliminado'); }
 };
-const QUE_ES = [['REVENTA', '🛒', 'Lo compro y lo vendo', 'Mercancía de reventa'], ['PRODUCTO_TERMINADO', '🍞', 'Lo fabrico yo', 'Producto terminado'], ['MATERIA_PRIMA', '🧂', 'Es un ingrediente', 'Entra en lo que fabrico'], ['INSUMO', '📦', 'Es un insumo', 'Empaques, limpieza, herramientas']];
+const QUE_ES = [['REVENTA', '🛒', 'Lo compro y lo vendo', 'Mercancía de reventa'], ['PRODUCTO_TERMINADO', '🍞', 'Lo fabrico yo', 'Producto terminado, listo para vender'], ['GRANEL', '🥣', 'Lo fabrico a granel', 'Se envasa o empaca después (ej.: litros por empacar)'], ['MATERIA_PRIMA', '🧂', 'Es un ingrediente', 'Entra en lo que fabrico'], ['INSUMO', '📦', 'Es un insumo', 'Material de empaque, limpieza, herramientas']];
 const NOMCAT = { INSUMO: 'Insumos', MATERIA_PRIMA: 'Ingredientes', PRODUCTO_TERMINADO: 'Producto terminado', REVENTA: 'Mercancía' };
 function queEs() {
   const op = QUE_ES.filter(x => usaProd() || x[0] === 'REVENTA' || x[0] === 'INSUMO');
@@ -326,7 +326,7 @@ async function guardarProd() {
   let reg = {};
   if (id) reg = (await api('maestro.listar', { entidad: 'productos' })).find(x => x.id === id) || {};
   else {
-    let cats = await api('maestro.listar', { entidad: 'categorias' }), cat = cats.find(c => c.activa !== false && !c.padre_id && (!c.tipos || String(c.tipos).split(',').includes(tipo)));
+    let cats = await api('maestro.listar', { entidad: 'categorias' }), cat = (() => { const L = cats.filter(c => c.activa !== false && !c.padre_id && (!c.tipos || String(c.tipos).split(',').includes(tipo))), g = !!($('#pf_g') && $('#pf_g').checked); return (tipo === 'PRODUCTO_TERMINADO' ? L.find(c => /granel/i.test(c.nombre) === g) : tipo === 'INSUMO' ? L.find(c => /empaque/i.test(c.nombre)) : null) || L[0]; })();
     if (!cat) { const r = await api('maestro.guardar', { entidad: 'categorias', registro: { nombre: NOMCAT[tipo], tipos: tipo, padre_id: '', descripcion: '', extra: {} } }); cat = { id: r.id }; }
     reg = { tipo, categoria_id: cat.id, sku: skuNuevo(n) };
   }
@@ -568,10 +568,10 @@ function vMas() {
     ['Operaciones', [can('compras_ver') && modOk('compras') ? ['compras', '🛒', 'Compras', 'Pedir, aprobar y recibir mercancía'] : null, can('prod_ver') && usaProd() && modOk('produccion') ? ['produccion', '🏭', 'Producción', 'Órdenes, materiales y cierre'] : null,
       can('tras_ver') && modOk('traslados') ? ['traslados', '🚚', 'Traslados', 'Entre bodegas, con su estado'] : null, can('prod_crear') && usaProd() && modOk('produccion') && items().some(p => p.granel) ? ['empacar', '📦', 'Empacar', 'Envasar el granel y alistar'] : null, can('ped_ver') && modOk('ventas') ? ['pedidos', '🧾', 'Pedidos', 'Pedir, alistar con lotes y entregar'] : null, can('aj_ver') ? ['ajustes', '⚖️', 'Ajustes', 'Merma, daño, sobrante y conteo'] : null, can('inv_ver') ? ['kardex', '🔎', 'Kardex y trazabilidad', 'Historial por producto y lote'] : null]],
     ['Inventario inicial', [can('inv_inicial') && bodsIni().length ? ['ini', '📋', 'Cargar stock inicial', 'Lo que ya tienes en cada bodega'] : null, adm() && bodsIni().length ? ['cierreini', '🔒', 'Cerrar inventario inicial', 'Bodega por bodega, cuando termines de cargar'] : null]],
-    ['Mis listas', [['catalogos', '📚', 'Catálogos', 'Bodegas y sus categorías, unidades, puntos de venta, proveedores, clientes']]],
+    ['Mis listas', [can('productos_editar') || can('inv_ver') ? ['datos', '📥', 'Importar y exportar', 'Pasa tus productos desde Excel o descarga tus datos'] : null, ['catalogos', '📚', 'Catálogos', 'Bodegas y sus categorías, unidades, puntos de venta, proveedores, clientes']]],
     ['Mi negocio', [['negocio', '⚙️', 'Mi negocio', adm() ? 'Cómo trabajas, logo y fórmulas' : 'Tu rol y tu negocio'], adm() ? ['equipo', '👥', 'Equipo', 'Personas que entran a tu negocio'] : null, adm() ? ['roles', '🛡️', 'Roles y permisos', 'Qué puede hacer cada rol'] : null,
       adm() ? ['campos', '🧩', 'Campos propios', 'Datos extra en productos, clientes, bodegas…'] : null, adm() ? ['vocab', '🗣️', 'Nombres de tu negocio', 'Cómo llamas a producto, bodega, cliente…'] : null]],
-    ['Cuenta y plan', [adm() ? ['vaciar', '🧹', 'Vaciar datos de prueba', 'Limpia movimientos (o todo) de esta empresa'] : null, adm() ? ['plan', '💳', 'Mi plan y pagos', 'Tu prueba o plan, cómo pagar y avisar el pago'] : null, S.sup ? ['plat', '🛠️', 'Administrar el servicio', 'Empresas, pagos por confirmar y planes'] : null,
+    ['Cuenta y plan', [['clave', '🔑', 'Cambiar mi contraseña', 'Cada tanto es buena idea renovarla'], adm() ? ['vaciar', '🧹', 'Vaciar datos de prueba', 'Limpia movimientos (o todo) de esta empresa'] : null, adm() ? ['plan', '💳', 'Mi plan y pagos', 'Tu prueba o plan, cómo pagar y avisar el pago'] : null, S.sup ? ['plat', '🛠️', 'Administrar el servicio', 'Empresas, pagos por confirmar y planes'] : null,
       adm() ? ['clasica', '🧰', 'Más opciones', 'Funciones avanzadas (versión clásica)'] : null]]
   ].map(g => [g[0], g[1].filter(Boolean)]).filter(g => g[1].length);
   const li = x => `<div class="li" data-a="mas" data-p="${x[0]}"><span style="font-size:24px">${x[1]}</span><div class="t"><b>${x[2]}</b><span>${x[3]}</span></div><span class="tag">›</span></div>`;
@@ -603,7 +603,7 @@ const ACC = {
   },
   tab: p => { S.tab = p; S.fl = null; S.q = ''; cerrar(); render(); if (p === 'hoy' || p === 'inv') run(() => refrescar()); }, hacer: () => hacer(),
   verbo: p => { const [k, pre] = p.split('|'); if (k === 'empacar') return run(empacarPantalla); flujo(k, pre); },
-  filtro: p => { S.filtro = p; $('#m').innerHTML = vInv(); }, detalle: p => detalle(p), nuevoprod: () => { if (S.fl) S.pend = true; queEs(); }, nuevoprod2: p => formProd(p),
+  filtro: p => { S.filtro = p; $('#m').innerHTML = vInv(); }, detalle: p => detalle(p), nuevoprod: () => { if (S.fl) S.pend = true; queEs(); }, nuevoprod2: async p => { const g = p === 'GRANEL'; await formProd(g ? 'PRODUCTO_TERMINADO' : p); if (g && $('#pf_g')) $('#pf_g').checked = true; },
   editarprod: p => formProd('', p), guardarprod: () => guardarProd(), receta: p => formReceta(p), rcmas: () => { S.rc.filas.push({}); pintaReceta(prod(S.rc.id)); },
   rcquitar: p => { S.rc.filas.splice(Number(p), 1); pintaReceta(prod(S.rc.id)); }, rcguardar: () => guardarReceta(),
   escbar: () => escanear(v => { $('#pf_b').value = v; }), genbar: () => { $('#pf_b').value = codigoPropio(); toast('Código propio generado: imprime la etiqueta y pégala en el producto.'); },
@@ -638,6 +638,8 @@ const ACC = {
     if (p === 'reportes') abrir(`<h1>Reportes</h1><p class="s">Se generan al momento en PDF.</p>${REPS.map(r => `<button class="opt" data-a="rep" data-p="${r[0]}"><b>${r[1]} ${r[2]}</b></button>`).join('')}<button class="link c" data-a="x">Cerrar</button>`);
     else if (p === 'bodegas') await bodegasPantalla();
     else if (p === 'catalogos') catalogosMenu();
+    else if (p === 'datos') await datosPantalla();
+    else if (p === 'clave') ACC.clavecambiar();
     else if (p === 'campos' || p === 'vocab' || p === 'plan' || p === 'vaciar' || p === 'plat' || p === 'formulas' || p === 'avisos' || ['compras', 'produccion', 'traslados', 'ajustes', 'kardex', 'empacar', 'pedidos'].includes(p)) await ACC[p]();
     else if (p === 'ini') flujo('inicial');
     else if (['pendientes', 'dev', 'equipo', 'roles'].includes(p)) await ACC_ADMIN[p]();
@@ -1463,5 +1465,90 @@ async function arrancar() {
   if (S.api && S.token && S.emp) { try { S.perm = adm() ? [] : await api('permisos.mios').catch(() => []); if (!adm()) { const rm = await api('roles.mio').catch(() => null); if (rm) S.emp.rol_nombre = rm.nombre; } await refrescar(true); } catch (e) { toast(e.message, true); render(); } }
   else if (S.api && S.token) { try { await cargarEmpresas(); } catch (e) { render(); } }
 }
+
+
+/* ===== Contraseña: recuperar por correo y cambiar ===== */
+const ACC_CLAVE = {
+  olvide: () => { const e = ($('#a_email') && $('#a_email').value.trim()) || ''; abrir(`<h1>Recupera tu contraseña</h1><p class="s">Te enviamos un código de 6 cifras a tu correo.</p><label>Correo</label><input id="ol_e" type="email" value="${esc(e)}" autocapitalize="none" autocomplete="email"><button class="btn" data-a="olvide2">Enviarme el código</button><button class="link c" data-a="x">Cancelar</button>`); },
+  olvide2: async () => { const e = $('#ol_e').value.trim(); if (!e) throw new Error('Escribe tu correo.'); await api('auth.olvide', { email: e });
+    abrir(`<h1>Revisa tu correo</h1><p class="s">Si <b>${esc(e)}</b> tiene cuenta, te llegó un código (mira también en spam). Vale 15 minutos.</p><input type="hidden" id="ol_e2" value="${esc(e)}"><label>Código de 6 cifras</label><input id="ol_c" inputmode="numeric" maxlength="6" autocomplete="one-time-code"><label>Nueva contraseña (mínimo 8 caracteres)</label><input id="ol_k" type="password" autocomplete="new-password"><button class="btn" data-a="olvide3">Cambiar y entrar</button><button class="link c" data-a="olvide">Pedir otro código</button>`); },
+  olvide3: async () => { const c = $('#ol_c').value.trim(), k = $('#ol_k').value; if (!/^\d{6}$/.test(c)) throw new Error('El código tiene 6 cifras.'); if (k.length < 8) throw new Error('La contraseña debe tener al menos 8 caracteres.');
+    const r = await api('auth.restablecer', { email: $('#ol_e2').value, codigo: c, clave: k }); cerrar(); await iniciar(r); toast('Contraseña cambiada'); },
+  clavecambiar: () => abrir(`<h1>Cambiar mi contraseña</h1><label>Contraseña actual</label><input id="cc_a" type="password" autocomplete="current-password"><label>Nueva contraseña (mínimo 8 caracteres)</label><input id="cc_n" type="password" autocomplete="new-password"><button class="btn" data-a="clavecambiar2">Cambiar</button><button class="link c" data-a="x">Cancelar</button>`),
+  clavecambiar2: async () => { const a = $('#cc_a').value, n = $('#cc_n').value; if (!a) throw new Error('Escribe tu contraseña actual.'); if (n.length < 8) throw new Error('La nueva contraseña debe tener al menos 8 caracteres.'); await api('auth.cambiarClave', { clave_actual: a, clave: n }); cerrar(); toast('Contraseña cambiada'); }
+};
+Object.assign(ACC, ACC_CLAVE);
+/* ===== Importar y exportar (CSV que abre Excel) ===== */
+const CSV_COLS = [['nombre', 'Nombre'], ['tipo', 'Tipo'], ['categoria', 'Categoría'], ['unidad', 'Unidad'], ['sku', 'SKU'], ['codigo_barras', 'Código de barras'], ['precio', 'Precio de venta'], ['costo', 'Costo'], ['stock_minimo', 'Stock mínimo'], ['stock_inicial', 'Cantidad inicial']];
+/** Convierte filas a CSV con «;» (el separador que Excel en español abre bien) y BOM para las tildes. */
+function csvTexto(cab, filas) {
+  const c = v => { const t = String(v == null ? '' : v); return /[;"\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
+  return '\ufeff' + [cab].concat(filas).map(f => f.map(c).join(';')).join('\r\n');
+}
+/** Lee un CSV (detecta ; , o tabulador; respeta comillas). Devuelve filas de texto. */
+function csvLeer(txt) {
+  txt = String(txt || '').replace(/^\ufeff/, ''); const l1 = txt.split(/\r?\n/)[0] || '';
+  const sep = [';', '\t', ','].map(d => [d, l1.split(d).length]).sort((a, b) => b[1] - a[1])[0][0], R = []; let f = [], c = '', q = false;
+  for (let i = 0; i < txt.length; i++) {
+    const ch = txt[i];
+    if (q) { if (ch === '"') { if (txt[i + 1] === '"') { c += '"'; i++; } else q = false; } else c += ch; }
+    else if (ch === '"') q = true; else if (ch === sep) { f.push(c); c = ''; }
+    else if (ch === '\n' || ch === '\r') { if (ch === '\r' && txt[i + 1] === '\n') i++; f.push(c); c = ''; if (f.some(x => x.trim())) R.push(f); f = []; }
+    else c += ch;
+  }
+  f.push(c); if (f.some(x => x.trim())) R.push(f); return R;
+}
+const sinTilde = t => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+function bajarCsv(nombre, cab, filas) {
+  const file = new File([csvTexto(cab, filas)], nombre + '.csv', { type: 'text/csv' }), u = URL.createObjectURL(file), a = document.createElement('a');
+  a.href = u; a.download = file.name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 5000);
+  toast('Descargado: ' + file.name);
+}
+async function datosPantalla() {
+  const bs = can('inv_inicial') ? bodsIni() : [];
+  abrir(`<h1>Importar y exportar</h1><p class="s">Pasa tus productos desde Excel o descarga tus datos para abrirlos en Excel.</p>
+    ${can('productos_editar') ? `<h3 class="sec">Importar productos</h3><div class="card" style="padding:14px">
+      <p class="sub" style="margin:0 0 10px">1. Descarga la plantilla, llénala en Excel y guárdala como <b>CSV</b>. 2. Elígela aquí.</p>
+      <button class="btn g" data-a="plantillacsv">⬇️ Descargar plantilla</button>
+      ${bs.length ? `<label>Bodega para las cantidades iniciales</label><select id="im_b"><option value="">No cargar cantidades</option>${bs.map(b => `<option value="${esc(b.id)}">${esc(b.nombre)}</option>`).join('')}</select>` : ''}
+      <label>Tu archivo CSV</label><input id="im_f" type="file" accept=".csv,.txt,text/csv"><div id="im_r"></div></div>` : ''}
+    ${can('rep_ver') || can('inv_ver') ? `<h3 class="sec">Exportar</h3><div class="card">
+      ${[['productos', '📦', 'Productos', 'Con precio, costo y mínimo'], can('inv_ver') ? ['existencias', '🏬', 'Existencias', 'Qué hay en cada bodega y lote'] : null, ['clientes', '🧑', 'Clientes', 'Nombre y contacto'], ['proveedores', '🚚', 'Proveedores', 'Nombre y contacto']].filter(Boolean).map(x => `<div class="li" data-a="exportar" data-p="${x[0]}"><span style="font-size:24px">${x[1]}</span><div class="t"><b>${x[2]}</b><span>${x[3]}</span></div><span class="tag">⬇️</span></div>`).join('')}</div>` : ''}
+    <button class="link c" data-a="x">Cerrar</button>`);
+}
+/** Lee el archivo elegido, lo entiende por los títulos de sus columnas y muestra qué se va a importar. */
+async function importLeer(file) {
+  const R = csvLeer(await file.text()), $r = $('#im_r');
+  if (R.length < 2) { $r.innerHTML = '<p class="sub" style="color:var(--bad)">El archivo está vacío o no tiene filas debajo de los títulos.</p>'; return; }
+  const alias = { nombre: ['nombre', 'producto', 'articulo', 'descripcion'], tipo: ['tipo'], categoria: ['categoria'], unidad: ['unidad', 'unidaddemedida', 'um'], sku: ['sku', 'codigo', 'referencia'], codigo_barras: ['codigodebarras', 'barras', 'ean'], precio: ['preciodeventa', 'precio', 'pvp'], costo: ['costo', 'costounitario', 'costoporunidad'], stock_minimo: ['stockminimo', 'minimo'], stock_inicial: ['cantidadinicial', 'cantidad', 'existencia', 'stock', 'stockinicial'] };
+  const cab = R[0].map(sinTilde), col = {}; Object.keys(alias).forEach(k => { const i = cab.findIndex(h => alias[k].includes(h)); if (i >= 0) col[k] = i; });
+  if (col.nombre == null) { $r.innerHTML = '<p class="sub" style="color:var(--bad)">No encuentro la columna «Nombre». Usa la plantilla para que los títulos coincidan.</p>'; return; }
+  S.imp = R.slice(1).map((f, i) => { const o = { fila: i + 2 }; Object.keys(col).forEach(k => { o[k] = (f[col[k]] || '').trim(); }); return o; }).filter(o => o.nombre || o.sku);
+  const sinCant = S.imp.filter(o => o.stock_inicial && Number(String(o.stock_inicial).replace(/[^0-9]/g, '')) > 0).length;
+  $r.innerHTML = `<p style="margin:12px 0 4px"><b>${S.imp.length}</b> productos listos para importar.${sinCant && !$('#im_b') ? ` Las cantidades iniciales no se cargarán (no tienes una bodega abierta o permiso).` : ''}</p>
+    <div class="sub" style="margin-bottom:8px">${S.imp.slice(0, 3).map(o => esc(o.nombre)).join(', ')}${S.imp.length > 3 ? '…' : ''}</div><button class="btn" data-a="importar">Importar ${S.imp.length} productos</button>`;
+}
+document.addEventListener('change', e => { if (e.target.id === 'im_f' && e.target.files[0]) importLeer(e.target.files[0]).catch(x => toast(x.message)); });
+const ACC_DATOS = {
+  plantillacsv: () => bajarCsv('plantilla_productos', CSV_COLS.map(c => c[1]), [['Harina de trigo', 'Ingrediente', 'Ingredientes', 'kg', '', '', '', '2500', '10', '50'], ['Camiseta azul M', 'Reventa', '', 'und', 'CAM-001', '7701234567890', '45000', '28000', '5', '12']]),
+  importar: async () => {
+    const F = S.imp || []; if (!F.length) throw new Error('Elige primero tu archivo.'); const b = $('#im_b') ? $('#im_b').value : '', err = []; let ok = 0;
+    for (let i = 0; i < F.length; i += 100) { const t = $('#im_r'); if (t) t.innerHTML = `<p class="sub">Importando ${Math.min(i + 100, F.length)} de ${F.length}…</p>`; const r = await api('productos.importar', { bodega_id: b, filas: F.slice(i, i + 100) }); ok += r.creados; err.push(...r.errores); }
+    S.imp = null; await refrescar();
+    abrir(`<h1>${ok ? '✅ ' + ok + ' productos importados' : 'No se importó ninguno'}</h1>${err.length ? `<p class="s">${err.length} filas no se importaron. Corrígelas en tu archivo y vuelve a subirlo (los ya creados se omiten solos):</p><div class="card" style="max-height:40vh;overflow:auto">${err.map(x => `<div class="li" style="cursor:default"><div class="t"><b>Fila ${x.fila}${x.nombre ? ' · ' + esc(x.nombre) : ''}</b><span>${esc(x.motivo)}</span></div></div>`).join('')}</div>` : '<p class="s">Ya los puedes ver en Inventario.</p>'}<button class="btn" data-a="x">Listo</button>`);
+  },
+  exportar: p => run(async () => {
+    const un = {}; (await unidades()).forEach(u => { un[u.id] = u.codigo || u.nombre; });
+    if (p === 'productos') { const cats = {}; (await api('maestro.listar', { entidad: 'categorias' })).forEach(c => { cats[c.id] = c.nombre; }); const T = { MATERIA_PRIMA: 'Ingrediente', PRODUCTO_TERMINADO: 'Producto terminado', INSUMO: 'Insumo', REVENTA: 'Reventa' };
+      const L = (await api('maestro.listar', { entidad: 'productos' })).filter(x => x.activo !== false);
+      bajarCsv('productos', ['Nombre', 'Tipo', 'Categoría', 'Unidad', 'SKU', 'Código de barras', 'Precio de venta', can('costos_ver') ? 'Costo' : '', 'Stock mínimo'].filter(Boolean), L.map(x => [x.nombre, T[x.tipo] || x.tipo, cats[x.categoria_id] || '', un[x.unidad_id] || '', x.sku, x.codigo_barras, x.precio, can('costos_ver') ? x.costo_promedio : null, x.stock_minimo].filter((v, i) => can('costos_ver') || i !== 7))); }
+    else if (p === 'existencias') { const st = await api('stock.listar', {}), bn = {}; (await api('bodegas.listar')).forEach(b => { bn[b.id] = b.nombre; }); const pr = {}, lo = {}; items().forEach(x => { pr[x.id] = x; }); (st.lotes || []).forEach(l => { lo[l.id] = l; });
+      bajarCsv('existencias', ['Producto', 'SKU', 'Bodega', 'Lote', 'Vence', 'Cantidad', 'Unidad'], (st.stock || []).map(s => { const x = pr[s.producto_id] || {}, l = lo[s.lote_id] || {}; return [x.nombre || s.producto_id, x.sku || '', bn[s.bodega_id] || '', l.codigo_lote || '', l.fecha_vencimiento || '', s.cantidad, un[x.unidad_id] || '']; })); }
+    else { const L = (await api('maestro.listar', { entidad: p })).filter(x => x.activo !== false); bajarCsv(p, ['Nombre', 'Documento', 'Teléfono', 'Correo'], L.map(x => [x.nombre, x.documento || x.nit || '', x.telefono || '', x.email || ''])); }
+  })
+};
+Object.assign(ACC, ACC_DATOS);
+/* Aviso de conexión: las operaciones necesitan internet, así que se avisa en vez de fallar en silencio. */
+(() => { const b = document.createElement('div'); b.id = 'offb'; b.textContent = 'Sin conexión: puedes ver la app, pero guardar cambios necesita internet.'; b.style.cssText = 'display:none;position:fixed;top:0;left:0;right:0;z-index:99;background:#b45309;color:#fff;text-align:center;font-size:13px;padding:6px 10px'; document.body.appendChild(b); const f = () => { b.style.display = navigator.onLine === false ? 'block' : 'none'; }; addEventListener('online', f); addEventListener('offline', f); f(); })();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => { });
 arrancar();
