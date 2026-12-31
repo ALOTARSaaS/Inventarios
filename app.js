@@ -192,11 +192,11 @@ function vInv() {
   const cats = Array.from(new Set(items().map(p => p.categoria).filter(Boolean))).sort(cmpTxt), tipos = Array.from(new Set(items().map(p => p.tipo)));
   if (S.fcat && !cats.includes(S.fcat)) S.fcat = '';
   const sel = (id, ops, v) => `<select id="${id}" style="margin:0">${ops.map(o => `<option value="${esc(o[0])}" ${o[0] === v ? 'selected' : ''}>${esc(o[1])}</option>`).join('')}</select>`;
-  return `<div class="hrow"><h1>Inventario</h1>${can('productos_editar') ? '<button class="btn mini pri" data-a="nuevoprod">＋ Nuevo producto</button>' : ''}</div><div class="codbox"><input id="iq" type="search" placeholder="🔍 Buscar por nombre, código o categoría" value="${esc(S.q)}" autocomplete="off"><button class="btn mini" data-a="escbuscar" aria-label="Escanear">📷</button></div>
+  return `<h1>Inventario</h1><div class="codbox"><input id="iq" type="search" placeholder="🔍 Buscar por nombre, código o categoría" value="${esc(S.q)}" autocomplete="off"><button class="btn mini" data-a="escbuscar" aria-label="Escanear">📷</button></div>
   <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">${sel('i_ord', ORDENES, S.orden)}${sel('i_cat', [['', 'Todas las categorías']].concat(cats.map(c => [c, c])), S.fcat)}${tipos.length > 1 ? sel('i_tipo', [['', 'Todos los tipos']].concat(tipos.map(t => [t, TIPO_TXT[t] || t])), S.ftipo) : ''}</div>
   <div class="chips">${[['todos', 'Todos'], ['bajo', 'Por reponer'], ['vence', 'Por vencer'], ['sin', 'Sin existencias']].map(f => `<button class="tag ${S.filtro === f[0] ? 'ok' : ''}" style="padding:8px 14px;font-size:13px;cursor:pointer" data-a="filtro" data-p="${f[0]}">${f[1]}</button>`).join('')}</div>
   <div class="sub" id="cnt" style="margin:0 0 6px">${cuentaInv()}</div>
-  <div class="card" id="lst">${listaInv()}</div>`;
+  <div class="card" id="lst">${listaInv()}</div>${can('productos_editar') ? '<div class="fabbar fabd"><div><button class="fab" data-a="nuevoprod" aria-label="Nuevo producto">＋ Nuevo producto</button></div></div>' : ''}`;
 }
 
 /* ===== Producto: todo desde aquí ===== */
