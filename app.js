@@ -26,6 +26,7 @@ async function api(accion, datos = {}) {
       if (j.error === 'FIRMA' && !datos._firma) { $('#ld').style.display = 'none'; datos._firma = await pedirFirma(); return api(accion, datos); }
       throw new Error(j.error);
     }
+    if (j.refresco) S.refPre = { t: Date.now(), R: j.refresco };
     return j.datos;
   } catch (e) { throw e instanceof TypeError ? new Error('Sin conexión con el servidor. Revisa tu internet.') : e; }
   finally { $('#ld').style.display = 'none'; }
@@ -49,12 +50,25 @@ async function entrar(emp) {
   await refrescar(true);
 }
 /** Trae lo que las pantallas necesitan; cada dato respeta los permisos de la persona. */
-async function refrescar(primera) {
+/** Camino anterior (varias llamadas): solo se usa si el servidor aún no tiene la acción v2.refresco. */
+async function refrescarViejo() {
   const seguro = p => p.catch(e => { S.aviso = e.message; return null; });
   S.aviso = null;
   const [cfg, bod, hoy, inv] = await Promise.all([seguro(api('config.listar')), seguro(api('bodegas.listar')), seguro(api('v2.hoy')), can('inv_ver') ? seguro(api('v2.inventario')) : null]);
   await cargarVoc().catch(() => { }); if (S.token && S.emp) S.plan = await api('plan.estado').catch(() => S.plan || null); if (S.token && S.emp) S.notifN = await api('notif.listar', { empresa_id: S.emp.id }).catch(() => S.notifN || null); if (S.sup === undefined && S.token) S.sup = !!((await api('plataforma.es').catch(() => ({}))).super);
   S.cfg = cfg || S.cfg || {}; S.bod = bod || []; S.hoy = hoy; S.inv = inv; S.docs = null; await cargarPend().catch(() => { });
+}
+async function refrescar(primera) {
+  S.aviso = null;
+  try { // una sola llamada trae todo (antes eran 8 o 9 seguidas)
+    const pre = S.refPre && Date.now() - S.refPre.t < 15000 ? S.refPre.R : null; S.refPre = null;
+    const R = pre || await api('v2.refresco', { voc: S.vocEmp !== (S.emp && S.emp.id) });
+    if (R.voc) { S.voc = R.voc; S.vocEmp = S.emp && S.emp.id; S.campos = null; } armarVoc();
+    if (R.plan) S.plan = R.plan; if (R.notif) S.notifN = R.notif;
+    if (S.sup === undefined && S.token) S.sup = !!((await api('plataforma.es').catch(() => ({}))).super);
+    S.cfg = R.cfg || S.cfg || {}; S.bod = R.bod || []; S.hoy = R.hoy; S.inv = R.inv; S.docs = null; S.pend = R.pend || { compras: [], recibir: [], ajustes: [] };
+    if (R.errores && R.errores.length) S.aviso = R.errores[0];
+  } catch (e) { if (/desconoc|no existe|acci[oó]n/i.test(e.message || '')) await refrescarViejo(); else { S.aviso = e.message; S.bod = S.bod || []; } }
   if (primera) { try { LS.set('emp', JSON.stringify(S.emp)); } catch (e) { /* nada */ } }
   render();
   if (S.aviso && S.token) toast(S.aviso, true);
@@ -340,7 +354,7 @@ async function guardarProd() {
   let reg = {};
   if (id) reg = (await api('maestro.listar', { entidad: 'productos' })).find(x => x.id === id) || {};
   else {
-    let cats = await api('maestro.listar', { entidad: 'categorias' }), cat = $('#pf_k') && $('#pf_k').value ? { id: $('#pf_k').value } : ($('#pf_k') ? null : catParaTipo(cats, tipo, !!($('#pf_g') && $('#pf_g').checked)));
+    let cats = S.pfCats || await api('maestro.listar', { entidad: 'categorias' }), cat = $('#pf_k') && $('#pf_k').value ? { id: $('#pf_k').value } : ($('#pf_k') ? null : catParaTipo(cats, tipo, !!($('#pf_g') && $('#pf_g').checked)));
     if (!cat) { const r = await api('maestro.guardar', { entidad: 'categorias', registro: { nombre: NOMCAT[tipo], tipos: tipo, padre_id: '', descripcion: '', extra: {} } }); cat = { id: r.id }; }
     reg = { tipo, categoria_id: cat.id, sku: skuNuevo(n) };
   }
@@ -351,7 +365,7 @@ async function guardarProd() {
   if ($('#pf_p')) reg.precio = num($('#pf_p').value); if ($('#pf_c')) reg.costo_promedio = num($('#pf_c').value);
   reg.es_granel = !!($('#pf_g') && $('#pf_g').checked); if ($('#pf_l')) reg.maneja_lote = $('#pf_l').checked; if ($('#pf_v')) { reg.maneja_vencimiento = $('#pf_v').checked; if (reg.maneja_vencimiento) reg.maneja_lote = true; }
   reg.extra = await extraLeer('productos'); if ($('[data-ps]')) reg.posologia = posLeer();
-  const r = await api('maestro.guardar', { entidad: 'productos', registro: reg });
+  const r = await api('maestro.guardar', { entidad: 'productos', registro: reg, _ref: si ? 0 : 1 });
   S.unid = null; let aviso = '';
   if (si) { try { await cargarInicial(r.id, filas, reg.costo_promedio || 0, venc); } catch (e) { aviso = e.message; } }
   await refrescar(); cerrar();
@@ -518,11 +532,11 @@ async function confirmarFl() {
   let r;
   if (F.k === 'vender') {
     if (F.x.cliente === '__nuevo__') throw new Error('Elige un cliente o deja «Sin cliente».');
-    r = await api('v2.vender', { lineas: sel.map(p => ({ producto_id: p.id, cantidad: cant(p), precio: num(F.x['pr_' + p.id] ?? p.precio) })), medio_pago: F.x.medio || 'EFECTIVO', cliente_id: F.x.cliente || '', punto_venta_id: F.x.pv || '' });
+    r = await api('v2.vender', { _ref: 1, lineas: sel.map(p => ({ producto_id: p.id, cantidad: cant(p), precio: num(F.x['pr_' + p.id] ?? p.precio) })), medio_pago: F.x.medio || 'EFECTIVO', cliente_id: F.x.cliente || '', punto_venta_id: F.x.pv || '' });
   } else if (F.k === 'recibir') {
     sel.filter(p => p.maneja_vencimiento).forEach(p => { if (!F.x['ve_' + p.id]) throw new Error('Escribe cuándo vence «' + p.nombre + '».'); });
     if (F.x.proveedor === '__nuevo__') throw new Error('Elige un proveedor o deja «Proveedor general».');
-    r = await api('v2.recibir', { lineas: sel.map(p => ({ producto_id: p.id, cantidad: cant(p), costo: F.x['co_' + p.id] === undefined ? '' : num(F.x['co_' + p.id]), lote: F.x['lo_' + p.id] || '', vencimiento: F.x['ve_' + p.id] || '' })), proveedor_id: F.x.proveedor || '', bodega_id: F.x.bodega || '' });
+    r = await api('v2.recibir', { _ref: 1, lineas: sel.map(p => ({ producto_id: p.id, cantidad: cant(p), costo: F.x['co_' + p.id] === undefined ? '' : num(F.x['co_' + p.id]), lote: F.x['lo_' + p.id] || '', vencimiento: F.x['ve_' + p.id] || '' })), proveedor_id: F.x.proveedor || '', bodega_id: F.x.bodega || '' });
   } else if (F.k === 'inicial') {
     if (!F.x.bodega) throw new Error('Elige la bodega.');
     sel.filter(p => p.maneja_vencimiento).forEach(p => { if (!F.x['ve_' + p.id]) throw new Error('Escribe cuándo vence «' + p.nombre + '».'); });
@@ -533,17 +547,17 @@ async function confirmarFl() {
       await api('bodegas.guardar', { id: bo.id, nombre: bo.nombre, finalidad: bo.finalidad, descripcion: bo.descripcion || '', categorias: (bo.categorias || []).concat(faltan) });
       S.bod = await api('bodegas.listar');
     }
-    r = await api('inventario.inicial', { bodega_id: F.x.bodega, motivo: 'Inventario inicial', lineas: sel.map(p => ({ producto_id: p.id, cantidad: cant(p), costo: F.x['co_' + p.id] === undefined || F.x['co_' + p.id] === '' ? p.costo : num(F.x['co_' + p.id]), lote: F.x['lo_' + p.id] || '', vencimiento: F.x['ve_' + p.id] || '' })) });
+    r = await api('inventario.inicial', { _ref: 1, bodega_id: F.x.bodega, motivo: 'Inventario inicial', lineas: sel.map(p => ({ producto_id: p.id, cantidad: cant(p), costo: F.x['co_' + p.id] === undefined || F.x['co_' + p.id] === '' ? p.costo : num(F.x['co_' + p.id]), lote: F.x['lo_' + p.id] || '', vencimiento: F.x['ve_' + p.id] || '' })) });
   } else if (F.k === 'producir') {
     if (sel.length !== 1) throw new Error('Produce un producto a la vez.'); const p = sel[0];
     if (p.maneja_vencimiento && !F.x.venc) throw new Error('Escribe cuándo vence lo que produces.');
-    r = await api('v2.producir', { producto_id: p.id, cantidad: cant(p), lote: F.x.lote || '', vencimiento: F.x.venc || '' });
+    r = await api('v2.producir', { _ref: 1, producto_id: p.id, cantidad: cant(p), lote: F.x.lote || '', vencimiento: F.x.venc || '' });
   } else if (F.k === 'mover') {
     if (!F.x.destino || F.x.destino === '__nuevo__') throw new Error('Elige a qué bodega lo llevas.');
-    r = await api('v2.trasladar', { bodega_origen_id: F.x.origen || '', bodega_destino_id: F.x.destino, lineas: sel.map(p => ({ producto_id: p.id, cantidad: cant(p) })) });
+    r = await api('v2.trasladar', { _ref: 1, bodega_origen_id: F.x.origen || '', bodega_destino_id: F.x.destino, lineas: sel.map(p => ({ producto_id: p.id, cantidad: cant(p) })) });
   } else {
     sel.forEach(p => { if (cant(p) - stockEn(p) > 0 && p.maneja_vencimiento && !F.x['ve_' + p.id]) throw new Error('Escribe cuándo vence lo que sobra de «' + p.nombre + '».'); });
-    const bc = bodContar(); r = await api('v2.contar', { lineas: sel.map(p => ({ producto_id: p.id, cantidad: cant(p), bodega_id: bc, vencimiento: F.x['ve_' + p.id] || '' })), motivo: F.x.motivo || '' });
+    const bc = bodContar(); r = await api('v2.contar', { _ref: 1, lineas: sel.map(p => ({ producto_id: p.id, cantidad: cant(p), bodega_id: bc, vencimiento: F.x['ve_' + p.id] || '' })), motivo: F.x.motivo || '' });
   }
   const ib = F.k === 'inicial' ? F.x.bodega : '';
   vibra(); S.fl = null; S.tab = 'hoy'; await refrescar();
