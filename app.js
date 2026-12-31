@@ -157,16 +157,45 @@ function saldosBodega(p) {
   const L = realBods().map(b => [b.nombre, (p.por_bodega && p.por_bodega[b.id]) || 0]).filter(x => x[1] !== 0);
   return L.length ? `<div class="chips" style="margin:6px 0 2px">${L.map(x => `<span class="tag">${esc(x[0])} <b>${fmt(x[1])}</b></span>`).join('')}</div>` : '';
 }
-function listaInv() {
-  const q = S.q.trim().toLowerCase();
-  const L = items().filter(p => (S.filtro === 'todos' || (S.filtro === 'bajo' && p.estado === 'bajo') || (S.filtro === 'vence' && (p.estado === 'vence' || p.estado === 'vencido'))) && (!q || [p.nombre, p.sku, p.codigo_barras, p.categoria].join(' ').toLowerCase().includes(q)));
-  return L.map(p => { const e = ESTADO[p.estado], pc = Math.min(100, p.minimo > 0 ? p.stock / (p.minimo * 3) * 100 : (p.stock > 0 ? 100 : 0));
-    return `<div class="li" data-a="detalle" data-p="${p.id}"><div class="t"><b>${esc(p.nombre)}</b><span>${esc(p.categoria)}${p.vence ? ' · vence ' + esc(p.vence) : ''}</span>${saldosBodega(p)}<div class="bar"><i class="${e[1] === 'ok' ? '' : e[1]}" style="width:${pc}%"></i></div></div><div style="text-align:right"><b>${fmt(p.stock)}</b> <span class="sub">${esc(p.unidad)}</span><br><span class="tag ${e[1]}">${e[0]}</span></div></div>`; }).join('') || `<p class="sub">${items().length ? 'No hay productos con ese filtro.' : 'Aún no hay productos.'}</p>`;
+/* ===== Inventario: buscar, filtrar y ordenar ===== */
+const ORDENES = [['nombre', 'Nombre A–Z'], ['nombre_d', 'Nombre Z–A'], ['sku', 'Código (SKU)'], ['cat', 'Categoría'], ['stock_a', 'Existencias: menos primero'], ['stock_d', 'Existencias: más primero']];
+const TIPO_TXT = { MATERIA_PRIMA: 'Ingredientes', PRODUCTO_TERMINADO: 'Producto terminado', INSUMO: 'Insumos', REVENTA: 'Reventa' };
+const sinTil = t => String(t == null ? '' : t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const cmpTxt = (a, b) => String(a || '').localeCompare(String(b || ''), 'es', { numeric: true, sensitivity: 'base' });
+S.orden = LS.get('orden') || 'nombre'; S.fcat = ''; S.ftipo = ''; S.pmax = 80;
+const hayFiltros = () => !!(S.q.trim() || S.filtro !== 'todos' || S.fcat || S.ftipo);
+/** Productos que cumplen la búsqueda y los filtros, ya ordenados. */
+function invFiltrada() {
+  const ws = sinTil(S.q).split(/\s+/).filter(Boolean);
+  const L = items().filter(p => (S.filtro === 'todos' || (S.filtro === 'bajo' && p.estado === 'bajo') || (S.filtro === 'vence' && (p.estado === 'vence' || p.estado === 'vencido')) || (S.filtro === 'sin' && !(p.stock > 0)))
+    && (!S.fcat || p.categoria === S.fcat) && (!S.ftipo || p.tipo === S.ftipo)
+    && (!ws.length || ws.every(w => sinTil([p.nombre, p.sku, p.codigo_barras, p.categoria].join(' ')).includes(w))));
+  const o = S.orden, por = { nombre: (a, b) => cmpTxt(a.nombre, b.nombre), nombre_d: (a, b) => cmpTxt(b.nombre, a.nombre), sku: (a, b) => cmpTxt(a.sku, b.sku) || cmpTxt(a.nombre, b.nombre),
+    cat: (a, b) => cmpTxt(a.categoria, b.categoria) || cmpTxt(a.nombre, b.nombre), stock_a: (a, b) => (a.stock - b.stock) || cmpTxt(a.nombre, b.nombre), stock_d: (a, b) => (b.stock - a.stock) || cmpTxt(a.nombre, b.nombre) };
+  return L.sort(por[o] || por.nombre);
 }
+function filaInv(p) {
+  const e = ESTADO[p.estado], pc = Math.min(100, p.minimo > 0 ? p.stock / (p.minimo * 3) * 100 : (p.stock > 0 ? 100 : 0));
+  return `<div class="li" data-a="detalle" data-p="${p.id}"><div class="t"><b>${esc(p.nombre)}</b><span>${p.sku ? esc(p.sku) + ' · ' : ''}${esc(p.categoria)}${p.vence ? ' · vence ' + esc(p.vence) : ''}</span>${saldosBodega(p)}<div class="bar"><i class="${e[1] === 'ok' ? '' : e[1]}" style="width:${pc}%"></i></div></div><div style="text-align:right"><b>${fmt(p.stock)}</b> <span class="sub">${esc(p.unidad)}</span><br><span class="tag ${e[1]}">${e[0]}</span></div></div>`;
+}
+function listaInv() {
+  const L = invFiltrada(), V = L.slice(0, S.pmax); let h = '', ult = null;
+  V.forEach(p => { if (S.orden === 'cat' && p.categoria !== ult) { ult = p.categoria; h += `<div class="grp">${esc(p.categoria || 'Sin categoría')} <span>${L.filter(x => x.categoria === p.categoria).length}</span></div>`; } h += filaInv(p); });
+  if (!L.length) return `<p class="sub" style="padding:14px;text-align:center">No hay productos con esa búsqueda o filtros.${hayFiltros() ? '<br><button class="link" data-a="invlimpiar">Quitar filtros</button>' : ''}</p>`;
+  return h + (L.length > V.length ? `<button class="link" style="width:100%;padding:12px" data-a="invmas">Ver más (${L.length - V.length} restantes)</button>` : '');
+}
+/** Línea «N de M productos» con el acceso a quitar los filtros. */
+function cuentaInv() { const n = invFiltrada().length, m = items().length; return `${n === m ? m + ' productos' : n + ' de ' + m + ' productos'}${hayFiltros() ? ' · <button class="link" style="display:inline;padding:0" data-a="invlimpiar">Quitar filtros</button>' : ''}`; }
+function repintaInv() { const l = $('#lst'); if (!l) return; l.innerHTML = listaInv(); const c = $('#cnt'); if (c) c.innerHTML = cuentaInv(); }
 function vInv() {
   if (!can('inv_ver')) return '<h1>Inventario</h1><p class="s">Tu rol no ve existencias.</p>';
-  return `<h1>Inventario</h1><div class="codbox"><input id="iq" type="search" placeholder="🔍 Buscar por nombre o código" value="${esc(S.q)}" autocomplete="off"><button class="btn mini" data-a="escbuscar" aria-label="Escanear">📷</button></div>
-  <div class="chips">${[['todos', 'Todos'], ['bajo', 'Por reponer'], ['vence', 'Por vencer']].map(f => `<button class="tag ${S.filtro === f[0] ? 'ok' : ''}" style="padding:8px 14px;font-size:13px;cursor:pointer" data-a="filtro" data-p="${f[0]}">${f[1]}</button>`).join('')}</div>
+  const cats = Array.from(new Set(items().map(p => p.categoria).filter(Boolean))).sort(cmpTxt), tipos = Array.from(new Set(items().map(p => p.tipo)));
+  if (S.fcat && !cats.includes(S.fcat)) S.fcat = '';
+  const sel = (id, ops, v) => `<select id="${id}" style="margin:0">${ops.map(o => `<option value="${esc(o[0])}" ${o[0] === v ? 'selected' : ''}>${esc(o[1])}</option>`).join('')}</select>`;
+  return `<h1>Inventario</h1><div class="codbox"><input id="iq" type="search" placeholder="🔍 Buscar por nombre, código o categoría" value="${esc(S.q)}" autocomplete="off"><button class="btn mini" data-a="escbuscar" aria-label="Escanear">📷</button></div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">${sel('i_ord', ORDENES, S.orden)}${sel('i_cat', [['', 'Todas las categorías']].concat(cats.map(c => [c, c])), S.fcat)}${tipos.length > 1 ? sel('i_tipo', [['', 'Todos los tipos']].concat(tipos.map(t => [t, TIPO_TXT[t] || t])), S.ftipo) : ''}</div>
+  <div class="chips">${[['todos', 'Todos'], ['bajo', 'Por reponer'], ['vence', 'Por vencer'], ['sin', 'Sin existencias']].map(f => `<button class="tag ${S.filtro === f[0] ? 'ok' : ''}" style="padding:8px 14px;font-size:13px;cursor:pointer" data-a="filtro" data-p="${f[0]}">${f[1]}</button>`).join('')}</div>
+  <div class="sub" id="cnt" style="margin:0 0 6px">${cuentaInv()}</div>
   <div class="card" id="lst">${listaInv()}</div>${can('productos_editar') ? '<button class="btn g" data-a="nuevoprod">＋ Nuevo producto</button>' : ''}`;
 }
 
@@ -175,6 +204,7 @@ async function detalle(id) {
   const r = await api('v2.producto', { id }), p = r.producto, verb = k => can(VERBOS[k].perm) && VERBOS[k].vale(p) && (k !== 'producir' || usaProd());
   abrir(`<h1>${esc(p.nombre)}</h1><p class="s">${esc(p.categoria)} · <b>${fmt(p.stock)} ${esc(p.unidad)}</b>${p.precio ? ' · precio ' + money(p.precio) : ''}${can('costos_ver') ? ' · costo ' + money(p.costo) : ''}</p>
     ${can('costos_ver') && p.stock > 0 && !(p.costo > 0) && !(p.tipo === 'PRODUCTO_TERMINADO' && p.tiene_receta) ? `<div class="note bad">Este producto tiene existencias pero <b>costo $0</b>: el valor del inventario y el margen salen en cero. ${can('productos_editar') ? '<button class="link" data-a="editarprod" data-p="' + p.id + '">Escribir el costo</button>' : ''}</div>` : ''}
+    <p class="sub" style="margin:4px 0">${[p.sku ? 'Código ' + esc(p.sku) : '', p.codigo_barras ? 'Barras ' + esc(p.codigo_barras) : '', TIPO_TXT[p.tipo] || '', p.minimo > 0 ? 'Avisar bajo ' + fmt(p.minimo) : ''].filter(Boolean).join(' · ')}</p>
     <span class="tag ${ESTADO[p.estado][1]}">${ESTADO[p.estado][0]}</span>${p.vence ? ` <span class="tag">vence ${esc(p.vence)}</span>` : ''}
     <div class="row" style="margin-top:6px">${['recibir', 'vender'].filter(verb).map(k => `<button class="btn" data-a="verbo" data-p="${k}|${p.id}">${VERBOS[k].ic} ${VERBOS[k].t}</button>`).join('')}</div>
     <div class="row">${['contar', 'mover'].filter(verb).map(k => `<button class="btn g" data-a="verbo" data-p="${k}|${p.id}">${VERBOS[k].ic} ${VERBOS[k].t}</button>`).join('')}</div>
@@ -184,7 +214,7 @@ async function detalle(id) {
     ${p.tipo === 'PRODUCTO_TERMINADO' ? `<h2>Receta</h2><div class="card">${r.receta.length ? r.receta.map(c => `<div class="li"><div class="t"><b>${esc(c.nombre)}</b><span>hay ${fmt(c.stock)}</span></div><span>${fmt(c.cantidad)}${c.merma_pct ? ' +' + c.merma_pct + '%' : ''}</span></div>`).join('') + `<div class="sub" style="margin-top:6px">por cada ${fmt(r.rendimiento)} ${esc(p.unidad)}</div>` : '<p class="sub">Aún no tiene receta: sin ella no se puede producir ni conocer su costo.</p>'}${can('productos_editar') && usaProd() ? `<button class="btn g" data-a="receta" data-p="${p.id}">${r.receta.length ? 'Editar receta' : 'Definir de qué está hecho'}</button>` : ''}</div>` : ''}
     ${(p.codigo_barras || p.sku) ? `<h2>Código</h2><div class="card"><div class="bcprev">${svgBarras(p.codigo_barras || p.sku, 48)}</div><button class="link" data-a="etq" data-p="${p.id}">🖨 Imprimir etiquetas</button></div>` : ''}
     ${(() => { const K = kardexLista(r.kardex); return K.length ? `<h2>Últimos movimientos</h2><div class="card">${K.map(k => `<div class="li" style="cursor:default"><div class="t"><b>${esc(k.titulo)}</b><span>${esc(k.sub)}</span></div><b style="color:var(--${k.signo > 0 ? 'ok' : k.signo < 0 ? 'bad' : 'mut'})">${k.signo > 0 ? '+' : k.signo < 0 ? '−' : ''}${fmt(k.cantidad)}</b></div>`).join('')}</div>` : ''; })()}
-    ${can('productos_editar') ? `<button class="btn g" data-a="editarprod" data-p="${p.id}">✏️ Editar producto</button><button class="link c" data-a="prodestado" data-p="${p.id}|0">Desactivar este producto</button>` : ''}${can('productos_eliminar') ? btnElim('productos', p.id, p.nombre) : ''}<button class="link c" data-a="x">Cerrar</button>`);
+    ${can('productos_editar') ? `<button class="btn g" data-a="editarprod" data-p="${p.id}">✏️ Editar producto</button><button class="btn g" data-a="dupprod" data-p="${p.id}">📄 Duplicar producto</button><button class="link c" data-a="prodestado" data-p="${p.id}|0">Desactivar este producto</button>` : ''}${can('productos_eliminar') ? btnElim('productos', p.id, p.nombre) : ''}<button class="link c" data-a="x">Cerrar</button>`);
 }
 const TIPO_MOV = { ENTRADA_INICIAL: 'Stock inicial', ENTRADA_COMPRA: 'Compra recibida', SALIDA_VENTA: 'Venta', ENTRADA_DEVOLUCION: 'Devolución', ENTRADA_PRODUCCION: 'Producción', SALIDA_PRODUCCION: 'Se usó en producción', AJUSTE_POSITIVO: 'Ajuste (sobra)', AJUSTE_NEGATIVO: 'Ajuste (falta)', AJUSTE: 'Ajuste', CONTEO: 'Conteo', ANULACION: 'Anulación', ENTRADA_TRASLADO: 'Traslado: llega', SALIDA_TRASLADO: 'Traslado: sale', ENVIO_MAQUILA: 'Envío a maquila', DEVOLUCION_MAQUILA: 'Regreso de maquila' };
 /** Ordena el kardex para leerlo: oculta el paso «En tránsito» y junta cada traslado en una sola línea («Guamo → Bogotá»). */
@@ -337,14 +367,16 @@ function catParaTipo(cats, tipo, granel) {
   const exacta = c => String(c.tipos || '') === tipo ? 0 : 1, nombre = c => CAT_PALABRAS[tipo].test(c.nombre) ? 0 : 1;
   return L.sort((a, b) => nombre(a) - nombre(b) || exacta(a) - exacta(b))[0] || null;
 }
-async function formProd(tipo, id) {
+async function formProd(tipo, id, copia) {
   const und = await unidades(); let p = {};
+  if (copia) { p = Object.assign({}, copia, { nombre: copia.nombre + ' (copia)', sku: '', codigo_barras: '' }); tipo = p.tipo; }
   if (id) { const L = await api('maestro.listar', { entidad: 'productos' }); p = L.find(x => x.id === id) || {}; tipo = p.tipo; }
   S.pf = { tipo, id: id || '' }; const exH = await extraHtml('productos', p.extra);
-  const catsP = (await api('maestro.listar', { entidad: 'categorias' })).filter(c => c.activa !== false && !c.padre_id && (!c.tipos || String(c.tipos).split(',').includes(tipo)) || c.id === p.categoria_id), catAuto = id ? p.categoria_id : (catParaTipo(catsP, tipo, false) || {}).id || '';
+  const catsP = (await api('maestro.listar', { entidad: 'categorias' })).filter(c => c.activa !== false && !c.padre_id && (!c.tipos || String(c.tipos).split(',').includes(tipo)) || c.id === p.categoria_id), catAuto = id || copia ? p.categoria_id : (catParaTipo(catsP, tipo, false) || {}).id || '';
   S.pfCats = catsP;
-  abrir(`<h1>${id ? 'Editar' : 'Nuevo'} producto</h1><p class="s">${id ? esc(p.nombre) : 'Solo lo básico: el resto lo completas después.'}</p>
+  abrir(`<h1>${id ? 'Editar' : 'Nuevo'} producto</h1><p class="s">${id ? esc(p.nombre) : copia ? 'Copia de «' + esc(copia.nombre) + '»: cambia lo que haga falta.' : 'Solo lo básico: el resto lo completas después.'}</p>
     <label>Nombre</label><input id="pf_n" value="${esc(p.nombre || '')}" placeholder="Ej.: Pan tajado" autocomplete="off">
+    <label>Código interno / SKU (opcional)</label><input id="pf_s" value="${esc(p.sku || '')}" placeholder="Si lo dejas vacío se crea solo: ABC-001" autocomplete="off" autocapitalize="characters">
     <div class="row"><div><label>Unidad</label><select id="pf_u">${und.map(u => `<option value="${esc(u.id)}" ${u.id === p.unidad_id || (!p.unidad_id && u.codigo === 'und') ? 'selected' : ''}>${esc(u.nombre)}</option>`).join('')}</select></div>
     ${['REVENTA', 'PRODUCTO_TERMINADO'].includes(tipo) ? `<div><label>Precio de venta</label><input id="pf_p" type="number" inputmode="decimal" min="0" value="${esc(p.precio || '')}" placeholder="0"></div>` : ''}</div>
     <label>Categoría</label><select id="pf_k">${catsP.map(c => `<option value="${esc(c.id)}" ${c.id === catAuto ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}${id ? '' : `<option value="" ${catAuto ? '' : 'selected'}>Nueva: ${esc(NOMCAT[tipo])}</option>`}</select>
@@ -368,11 +400,12 @@ async function guardarProd() {
   else {
     let cats = S.pfCats || await api('maestro.listar', { entidad: 'categorias' }), cat = $('#pf_k') && $('#pf_k').value ? { id: $('#pf_k').value } : ($('#pf_k') ? null : catParaTipo(cats, tipo, !!($('#pf_g') && $('#pf_g').checked)));
     if (!cat) { const r = await api('maestro.guardar', { entidad: 'categorias', registro: { nombre: NOMCAT[tipo], tipos: tipo, padre_id: '', descripcion: '', extra: {} } }); cat = { id: r.id }; }
-    reg = { tipo, categoria_id: cat.id, sku: skuNuevo(n) };
+    reg = { tipo, categoria_id: cat.id, sku: ($('#pf_s') && $('#pf_s').value.trim()) || skuNuevo(n) };
   }
   const filas = $('.sib') ? leerFilas() : [], venc = $('#pf_sd') ? $('#pf_sd').value : '', si = filas.length;
   if (si && $('#pf_v') && $('#pf_v').checked && !venc) throw new Error('Escribe la fecha de vencimiento de lo que ya tienes.');
   if (id && $('#pf_k') && $('#pf_k').value) reg.categoria_id = $('#pf_k').value;
+  if (id && $('#pf_s') && $('#pf_s').value.trim()) reg.sku = $('#pf_s').value.trim();
   Object.assign(reg, { nombre: n, unidad_id: $('#pf_u').value, codigo_barras: bar, stock_minimo: num($('#pf_m').value) });
   if ($('#pf_p')) reg.precio = num($('#pf_p').value); if ($('#pf_c')) reg.costo_promedio = num($('#pf_c').value);
   reg.es_granel = !!($('#pf_g') && $('#pf_g').checked); if ($('#pf_l')) reg.maneja_lote = $('#pf_l').checked; if ($('#pf_v')) { reg.maneja_vencimiento = $('#pf_v').checked; if (reg.maneja_vencimiento) reg.maneja_lote = true; }
@@ -644,11 +677,12 @@ const ACC = {
   },
   tab: p => { S.tab = p; S.fl = null; S.q = ''; cerrar(); render(); if ((p === 'hoy' || p === 'inv') && Date.now() - (S.refT || 0) > 30000) run(() => refrescar()); }, hacer: () => hacer(),
   verbo: p => { const [k, pre] = p.split('|'); if (k === 'empacar') return run(empacarPantalla); flujo(k, pre); },
-  filtro: p => { S.filtro = p; $('#m').innerHTML = vInv(); }, detalle: p => detalle(p), nuevoprod: () => { if (S.fl) S.pend = true; queEs(); }, actprod: async () => { await api('config.guardar', { clave: 'usa_produccion', valor: 'true' }); S.cfg = await api('config.listar'); queEs(); toast('Producción activada'); }, nuevoprod2: async p => { const g = p === 'GRANEL'; await formProd(g ? 'PRODUCTO_TERMINADO' : p); if (g && $('#pf_g')) { $('#pf_g').checked = true; $('#pf_g').dispatchEvent(new Event('change', { bubbles: true })); } },
+  filtro: p => { S.filtro = p; S.pmax = 80; $('#m').innerHTML = vInv(); }, invlimpiar: () => { S.q = ''; S.filtro = 'todos'; S.fcat = ''; S.ftipo = ''; S.pmax = 80; $('#m').innerHTML = vInv(); }, invmas: () => { S.pmax += 80; repintaInv(); }, detalle: p => detalle(p), nuevoprod: () => { if (S.fl) S.pend = true; queEs(); }, dupprod: p => run(async () => { const o = (await api('maestro.listar', { entidad: 'productos' })).find(x => x.id === p); if (!o) throw new Error('No se encontró el producto.'); await formProd('', '', o); }),
+ actprod: async () => { await api('config.guardar', { clave: 'usa_produccion', valor: 'true' }); S.cfg = await api('config.listar'); queEs(); toast('Producción activada'); }, nuevoprod2: async p => { const g = p === 'GRANEL'; await formProd(g ? 'PRODUCTO_TERMINADO' : p); if (g && $('#pf_g')) { $('#pf_g').checked = true; $('#pf_g').dispatchEvent(new Event('change', { bubbles: true })); } },
   editarprod: p => formProd('', p), guardarprod: () => guardarProd(), receta: p => formReceta(p), rcmas: () => { S.rc.filas.push({}); pintaReceta(prod(S.rc.id)); },
   rcquitar: p => { S.rc.filas.splice(Number(p), 1); pintaReceta(prod(S.rc.id)); }, rcguardar: () => guardarReceta(),
   escbar: () => escanear(v => { $('#pf_b').value = v; }), genbar: () => { $('#pf_b').value = codigoPropio(); toast('Código propio generado: imprime la etiqueta y pégala en el producto.'); },
-  escbuscar: () => escanear(v => { S.q = v; const pr = items().find(x => norm(x.codigo_barras) === norm(v) || norm(x.sku) === norm(v)); if (pr) detalle(pr.id); else { $('#iq').value = v; $('#lst').innerHTML = listaInv(); toast('No hay un producto con ese código.', true); } }),
+  escbuscar: () => escanear(v => { S.q = v; const pr = items().find(x => norm(x.codigo_barras) === norm(v) || norm(x.sku) === norm(v)); if (pr) detalle(pr.id); else { $('#iq').value = v; repintaInv(); toast('No hay un producto con ese código.', true); } }),
   escfl: () => escanear(v => agregarCodigo(v)),
   q: p => { const [id, d] = p.split('|'); setQ(id, num(S.fl.c[id]) + Number(d)); },
   paso1: () => { S.fl.paso = 1; pintaFlujo(); }, paso2: () => { if (!nSel()) return; S.fl.paso = 2; pintaFlujo(); }, cancelarfl: () => { S.fl = null; render(); $('#app').classList.remove('enflujo'); },
@@ -1349,6 +1383,7 @@ const ACC_EMP = {
 Object.assign(ACC, ACC_EMP);
 document.addEventListener('input', e => { if (e.target.id === 'em_c' || e.target.id === 'em_m') empPrev(); });
 document.addEventListener('change', e => { if (e.target.id === 'em_t') empPrev(); });
+document.addEventListener('change', e => { const t = e.target; if (t.id === 'i_ord') { S.orden = t.value; LS.set('orden', t.value); } else if (t.id === 'i_cat') S.fcat = t.value; else if (t.id === 'i_tipo') S.ftipo = t.value; else return; S.pmax = 80; repintaInv(); });
 document.addEventListener('change', e => { if (e.target.id === 'pf_g' && S.pf && !S.pf.id && $('#pf_k')) { const c = catParaTipo(S.pfCats || [], S.pf.tipo, e.target.checked); $('#pf_k').value = c ? c.id : ''; } });
 async function pedLista() {
   const [L, C] = await Promise.all([api('pedidos.listar'), api('maestro.listar', { entidad: 'clientes' })]); S.peds = L; S.cliL = C;
@@ -1431,7 +1466,7 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('input', e => {
   const t = e.target;
-  if (t.id === 'iq') { S.q = t.value; $('#lst').innerHTML = listaInv(); }
+  if (t.id === 'iq') { S.q = t.value; S.pmax = 80; repintaInv(); }
   else if (t.id === 'fq') { S.fl.q = t.value; $('#fl').innerHTML = listaFl(); }
   else if (t.classList && t.classList.contains('qn')) { const v = t.value; if (S.fl.k === 'contar') { if (v === '') delete S.fl.c[t.dataset.id]; else S.fl.c[t.dataset.id] = v; } else { const n = num(v); if (n > 0) S.fl.c[t.dataset.id] = n; else delete S.fl.c[t.dataset.id]; } const b = $('#fcont'); if (b) { b.textContent = `Continuar (${nSel()})`; b.disabled = !nSel(); } }
   else if (t.dataset && t.dataset.x) { S.fl.x[t.dataset.x] = t.value; if (/^pr_/.test(t.dataset.x)) { const tot = lineasSel().reduce((s, p) => s + num(S.fl.c[p.id]) * num(S.fl.x['pr_' + p.id] ?? p.precio), 0); const el = $('#ftot'); if (el) el.textContent = money(tot); } }
