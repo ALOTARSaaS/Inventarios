@@ -297,7 +297,7 @@ const QUE_ES = [['REVENTA', '🛒', 'Lo compro y lo vendo', 'Mercancía de reven
 const NOMCAT = { INSUMO: 'Insumos', MATERIA_PRIMA: 'Ingredientes', PRODUCTO_TERMINADO: 'Producto terminado', REVENTA: 'Mercancía' };
 function queEs() {
   const op = QUE_ES.filter(x => usaProd() || x[0] === 'REVENTA' || x[0] === 'INSUMO');
-  abrir(`<h1>Nuevo producto</h1><p class="s">¿Qué es?</p>${op.map(x => `<button class="opt" data-a="nuevoprod2" data-p="${x[0]}"><b>${x[1]} ${x[2]}</b><span>${x[3]}</span></button>`).join('')}<button class="link c" data-a="x">Cancelar</button>`);
+  abrir(`<h1>Nuevo producto</h1><p class="s">¿Qué es?</p>${op.map(x => `<button class="opt" data-a="nuevoprod2" data-p="${x[0]}"><b>${x[1]} ${x[2]}</b><span>${x[3]}</span></button>`).join('')}${usaProd() ? '' : `<div class="note" style="margin-top:10px"><b>¿También fabricas lo que vendes?</b><br>${adm() ? 'Actívalo y te mostramos ingredientes, productos fabricados y a granel.' : 'Pídele al administrador que active «Fabrico lo que vendo» en Más → Mi negocio.'}</div>${adm() ? '<button class="btn g" data-a="actprod">Sí, activar producción</button>' : ''}`}<button class="link c" data-a="x">Cancelar</button>`);
 }
 async function unidades() { if (!S.unid) S.unid = await api('maestro.listar', { entidad: 'unidades' }); return S.unid.filter(u => u.activa !== false); }
 async function formProd(tipo, id) {
@@ -603,7 +603,7 @@ const ACC = {
   },
   tab: p => { S.tab = p; S.fl = null; S.q = ''; cerrar(); render(); if (p === 'hoy' || p === 'inv') run(() => refrescar()); }, hacer: () => hacer(),
   verbo: p => { const [k, pre] = p.split('|'); if (k === 'empacar') return run(empacarPantalla); flujo(k, pre); },
-  filtro: p => { S.filtro = p; $('#m').innerHTML = vInv(); }, detalle: p => detalle(p), nuevoprod: () => { if (S.fl) S.pend = true; queEs(); }, nuevoprod2: async p => { const g = p === 'GRANEL'; await formProd(g ? 'PRODUCTO_TERMINADO' : p); if (g && $('#pf_g')) $('#pf_g').checked = true; },
+  filtro: p => { S.filtro = p; $('#m').innerHTML = vInv(); }, detalle: p => detalle(p), nuevoprod: () => { if (S.fl) S.pend = true; queEs(); }, actprod: async () => { await api('config.guardar', { clave: 'usa_produccion', valor: 'true' }); S.cfg = await api('config.listar'); queEs(); toast('Producción activada'); }, nuevoprod2: async p => { const g = p === 'GRANEL'; await formProd(g ? 'PRODUCTO_TERMINADO' : p); if (g && $('#pf_g')) $('#pf_g').checked = true; },
   editarprod: p => formProd('', p), guardarprod: () => guardarProd(), receta: p => formReceta(p), rcmas: () => { S.rc.filas.push({}); pintaReceta(prod(S.rc.id)); },
   rcquitar: p => { S.rc.filas.splice(Number(p), 1); pintaReceta(prod(S.rc.id)); }, rcguardar: () => guardarReceta(),
   escbar: () => escanear(v => { $('#pf_b').value = v; }), genbar: () => { $('#pf_b').value = codigoPropio(); toast('Código propio generado: imprime la etiqueta y pégala en el producto.'); },
