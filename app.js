@@ -376,13 +376,13 @@ async function formProd(tipo, id, copia) {
   S.pfCats = catsP;
   abrir(`<h1>${id ? 'Editar' : 'Nuevo'} producto</h1><p class="s">${id ? esc(p.nombre) : copia ? 'Copia de «' + esc(copia.nombre) + '»: cambia lo que haga falta.' : 'Solo lo básico: el resto lo completas después.'}</p>
     <label>Nombre</label><input id="pf_n" value="${esc(p.nombre || '')}" placeholder="Ej.: Pan tajado" autocomplete="off">
-    <label>Código interno / SKU (opcional)</label><input id="pf_s" value="${esc(p.sku || '')}" placeholder="Si lo dejas vacío se crea solo: ABC-001" autocomplete="off" autocapitalize="characters">
+    <label>Código interno (SKU)</label><input id="pf_s" value="${esc(p.sku || '')}" placeholder="Escríbelo tú, ej.: ALF-001" autocomplete="off" autocapitalize="characters">
     <div class="row"><div><label>Unidad</label><select id="pf_u">${und.map(u => `<option value="${esc(u.id)}" ${u.id === p.unidad_id || (!p.unidad_id && u.codigo === 'und') ? 'selected' : ''}>${esc(u.nombre)}</option>`).join('')}</select></div>
     ${['REVENTA', 'PRODUCTO_TERMINADO'].includes(tipo) ? `<div><label>Precio de venta</label><input id="pf_p" type="number" inputmode="decimal" min="0" value="${esc(p.precio || '')}" placeholder="0"></div>` : ''}</div>
     <label>Categoría</label><select id="pf_k">${catsP.map(c => `<option value="${esc(c.id)}" ${c.id === catAuto ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}${id ? '' : `<option value="" ${catAuto ? '' : 'selected'}>Nueva: ${esc(NOMCAT[tipo])}</option>`}</select>
     ${can('costos_ver') ? `<label>Costo por unidad (opcional)</label><input id="pf_c" type="number" inputmode="decimal" min="0" value="${esc(p.costo_promedio || '')}" placeholder="0">` : ''}
     <label>Avísame cuando queden menos de (opcional)</label><input id="pf_m" type="number" inputmode="decimal" min="0" value="${esc(p.stock_minimo || '')}" placeholder="Ej.: 10">
-    <label>Código de barras (opcional)</label><div class="codbox"><input id="pf_b" value="${esc(p.codigo_barras || '')}" placeholder="Escanéalo o escríbelo" autocomplete="off"><button class="btn mini" data-a="escbar" aria-label="Escanear">📷</button></div><button class="link" data-a="genbar">✨ Generar un código propio</button>
+    <label>Código de barras</label><div class="codbox"><input id="pf_b" value="${esc(p.codigo_barras || '')}" placeholder="Si lo dejas vacío, se genera solo al guardar" autocomplete="off"><button class="btn mini" data-a="escbar" aria-label="Escanear">📷</button></div><button class="link" data-a="genbar">✨ Generar ahora</button><p class="sub" style="margin:2px 0 8px">Si el producto ya trae código de barras, escanéalo con 📷. Si no, déjalo vacío: el sistema crea uno para imprimir tus etiquetas.</p>
     ${usaLotes() ? `<div class="chk"><input type="checkbox" id="pf_l" ${p.maneja_lote !== false && (id ? p.maneja_lote : true) ? 'checked' : ''}><label for="pf_l" style="margin:0;color:var(--tx)">Llevar control por lote</label></div>` : ''}
     ${usaVenc() ? `<div class="chk"><input type="checkbox" id="pf_v" ${id ? (p.maneja_vencimiento ? 'checked' : '') : 'checked'}><label for="pf_v" style="margin:0;color:var(--tx)">Tiene fecha de vencimiento</label></div>` : ''}
     ${tipo === 'PRODUCTO_TERMINADO' && usaProd() ? `<div class="chk"><input type="checkbox" id="pf_g" ${p.granel || p.es_granel ? 'checked' : ''}><label for="pf_g" style="margin:0;color:var(--tx)">Es un producto a granel (se envasa o empaca antes de venderse)</label></div>` : ''}
@@ -394,13 +394,14 @@ async function formProd(tipo, id, copia) {
 /** Guarda el producto con todo lo que antes había que decidir: categoría (se crea si falta), SKU (se sugiere). */
 async function guardarProd() {
   const n = $('#pf_n').value.trim(); if (!n) throw new Error('Escribe el nombre del producto.');
+  if (!$('#pf_s').value.trim()) throw new Error('Escribe el código interno (SKU) del producto.');
   const { tipo, id } = S.pf, bar = $('#pf_b').value.trim();
   let reg = {};
   if (id) reg = (await api('maestro.listar', { entidad: 'productos' })).find(x => x.id === id) || {};
   else {
     let cats = S.pfCats || await api('maestro.listar', { entidad: 'categorias' }), cat = $('#pf_k') && $('#pf_k').value ? { id: $('#pf_k').value } : ($('#pf_k') ? null : catParaTipo(cats, tipo, !!($('#pf_g') && $('#pf_g').checked)));
     if (!cat) { const r = await api('maestro.guardar', { entidad: 'categorias', registro: { nombre: NOMCAT[tipo], tipos: tipo, padre_id: '', descripcion: '', extra: {} } }); cat = { id: r.id }; }
-    reg = { tipo, categoria_id: cat.id, sku: ($('#pf_s') && $('#pf_s').value.trim()) || skuNuevo(n) };
+    reg = { tipo, categoria_id: cat.id, sku: $('#pf_s').value.trim() };
   }
   const filas = $('.sib') ? leerFilas() : [], venc = $('#pf_sd') ? $('#pf_sd').value : '', si = filas.length;
   if (si && $('#pf_v') && $('#pf_v').checked && !venc) throw new Error('Escribe la fecha de vencimiento de lo que ya tienes.');
@@ -1556,7 +1557,7 @@ const ACC_CLAVE = {
 };
 Object.assign(ACC, ACC_CLAVE);
 /* ===== Importar y exportar (CSV que abre Excel) ===== */
-const CSV_COLS = [['nombre', 'Nombre'], ['tipo', 'Tipo'], ['categoria', 'Categoría'], ['unidad', 'Unidad'], ['sku', 'SKU'], ['codigo_barras', 'Código de barras'], ['precio', 'Precio de venta'], ['costo', 'Costo'], ['stock_minimo', 'Stock mínimo'], ['stock_inicial', 'Cantidad inicial']];
+const CSV_COLS = [['nombre', 'Nombre'], ['tipo', 'Tipo'], ['categoria', 'Categoría'], ['unidad', 'Unidad'], ['sku', 'SKU (obligatorio)'], ['codigo_barras', 'Código de barras (opcional)'], ['precio', 'Precio de venta'], ['costo', 'Costo'], ['stock_minimo', 'Stock mínimo'], ['stock_inicial', 'Cantidad inicial']];
 /** Convierte filas a CSV con «;» (el separador que Excel en español abre bien) y BOM para las tildes. */
 function csvTexto(cab, filas) {
   const c = v => { const t = String(v == null ? '' : v); return /[;"\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
@@ -1597,7 +1598,7 @@ async function datosPantalla() {
 async function importLeer(file) {
   const R = csvLeer(await file.text()), $r = $('#im_r');
   if (R.length < 2) { $r.innerHTML = '<p class="sub" style="color:var(--bad)">El archivo está vacío o no tiene filas debajo de los títulos.</p>'; return; }
-  const alias = { nombre: ['nombre', 'producto', 'articulo', 'descripcion'], tipo: ['tipo'], categoria: ['categoria'], unidad: ['unidad', 'unidaddemedida', 'um'], sku: ['sku', 'codigo', 'referencia'], codigo_barras: ['codigodebarras', 'barras', 'ean'], precio: ['preciodeventa', 'precio', 'pvp'], costo: ['costo', 'costounitario', 'costoporunidad'], stock_minimo: ['stockminimo', 'minimo'], stock_inicial: ['cantidadinicial', 'cantidad', 'existencia', 'stock', 'stockinicial'] };
+  const alias = { nombre: ['nombre', 'producto', 'articulo', 'descripcion'], tipo: ['tipo'], categoria: ['categoria'], unidad: ['unidad', 'unidaddemedida', 'um'], sku: ['sku', 'skuobligatorio', 'codigo', 'referencia', 'codigointerno'], codigo_barras: ['codigodebarras', 'codigodebarrasopcional', 'barras', 'ean'], precio: ['preciodeventa', 'precio', 'pvp'], costo: ['costo', 'costounitario', 'costoporunidad'], stock_minimo: ['stockminimo', 'minimo'], stock_inicial: ['cantidadinicial', 'cantidad', 'existencia', 'stock', 'stockinicial'] };
   const cab = R[0].map(sinTilde), col = {}; Object.keys(alias).forEach(k => { const i = cab.findIndex(h => alias[k].includes(h)); if (i >= 0) col[k] = i; });
   if (col.nombre == null) { $r.innerHTML = '<p class="sub" style="color:var(--bad)">No encuentro la columna «Nombre». Usa la plantilla para que los títulos coincidan.</p>'; return; }
   S.imp = R.slice(1).map((f, i) => { const o = { fila: i + 2 }; Object.keys(col).forEach(k => { o[k] = (f[col[k]] || '').trim(); }); return o; }).filter(o => o.nombre || o.sku);
@@ -1607,7 +1608,7 @@ async function importLeer(file) {
 }
 document.addEventListener('change', e => { if (e.target.id === 'im_f' && e.target.files[0]) importLeer(e.target.files[0]).catch(x => toast(x.message)); });
 const ACC_DATOS = {
-  plantillacsv: () => bajarCsv('plantilla_productos', CSV_COLS.map(c => c[1]), [['Harina de trigo', 'Ingrediente', 'Ingredientes', 'kg', '', '', '', '2500', '10', '50'], ['Camiseta azul M', 'Reventa', '', 'und', 'CAM-001', '7701234567890', '45000', '28000', '5', '12']]),
+  plantillacsv: () => bajarCsv('plantilla_productos', CSV_COLS.map(c => c[1]), [['Harina de trigo', 'Ingrediente', 'Ingredientes', 'kg', 'HAR-001', '', '', '2500', '10', '50'], ['Camiseta azul M', 'Reventa', '', 'und', 'CAM-001', '7701234567890', '45000', '28000', '5', '12']]),
   importar: async () => {
     const F = S.imp || []; if (!F.length) throw new Error('Elige primero tu archivo.'); const b = $('#im_b') ? $('#im_b').value : '', err = []; let ok = 0;
     for (let i = 0; i < F.length; i += 100) { const t = $('#im_r'); if (t) t.innerHTML = `<p class="sub">Importando ${Math.min(i + 100, F.length)} de ${F.length}…</p>`; const r = await api('productos.importar', { bodega_id: b, filas: F.slice(i, i + 100) }); ok += r.creados; err.push(...r.errores); }
