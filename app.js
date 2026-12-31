@@ -293,7 +293,7 @@ const ACC_ADMIN = {
   rolguardar: async () => { const perms = $$('.rp').filter(c => c.checked).map(c => c.value), n = $('#rl_n').value.trim(); await api('roles.guardar', { id: S.rl.cur || undefined, nombre: n, descripcion: $('#rl_d').value.trim(), permisos: perms }); await rolesPantalla(); toast('Rol guardado'); },
   roleliminar: async () => { await api('roles.eliminar', { id: S.rl.cur }); await rolesPantalla(); toast('Rol eliminado'); }
 };
-const QUE_ES = [['REVENTA', '🛒', 'Lo compro y lo vendo', 'Mercancía de reventa'], ['PRODUCTO_TERMINADO', '🍞', 'Lo fabrico yo', 'Producto terminado'], ['MATERIA_PRIMA', '🧂', 'Es un ingrediente', 'Entra en lo que fabrico'], ['INSUMO', '📦', 'Es un insumo', 'Empaques, limpieza, herramientas']];
+const QUE_ES = [['REVENTA', '🛒', 'Lo compro y lo vendo', 'Mercancía de reventa'], ['PRODUCTO_TERMINADO', '🍞', 'Lo fabrico yo', 'Producto terminado, listo para vender'], ['GRANEL', '🥣', 'Lo fabrico a granel', 'Se envasa o empaca después (ej.: litros por empacar)'], ['MATERIA_PRIMA', '🧂', 'Es un ingrediente', 'Entra en lo que fabrico'], ['INSUMO', '📦', 'Es un insumo', 'Material de empaque, limpieza, herramientas']];
 const NOMCAT = { INSUMO: 'Insumos', MATERIA_PRIMA: 'Ingredientes', PRODUCTO_TERMINADO: 'Producto terminado', REVENTA: 'Mercancía' };
 function queEs() {
   const op = QUE_ES.filter(x => usaProd() || x[0] === 'REVENTA' || x[0] === 'INSUMO');
@@ -326,7 +326,7 @@ async function guardarProd() {
   let reg = {};
   if (id) reg = (await api('maestro.listar', { entidad: 'productos' })).find(x => x.id === id) || {};
   else {
-    let cats = await api('maestro.listar', { entidad: 'categorias' }), cat = cats.find(c => c.activa !== false && !c.padre_id && (!c.tipos || String(c.tipos).split(',').includes(tipo)));
+    let cats = await api('maestro.listar', { entidad: 'categorias' }), cat = (() => { const L = cats.filter(c => c.activa !== false && !c.padre_id && (!c.tipos || String(c.tipos).split(',').includes(tipo))), g = !!($('#pf_g') && $('#pf_g').checked); return (tipo === 'PRODUCTO_TERMINADO' ? L.find(c => /granel/i.test(c.nombre) === g) : tipo === 'INSUMO' ? L.find(c => /empaque/i.test(c.nombre)) : null) || L[0]; })();
     if (!cat) { const r = await api('maestro.guardar', { entidad: 'categorias', registro: { nombre: NOMCAT[tipo], tipos: tipo, padre_id: '', descripcion: '', extra: {} } }); cat = { id: r.id }; }
     reg = { tipo, categoria_id: cat.id, sku: skuNuevo(n) };
   }
@@ -603,7 +603,7 @@ const ACC = {
   },
   tab: p => { S.tab = p; S.fl = null; S.q = ''; cerrar(); render(); if (p === 'hoy' || p === 'inv') run(() => refrescar()); }, hacer: () => hacer(),
   verbo: p => { const [k, pre] = p.split('|'); if (k === 'empacar') return run(empacarPantalla); flujo(k, pre); },
-  filtro: p => { S.filtro = p; $('#m').innerHTML = vInv(); }, detalle: p => detalle(p), nuevoprod: () => { if (S.fl) S.pend = true; queEs(); }, nuevoprod2: p => formProd(p),
+  filtro: p => { S.filtro = p; $('#m').innerHTML = vInv(); }, detalle: p => detalle(p), nuevoprod: () => { if (S.fl) S.pend = true; queEs(); }, nuevoprod2: async p => { const g = p === 'GRANEL'; await formProd(g ? 'PRODUCTO_TERMINADO' : p); if (g && $('#pf_g')) $('#pf_g').checked = true; },
   editarprod: p => formProd('', p), guardarprod: () => guardarProd(), receta: p => formReceta(p), rcmas: () => { S.rc.filas.push({}); pintaReceta(prod(S.rc.id)); },
   rcquitar: p => { S.rc.filas.splice(Number(p), 1); pintaReceta(prod(S.rc.id)); }, rcguardar: () => guardarReceta(),
   escbar: () => escanear(v => { $('#pf_b').value = v; }), genbar: () => { $('#pf_b').value = codigoPropio(); toast('Código propio generado: imprime la etiqueta y pégala en el producto.'); },
