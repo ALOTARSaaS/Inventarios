@@ -375,39 +375,71 @@ async function formProd(tipo, id, copia) {
   const catsP = (await api('maestro.listar', { entidad: 'categorias' })).filter(c => c.activa !== false && !c.padre_id && (!c.tipos || String(c.tipos).split(',').includes(tipo)) || c.id === p.categoria_id), catAuto = id || copia ? p.categoria_id : (catParaTipo(catsP, tipo, false) || {}).id || '';
   S.pfCats = catsP;
   abrir(`<h1>${id ? 'Editar' : 'Nuevo'} producto</h1><p class="s">${id ? esc(p.nombre) : copia ? 'Copia de «' + esc(copia.nombre) + '»: cambia lo que haga falta.' : 'Solo lo básico: el resto lo completas después.'}</p>
-    <label>Nombre</label><input id="pf_n" value="${esc(p.nombre || '')}" placeholder="Ej.: Pan tajado" autocomplete="off">
-    <label>Código interno (SKU)</label><input id="pf_s" value="${esc(p.sku || '')}" placeholder="Escríbelo tú, ej.: ALF-001" autocomplete="off" autocapitalize="characters">
+    <label>Nombre</label><input id="pf_n" value="${esc(p.nombre || '')}" placeholder="Ej.: Pan tajado" autocomplete="off" maxlength="120" data-v="1">
+    <label>Código interno (SKU)</label><input id="pf_s" value="${esc(p.sku || '')}" placeholder="Escríbelo tú, ej.: ALF-001" autocomplete="off" autocapitalize="characters" maxlength="30" data-v="1">
     <div class="row"><div><label>Unidad</label><select id="pf_u">${und.map(u => `<option value="${esc(u.id)}" ${u.id === p.unidad_id || (!p.unidad_id && u.codigo === 'und') ? 'selected' : ''}>${esc(u.nombre)}</option>`).join('')}</select></div>
-    ${['REVENTA', 'PRODUCTO_TERMINADO'].includes(tipo) ? `<div><label>Precio de venta</label><input id="pf_p" type="number" inputmode="decimal" min="0" value="${esc(p.precio || '')}" placeholder="0"></div>` : ''}</div>
+    ${['REVENTA', 'PRODUCTO_TERMINADO'].includes(tipo) ? `<div><label>Precio de venta</label><input id="pf_p" type="number" inputmode="decimal" min="0" step="any" data-v="1" value="${esc(p.precio || '')}" placeholder="0"></div>` : ''}</div>
     <label>Categoría</label><select id="pf_k">${catsP.map(c => `<option value="${esc(c.id)}" ${c.id === catAuto ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}${id ? '' : `<option value="" ${catAuto ? '' : 'selected'}>Nueva: ${esc(NOMCAT[tipo])}</option>`}</select>
-    ${can('costos_ver') ? `<label>Costo por unidad (opcional)</label><input id="pf_c" type="number" inputmode="decimal" min="0" value="${esc(p.costo_promedio || '')}" placeholder="0">` : ''}
-    <label>Avísame cuando queden menos de (opcional)</label><input id="pf_m" type="number" inputmode="decimal" min="0" value="${esc(p.stock_minimo || '')}" placeholder="Ej.: 10">
-    <label>Código de barras</label><div class="codbox"><input id="pf_b" value="${esc(p.codigo_barras || '')}" placeholder="Si lo dejas vacío, se genera solo al guardar" autocomplete="off"><button class="btn mini" data-a="escbar" aria-label="Escanear">📷</button></div><button class="link" data-a="genbar">✨ Generar ahora</button><p class="sub" style="margin:2px 0 8px">Si el producto ya trae código de barras, escanéalo con 📷. Si no, déjalo vacío: el sistema crea uno para imprimir tus etiquetas.</p>
+    ${can('costos_ver') ? `<label>Costo por unidad (opcional)</label><input id="pf_c" type="number" inputmode="decimal" min="0" step="any" data-v="1" value="${esc(p.costo_promedio || '')}" placeholder="0">` : ''}
+    <label>Avísame cuando queden menos de (opcional)</label><input id="pf_m" type="number" inputmode="decimal" min="0" step="any" data-v="1" value="${esc(p.stock_minimo || '')}" placeholder="Ej.: 10">
+    <label>Código de barras</label><div class="codbox"><input id="pf_b" value="${esc(p.codigo_barras || '')}" placeholder="Si lo dejas vacío, se genera solo al guardar" autocomplete="off" maxlength="40" data-v="1"><button class="btn mini" data-a="escbar" aria-label="Escanear">📷</button></div><button class="link" data-a="genbar">✨ Generar ahora</button><p class="sub" style="margin:2px 0 8px">Si el producto ya trae código de barras, escanéalo con 📷. Si no, déjalo vacío: el sistema crea uno para imprimir tus etiquetas.</p>
     ${usaLotes() ? `<div class="chk"><input type="checkbox" id="pf_l" ${p.maneja_lote !== false && (id ? p.maneja_lote : true) ? 'checked' : ''}><label for="pf_l" style="margin:0;color:var(--tx)">Llevar control por lote</label></div>` : ''}
     ${usaVenc() ? `<div class="chk"><input type="checkbox" id="pf_v" ${id ? (p.maneja_vencimiento ? 'checked' : '') : 'checked'}><label for="pf_v" style="margin:0;color:var(--tx)">Tiene fecha de vencimiento</label></div>` : ''}
     ${tipo === 'PRODUCTO_TERMINADO' && usaProd() ? `<div class="chk"><input type="checkbox" id="pf_g" ${p.granel || p.es_granel ? 'checked' : ''}><label for="pf_g" style="margin:0;color:var(--tx)">Es un producto a granel (se envasa o empaca antes de venderse)</label></div>` : ''}
     ${!id && can('inv_inicial') && (bodsIni().length || (!realBods().length && adm())) ? `<h3 class="sec">¿Ya tienes de este producto?</h3><p class="sub">Escribe cuánto hay hoy en cada bodega. Deja en blanco donde no haya.</p>
-      ${filasBodegas()}${usaVenc() ? '<div id="pf_sv" style="display:block"><label>Fecha de vencimiento de lo que hay</label><input id="pf_sd" type="date"></div>' : ''}` : ''}
+      ${filasBodegas()}${usaVenc() ? '<div id="pf_sv" style="display:block"><label>Fecha de vencimiento de lo que hay</label><input id="pf_sd" type="date" data-v="1"></div>' : ''}` : ''}
     ${usaForm() && ['REVENTA', 'PRODUCTO_TERMINADO'].includes(tipo) ? posHtml(p) : ''}${exH}
     <button class="btn" data-a="guardarprod">Guardar producto</button><button class="link c" data-a="x">Cancelar</button>`);
 }
+/** Reglas de cada campo del formulario de producto. Devuelven el mensaje de error, o '' si el campo está bien. */
+const EAN_OK = c => { if (!/^(\d{8}|\d{12}|\d{13})$/.test(c)) return true; let t = 0; c.slice(0, -1).split('').reverse().forEach((x, i) => { t += Number(x) * (i % 2 === 0 ? 3 : 1); }); return String((10 - t % 10) % 10) === c.slice(-1); };
+const nrmP = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
+const esUnd = () => { const u = (S.unid || []).find(x => x.id === ($('#pf_u') || {}).value); return !!u && /^(und|unidad|unidades|u|par|pares|doc)$/i.test(String(u.codigo || '')); };
+const PF_REGLAS = {
+  pf_n: v => { v = v.replace(/\s+/g, ' ').trim(); if (!v) return 'Escribe el nombre del producto.'; if (v.length < 2) return 'El nombre es muy corto (mínimo 2 letras).'; if (!/[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9]/.test(v)) return 'El nombre debe tener letras o números.';
+    const o = items().find(x => x.id !== S.pf.id && nrmP(x.nombre) === nrmP(v)); return o ? `Ya existe «${o.nombre}» (código ${o.sku}).` : ''; },
+  pf_s: v => { v = v.trim(); if (!v) return 'Escribe el código interno (SKU).'; if (/\s/.test(v)) return 'El SKU no puede tener espacios. Usa guion: ALF-001.'; if (!/^[A-Za-z0-9][A-Za-z0-9._\-\/]*$/.test(v)) return 'Solo letras, números y los signos - _ . /';
+    const o = items().find(x => x.id !== S.pf.id && (nrmP(x.sku) === nrmP(v) || (x.codigo_barras && nrmP(x.codigo_barras) === nrmP(v)))); return o ? `Ese código ya lo usa «${o.nombre}».` : ''; },
+  pf_p: v => { if (v === '') return ''; const n = Number(v); return !isFinite(n) ? 'Escribe un número.' : n < 0 ? 'El precio no puede ser negativo.' : n > 999999999999 ? 'El precio es demasiado grande.' : ''; },
+  pf_c: v => { if (v === '') return ''; const n = Number(v); return !isFinite(n) ? 'Escribe un número.' : n < 0 ? 'El costo no puede ser negativo.' : n > 999999999999 ? 'El costo es demasiado grande.' : ''; },
+  pf_m: v => { if (v === '') return ''; const n = Number(v); return !isFinite(n) ? 'Escribe un número.' : n < 0 ? 'No puede ser negativo.' : n > 999999999999 ? 'Es demasiado grande.' : (esUnd() && !Number.isInteger(n)) ? 'Esta unidad se cuenta en enteros (sin decimales).' : ''; },
+  pf_b: v => { v = v.replace(/\s+/g, ''); if (!v) return ''; if (!/^[A-Za-z0-9.\-\/]{1,40}$/.test(v)) return 'Solo letras, números y los signos - . /'; if (!EAN_OK(v)) return 'El último dígito no coincide: revisa el código o escanéalo de nuevo.';
+    const o = items().find(x => x.id !== S.pf.id && (nrmP(x.codigo_barras) === nrmP(v) || nrmP(x.sku) === nrmP(v))); return o ? `Ese código ya lo usa «${o.nombre}».` : ''; },
+  pf_sd: v => { const filas = $$('.sib').some(i => num(i.value) > 0); return filas && $('#pf_v') && $('#pf_v').checked && !v ? 'Escribe la fecha de vencimiento de lo que ya tienes.' : ''; }
+};
+/** Muestra u oculta el mensaje de error debajo de un campo. */
+function pfMarca(el, msg) {
+  el.classList.toggle('bad', !!msg); el.setAttribute('aria-invalid', msg ? 'true' : 'false');
+  const host = el.closest('.codbox') || el; let fe = host.nextElementSibling; if (!fe || !fe.classList.contains('fe')) { fe = document.createElement('div'); fe.className = 'fe'; fe.setAttribute('role', 'alert'); host.after(fe); }
+  fe.textContent = msg || '';
+}
+/** Revisa todos los campos; marca los que fallan y lleva el cursor al primero. Devuelve true si todo está bien. */
+function pfValidar() {
+  let primero = null;
+  Object.keys(PF_REGLAS).forEach(id => { const el = $('#' + id); if (!el) return; const m = PF_REGLAS[id](el.value); pfMarca(el, m); if (m && !primero) primero = el; });
+  $$('.sib').forEach(i => { const n = i.value === '' ? 0 : Number(i.value), m = !isFinite(n) || n < 0 ? 'No puede ser negativo.' : (esUnd() && !Number.isInteger(n)) ? 'Esta unidad se cuenta en enteros.' : ''; pfMarca(i, m); if (m && !primero) primero = i; });
+  if (primero) { primero.scrollIntoView({ block: 'center' }); primero.focus(); toast(((primero.closest('.codbox') || primero).nextElementSibling || {}).textContent || 'Revisa los campos marcados en rojo.', true); return false; }
+  return true;
+}
+document.addEventListener('focusout', e => { const t = e.target; if (S.pf && t && t.dataset && t.dataset.v && PF_REGLAS[t.id]) pfMarca(t, PF_REGLAS[t.id](t.value)); });
+document.addEventListener('input', e => { const t = e.target; if (S.pf && t && t.classList && t.classList.contains('bad') && PF_REGLAS[t.id]) pfMarca(t, PF_REGLAS[t.id](t.value)); });
 /** Guarda el producto con todo lo que antes había que decidir: categoría (se crea si falta), SKU (se sugiere). */
 async function guardarProd() {
-  const n = $('#pf_n').value.trim(); if (!n) throw new Error('Escribe el nombre del producto.');
-  if (!$('#pf_s').value.trim()) throw new Error('Escribe el código interno (SKU) del producto.');
+  if (!pfValidar()) return;
+  const n = $('#pf_n').value.replace(/\s+/g, ' ').trim();
   const { tipo, id } = S.pf, bar = $('#pf_b').value.trim();
   let reg = {};
   if (id) reg = (await api('maestro.listar', { entidad: 'productos' })).find(x => x.id === id) || {};
   else {
     let cats = S.pfCats || await api('maestro.listar', { entidad: 'categorias' }), cat = $('#pf_k') && $('#pf_k').value ? { id: $('#pf_k').value } : ($('#pf_k') ? null : catParaTipo(cats, tipo, !!($('#pf_g') && $('#pf_g').checked)));
     if (!cat) { const r = await api('maestro.guardar', { entidad: 'categorias', registro: { nombre: NOMCAT[tipo], tipos: tipo, padre_id: '', descripcion: '', extra: {} } }); cat = { id: r.id }; }
-    reg = { tipo, categoria_id: cat.id, sku: $('#pf_s').value.trim() };
+    reg = { tipo, categoria_id: cat.id, sku: $('#pf_s').value.trim().toUpperCase() };
   }
   const filas = $('.sib') ? leerFilas() : [], venc = $('#pf_sd') ? $('#pf_sd').value : '', si = filas.length;
   if (si && $('#pf_v') && $('#pf_v').checked && !venc) throw new Error('Escribe la fecha de vencimiento de lo que ya tienes.');
   if (id && $('#pf_k') && $('#pf_k').value) reg.categoria_id = $('#pf_k').value;
-  if (id && $('#pf_s') && $('#pf_s').value.trim()) reg.sku = $('#pf_s').value.trim();
-  Object.assign(reg, { nombre: n, unidad_id: $('#pf_u').value, codigo_barras: bar, stock_minimo: num($('#pf_m').value) });
+  if (id && $('#pf_s') && $('#pf_s').value.trim()) reg.sku = $('#pf_s').value.trim().toUpperCase();
+  Object.assign(reg, { nombre: n, unidad_id: $('#pf_u').value, codigo_barras: bar.replace(/\s+/g, ''), stock_minimo: num($('#pf_m').value) });
   if ($('#pf_p')) reg.precio = num($('#pf_p').value); if ($('#pf_c')) reg.costo_promedio = num($('#pf_c').value);
   reg.es_granel = !!($('#pf_g') && $('#pf_g').checked); if ($('#pf_l')) reg.maneja_lote = $('#pf_l').checked; if ($('#pf_v')) { reg.maneja_vencimiento = $('#pf_v').checked; if (reg.maneja_vencimiento) reg.maneja_lote = true; }
   reg.extra = await extraLeer('productos'); if ($('[data-ps]')) reg.posologia = posLeer();
