@@ -389,11 +389,15 @@ async function formReceta(id) {
 }
 function pintaReceta(p, comp) {
   const R = S.rc; comp = comp || items().filter(x => x.id !== R.id && x.tipo !== 'REVENTA');
+  // etapas de manufactura: el granel solo lleva ingredientes; si se arma desde un granel, solo ese granel + insumos
+  const idG = R.filas.map(f => prod(f.componente_id)).find(x => x && x.granel);
+  const permitido = (c, f) => p.granel ? c.tipo === 'MATERIA_PRIMA' : (idG && !(f.componente_id === idG.id) ? c.tipo === 'INSUMO' : true);
+  const ayuda = p.granel ? 'Un producto a granel se hace solo con <b>ingredientes</b>. Los insumos de empaque van en el producto terminado.' : idG ? 'Se empaca desde «' + esc(idG.nombre) + '»: agrega solo los <b>insumos</b> (frasco, tapa, etiqueta…).' : '';
   abrir(`<h1>¿De qué está hecho?</h1><p class="s">${esc(p.nombre)}: lo que se gasta para hacer <b>${fmt(R.rend)} ${esc(p.unidad)}</b>.</p>
-    ${R.filas.map((f, i) => `<div class="card"><label style="margin-top:0">Ingrediente o insumo</label><select data-rc="${i}|componente_id"><option value="">— elige —</option>${comp.map(c => `<option value="${esc(c.id)}" ${c.id === f.componente_id ? 'selected' : ''}>${esc(c.nombre)} (${esc(c.unidad)})</option>`).join('')}</select>
+    ${R.filas.map((f, i) => `<div class="card"><label style="margin-top:0">${p.granel ? 'Ingrediente' : 'Granel, ingrediente o insumo'}</label><select data-rc="${i}|componente_id"><option value="">— elige —</option>${comp.filter(c => permitido(c, f)).map(c => `<option value="${esc(c.id)}" ${c.id === f.componente_id ? 'selected' : ''}>${esc(c.nombre)} (${esc(c.unidad)})</option>`).join('')}</select>
       <div class="row"><div><label>Cantidad</label><input data-rc="${i}|cantidad" type="number" inputmode="decimal" min="0" value="${esc(f.cantidad || '')}"></div><div><label>Merma % (opcional)</label><input data-rc="${i}|merma_pct" type="number" inputmode="decimal" min="0" value="${esc(f.merma_pct || '')}"></div></div>
       ${R.filas.length > 1 ? `<button class="link" data-a="rcquitar" data-p="${i}">Quitar</button>` : ''}</div>`).join('')}
-    <button class="btn g" data-a="rcmas">＋ Agregar otro</button><button class="btn" data-a="rcguardar">Guardar receta</button><button class="link c" data-a="x">Cancelar</button>`);
+    ${ayuda ? `<p class="sub">${ayuda}</p>` : ''}<button class="btn g" data-a="rcmas">＋ Agregar otro</button><button class="btn" data-a="rcguardar">Guardar receta</button><button class="link c" data-a="x">Cancelar</button>`);
 }
 async function guardarReceta() {
   const R = S.rc, comps = R.filas.filter(f => f.componente_id); if (!comps.length) throw new Error('Agrega al menos un ingrediente.');
@@ -1209,7 +1213,6 @@ const ACC_OPS = {
   ocrecibir: p => run(() => ocRecibir(p)),
   ocrecibir2: p => run(async () => { const L = $$('[data-rl]').map(c => ({ producto_id: c.dataset.rl, cantidad: num(c.querySelector('[data-rc]').value), lote: c.querySelector('[data-rlote]') ? c.querySelector('[data-rlote]').value.trim() : '', vencimiento: c.querySelector('[data-rv]') ? c.querySelector('[data-rv]').value : '' })).filter(l => l.cantidad > 0);
     if (!L.length) throw new Error('Escribe lo que llegó de al menos un producto.'); await api('compras.recibir', { id: p, lineas: L }); await refrescar(); await comprasLista(); toast('Mercancía recibida y con entrada a la bodega'); }),
-  docpdf: p => bajarPdf('documentos.pdf', { id: p }, false),
   traslados: () => run(trasLista), trdet: p => run(() => trDet(p)), trnuevo: p => run(() => trForm(p)),
   trguardar: p => run(async () => { const L = leerOp(); if (!L.length) throw new Error('Agrega al menos un producto.'); if (L.some(l => !(l.cantidad > 0))) throw new Error('Escribe la cantidad de cada producto.');
     const r = await api('traslados.guardar', { id: p || undefined, bodega_origen_id: $('#tr_o').value, bodega_destino_id: $('#tr_d').value, notas: $('#tr_n').value.trim(), lineas: L.map(l => ({ producto_id: l.producto_id, cantidad: l.cantidad })) });
@@ -1399,7 +1402,7 @@ document.addEventListener('change', e => {
   if (t.dataset && t.dataset.x) { S.fl.x[t.dataset.x] = t.value; if (t.dataset.x === 'origen') { paso2(); return; }
     if (t.dataset.x === 'bodega_contar') { S.fl.x.bodega = t.value; S.fl.c = {}; pintaFlujo(); return; }
     if (t.value === '__nuevo__') { const k = t.dataset.x; abrir(`<h1>${k === 'cliente' ? 'Cliente nuevo' : k === 'proveedor' ? 'Proveedor nuevo' : 'Bodega nueva'}</h1><label>Nombre</label><input id="qn_n" autocomplete="off"><button class="btn" data-a="qcrear" data-p="${k}">Crear y usar</button><button class="link c" data-a="x">Cancelar</button>`); } }
-  else if (t.dataset && t.dataset.rc) { const [i, k] = t.dataset.rc.split('|'); S.rc.filas[Number(i)][k] = t.value; }
+  else if (t.dataset && t.dataset.rc) { const [i, k] = t.dataset.rc.split('|'); S.rc.filas[Number(i)][k] = t.value; if (k === 'componente_id') pintaReceta(prod(S.rc.id)); }
 });
 ACC.qcrear = async p => {
   const n = $('#qn_n').value.trim(); if (!n) throw new Error('Escribe el nombre.'); let r;
