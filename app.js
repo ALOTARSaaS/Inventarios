@@ -368,11 +368,12 @@ function catParaTipo(cats, tipo, granel) {
   return L.sort((a, b) => nombre(a) - nombre(b) || exacta(a) - exacta(b))[0] || null;
 }
 async function formProd(tipo, id, copia) {
-  const und = await unidades(); let p = {};
+  let p = {};
   if (copia) { p = Object.assign({}, copia, { nombre: copia.nombre + ' (copia)', sku: '', codigo_barras: '' }); tipo = p.tipo; }
-  if (id) { const L = await api('maestro.listar', { entidad: 'productos' }); p = L.find(x => x.id === id) || {}; tipo = p.tipo; }
-  S.pf = { tipo, id: id || '' }; const exH = await extraHtml('productos', p.extra);
-  const catsP = (await api('maestro.listar', { entidad: 'categorias' })).filter(c => c.activa !== false && !c.padre_id && (!c.tipos || String(c.tipos).split(',').includes(tipo)) || c.id === p.categoria_id), catAuto = id || copia ? p.categoria_id : (catParaTipo(catsP, tipo, false) || {}).id || '';
+  if (id) { p = prodCompleto(id) || (await api('maestro.listar', { entidad: 'productos' })).find(x => x.id === id) || {}; tipo = p.tipo; }
+  S.pf = { tipo, id: id || '' };
+  const [und, exH, todasCats] = await Promise.all([unidades(), extraHtml('productos', p.extra), api('maestro.listar', { entidad: 'categorias' })]); // en paralelo: una sola espera
+  const catsP = todasCats.filter(c => c.activa !== false && !c.padre_id && (!c.tipos || String(c.tipos).split(',').includes(tipo)) || c.id === p.categoria_id), catAuto = id || copia ? p.categoria_id : (catParaTipo(catsP, tipo, false) || {}).id || '';
   S.pfCats = catsP;
   abrir(`<h1>${id ? 'Editar' : 'Nuevo'} producto</h1><p class="s">${id ? esc(p.nombre) : copia ? 'Copia de «' + esc(copia.nombre) + '»: cambia lo que haga falta.' : 'Solo lo básico: el resto lo completas después.'}</p>
     <label>Nombre</label><input id="pf_n" value="${esc(p.nombre || '')}" placeholder="Ej.: Pan tajado" autocomplete="off" maxlength="120" data-v="1">
@@ -390,6 +391,12 @@ async function formProd(tipo, id, copia) {
       ${filasBodegas()}${usaVenc() ? '<div id="pf_sv" style="display:block"><label>Fecha de vencimiento de lo que hay</label><input id="pf_sd" type="date" data-v="1"></div>' : ''}` : ''}
     ${usaForm() && ['REVENTA', 'PRODUCTO_TERMINADO'].includes(tipo) ? posHtml(p) : ''}${exH}
     <button class="btn" data-a="guardarprod">Guardar producto</button><button class="link c" data-a="x">Cancelar</button>`);
+}
+/** Datos del producto para el formulario, tomados de la lista que ya está en pantalla (evita pedir toda la tabla al servidor). Null si no alcanza. */
+function prodCompleto(id) {
+  const it = items().find(x => x.id === id); if (!it || !it.unidad_id || !it.categoria_id) return null;
+  return { id: it.id, nombre: it.nombre, sku: it.sku, codigo_barras: it.codigo_barras, tipo: it.tipo, categoria_id: it.categoria_id, unidad_id: it.unidad_id, precio: it.precio, costo_promedio: it.costo, stock_minimo: it.minimo,
+    maneja_lote: it.maneja_lote, maneja_vencimiento: it.maneja_vencimiento, es_granel: it.granel, extra: it.extra, posologia: it.posologia };
 }
 /** Reglas de cada campo del formulario de producto. Devuelven el mensaje de error, o '' si el campo está bien. */
 const EAN_OK = c => { if (!/^(\d{8}|\d{12}|\d{13})$/.test(c)) return true; let t = 0; c.slice(0, -1).split('').reverse().forEach((x, i) => { t += Number(x) * (i % 2 === 0 ? 3 : 1); }); return String((10 - t % 10) % 10) === c.slice(-1); };
@@ -459,7 +466,7 @@ async function guardarProd() {
   const n = $('#pf_n').value.replace(/\s+/g, ' ').trim();
   const { tipo, id } = S.pf, bar = $('#pf_b').value.trim();
   let reg = {};
-  if (id) reg = (await api('maestro.listar', { entidad: 'productos' })).find(x => x.id === id) || {};
+  if (id) reg = { id }; // al editar basta con el id y lo que cambió: el servidor completa el resto con lo guardado
   else {
     let cats = S.pfCats || await api('maestro.listar', { entidad: 'categorias' }), cat = $('#pf_k') && $('#pf_k').value ? { id: $('#pf_k').value } : ($('#pf_k') ? null : catParaTipo(cats, tipo, !!($('#pf_g') && $('#pf_g').checked)));
     if (!cat) { const r = await api('maestro.guardar', { entidad: 'categorias', registro: { nombre: NOMCAT[tipo], tipos: tipo, padre_id: '', descripcion: '', extra: {} } }); cat = { id: r.id }; }
