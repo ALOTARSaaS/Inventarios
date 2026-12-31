@@ -300,14 +300,28 @@ function queEs() {
   abrir(`<h1>Nuevo producto</h1><p class="s">¿Qué es?</p>${op.map(x => `<button class="opt" data-a="nuevoprod2" data-p="${x[0]}"><b>${x[1]} ${x[2]}</b><span>${x[3]}</span></button>`).join('')}${usaProd() ? '' : `<div class="note" style="margin-top:10px"><b>¿También fabricas lo que vendes?</b><br>${adm() ? 'Actívalo y te mostramos ingredientes, productos fabricados y a granel.' : 'Pídele al administrador que active «Fabrico lo que vendo» en Más → Mi negocio.'}</div>${adm() ? '<button class="btn g" data-a="actprod">Sí, activar producción</button>' : ''}`}<button class="link c" data-a="x">Cancelar</button>`);
 }
 async function unidades() { if (!S.unid) S.unid = await api('maestro.listar', { entidad: 'unidades' }); return S.unid.filter(u => u.activa !== false); }
+
+/** Elige la categoría automática de un producto nuevo según lo que es. Nunca mete una reventa en «Producto terminado», ni al revés. */
+const CAT_PALABRAS = { REVENTA: /reventa|mercanc/i, PRODUCTO_TERMINADO: /terminado|granel|preparacion|platos|dietario/i, MATERIA_PRIMA: /ingred|materia/i, INSUMO: /empaque|insumo|desechable/i };
+function catParaTipo(cats, tipo, granel) {
+  const acepta = c => c.activa !== false && !c.padre_id && (!c.tipos || String(c.tipos).split(',').includes(tipo));
+  const choca = c => Object.keys(CAT_PALABRAS).some(t => t !== tipo && CAT_PALABRAS[t].test(c.nombre) && !CAT_PALABRAS[tipo].test(c.nombre));
+  let L = cats.filter(acepta).filter(c => !choca(c));
+  if (tipo === 'PRODUCTO_TERMINADO') L = L.filter(c => /granel/i.test(c.nombre) === granel);
+  const exacta = c => String(c.tipos || '') === tipo ? 0 : 1, nombre = c => CAT_PALABRAS[tipo].test(c.nombre) ? 0 : 1;
+  return L.sort((a, b) => nombre(a) - nombre(b) || exacta(a) - exacta(b))[0] || null;
+}
 async function formProd(tipo, id) {
   const und = await unidades(); let p = {};
   if (id) { const L = await api('maestro.listar', { entidad: 'productos' }); p = L.find(x => x.id === id) || {}; tipo = p.tipo; }
   S.pf = { tipo, id: id || '' }; const exH = await extraHtml('productos', p.extra);
+  const catsP = (await api('maestro.listar', { entidad: 'categorias' })).filter(c => c.activa !== false && !c.padre_id && (!c.tipos || String(c.tipos).split(',').includes(tipo)) || c.id === p.categoria_id), catAuto = id ? p.categoria_id : (catParaTipo(catsP, tipo, false) || {}).id || '';
+  S.pfCats = catsP;
   abrir(`<h1>${id ? 'Editar' : 'Nuevo'} producto</h1><p class="s">${id ? esc(p.nombre) : 'Solo lo básico: el resto lo completas después.'}</p>
     <label>Nombre</label><input id="pf_n" value="${esc(p.nombre || '')}" placeholder="Ej.: Pan tajado" autocomplete="off">
     <div class="row"><div><label>Unidad</label><select id="pf_u">${und.map(u => `<option value="${esc(u.id)}" ${u.id === p.unidad_id || (!p.unidad_id && u.codigo === 'und') ? 'selected' : ''}>${esc(u.nombre)}</option>`).join('')}</select></div>
     ${['REVENTA', 'PRODUCTO_TERMINADO'].includes(tipo) ? `<div><label>Precio de venta</label><input id="pf_p" type="number" inputmode="decimal" min="0" value="${esc(p.precio || '')}" placeholder="0"></div>` : ''}</div>
+    <label>Categoría</label><select id="pf_k">${catsP.map(c => `<option value="${esc(c.id)}" ${c.id === catAuto ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}${id ? '' : `<option value="" ${catAuto ? '' : 'selected'}>Nueva: ${esc(NOMCAT[tipo])}</option>`}</select>
     ${can('costos_ver') ? `<label>Costo por unidad (opcional)</label><input id="pf_c" type="number" inputmode="decimal" min="0" value="${esc(p.costo_promedio || '')}" placeholder="0">` : ''}
     <label>Avísame cuando queden menos de (opcional)</label><input id="pf_m" type="number" inputmode="decimal" min="0" value="${esc(p.stock_minimo || '')}" placeholder="Ej.: 10">
     <label>Código de barras (opcional)</label><div class="codbox"><input id="pf_b" value="${esc(p.codigo_barras || '')}" placeholder="Escanéalo o escríbelo" autocomplete="off"><button class="btn mini" data-a="escbar" aria-label="Escanear">📷</button></div><button class="link" data-a="genbar">✨ Generar un código propio</button>
@@ -326,12 +340,13 @@ async function guardarProd() {
   let reg = {};
   if (id) reg = (await api('maestro.listar', { entidad: 'productos' })).find(x => x.id === id) || {};
   else {
-    let cats = await api('maestro.listar', { entidad: 'categorias' }), cat = (() => { const L = cats.filter(c => c.activa !== false && !c.padre_id && (!c.tipos || String(c.tipos).split(',').includes(tipo))), g = !!($('#pf_g') && $('#pf_g').checked); return (tipo === 'PRODUCTO_TERMINADO' ? L.find(c => /granel/i.test(c.nombre) === g) : tipo === 'INSUMO' ? L.find(c => /empaque/i.test(c.nombre)) : null) || L[0]; })();
+    let cats = await api('maestro.listar', { entidad: 'categorias' }), cat = $('#pf_k') && $('#pf_k').value ? { id: $('#pf_k').value } : ($('#pf_k') ? null : catParaTipo(cats, tipo, !!($('#pf_g') && $('#pf_g').checked)));
     if (!cat) { const r = await api('maestro.guardar', { entidad: 'categorias', registro: { nombre: NOMCAT[tipo], tipos: tipo, padre_id: '', descripcion: '', extra: {} } }); cat = { id: r.id }; }
     reg = { tipo, categoria_id: cat.id, sku: skuNuevo(n) };
   }
   const filas = $('.sib') ? leerFilas() : [], venc = $('#pf_sd') ? $('#pf_sd').value : '', si = filas.length;
   if (si && $('#pf_v') && $('#pf_v').checked && !venc) throw new Error('Escribe la fecha de vencimiento de lo que ya tienes.');
+  if (id && $('#pf_k') && $('#pf_k').value) reg.categoria_id = $('#pf_k').value;
   Object.assign(reg, { nombre: n, unidad_id: $('#pf_u').value, codigo_barras: bar, stock_minimo: num($('#pf_m').value) });
   if ($('#pf_p')) reg.precio = num($('#pf_p').value); if ($('#pf_c')) reg.costo_promedio = num($('#pf_c').value);
   reg.es_granel = !!($('#pf_g') && $('#pf_g').checked); if ($('#pf_l')) reg.maneja_lote = $('#pf_l').checked; if ($('#pf_v')) { reg.maneja_vencimiento = $('#pf_v').checked; if (reg.maneja_vencimiento) reg.maneja_lote = true; }
@@ -603,7 +618,7 @@ const ACC = {
   },
   tab: p => { S.tab = p; S.fl = null; S.q = ''; cerrar(); render(); if (p === 'hoy' || p === 'inv') run(() => refrescar()); }, hacer: () => hacer(),
   verbo: p => { const [k, pre] = p.split('|'); if (k === 'empacar') return run(empacarPantalla); flujo(k, pre); },
-  filtro: p => { S.filtro = p; $('#m').innerHTML = vInv(); }, detalle: p => detalle(p), nuevoprod: () => { if (S.fl) S.pend = true; queEs(); }, actprod: async () => { await api('config.guardar', { clave: 'usa_produccion', valor: 'true' }); S.cfg = await api('config.listar'); queEs(); toast('Producción activada'); }, nuevoprod2: async p => { const g = p === 'GRANEL'; await formProd(g ? 'PRODUCTO_TERMINADO' : p); if (g && $('#pf_g')) $('#pf_g').checked = true; },
+  filtro: p => { S.filtro = p; $('#m').innerHTML = vInv(); }, detalle: p => detalle(p), nuevoprod: () => { if (S.fl) S.pend = true; queEs(); }, actprod: async () => { await api('config.guardar', { clave: 'usa_produccion', valor: 'true' }); S.cfg = await api('config.listar'); queEs(); toast('Producción activada'); }, nuevoprod2: async p => { const g = p === 'GRANEL'; await formProd(g ? 'PRODUCTO_TERMINADO' : p); if (g && $('#pf_g')) { $('#pf_g').checked = true; $('#pf_g').dispatchEvent(new Event('change', { bubbles: true })); } },
   editarprod: p => formProd('', p), guardarprod: () => guardarProd(), receta: p => formReceta(p), rcmas: () => { S.rc.filas.push({}); pintaReceta(prod(S.rc.id)); },
   rcquitar: p => { S.rc.filas.splice(Number(p), 1); pintaReceta(prod(S.rc.id)); }, rcguardar: () => guardarReceta(),
   escbar: () => escanear(v => { $('#pf_b').value = v; }), genbar: () => { $('#pf_b').value = codigoPropio(); toast('Código propio generado: imprime la etiqueta y pégala en el producto.'); },
@@ -1308,6 +1323,7 @@ const ACC_EMP = {
 Object.assign(ACC, ACC_EMP);
 document.addEventListener('input', e => { if (e.target.id === 'em_c' || e.target.id === 'em_m') empPrev(); });
 document.addEventListener('change', e => { if (e.target.id === 'em_t') empPrev(); });
+document.addEventListener('change', e => { if (e.target.id === 'pf_g' && S.pf && !S.pf.id && $('#pf_k')) { const c = catParaTipo(S.pfCats || [], S.pf.tipo, e.target.checked); $('#pf_k').value = c ? c.id : ''; } });
 async function pedLista() {
   const [L, C] = await Promise.all([api('pedidos.listar'), api('maestro.listar', { entidad: 'clientes' })]); S.peds = L; S.cliL = C;
   const nc = id => (C.find(c => c.id === id) || {}).nombre || 'Consumidor final';
