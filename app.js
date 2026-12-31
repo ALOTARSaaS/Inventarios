@@ -16,20 +16,31 @@ function toast(t, err) { const e = $('#toast'); e.textContent = t; e.className =
 async function run(fn) { try { await fn(); } catch (e) { toast(e.message || String(e), true); } }
 
 /* ===== Servidor ===== */
+/* Caché de lecturas: repetir una pantalla en menos de 45 s no vuelve al servidor; cualquier cambio (escritura) la vacía. */
+const RC = new Map(), RC_TTL = 45000, esLectura = a => /\.(listar|obtener)$/.test(a) || a === 'v2.empacables' || a === 'plan.estado';
+const rcClave = (a, d) => a + '|' + (S.emp && S.emp.id) + '|' + JSON.stringify(d);
+function rcSembrar(a, d, v) { if (v !== undefined && v !== null) RC.set(rcClave(a, d), { t: Date.now(), v: JSON.stringify(v) }); }
+let CARGANDO = 0, TCARGA = null;
+function cargaIni() { CARGANDO++; $('#ld').style.display = 'block'; if (!TCARGA) TCARGA = setTimeout(() => { if (CARGANDO > 0) $('#ld2').style.display = 'block'; }, 350); }
+function cargaFin() { CARGANDO = Math.max(0, CARGANDO - 1); if (!CARGANDO) { $('#ld').style.display = 'none'; $('#ld2').style.display = 'none'; clearTimeout(TCARGA); TCARGA = null; } }
 async function api(accion, datos = {}) {
-  $('#ld').style.display = 'block';
+  const lee = esLectura(accion), k = lee ? rcClave(accion, datos) : '', c = lee && RC.get(k);
+  if (c && Date.now() - c.t < RC_TTL) return JSON.parse(c.v);
+  if (!lee && accion !== 'v2.refresco') RC.clear();
+  cargaIni();
   try {
     const r = await fetch(S.api, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ accion, token: S.token, empresaId: S.emp && S.emp.id, datos }) });
     const j = await r.json();
     if (!j.ok) {
       if (j.error === 'SESION') { salir(); throw new Error('Tu sesión expiró. Entra de nuevo.'); }
-      if (j.error === 'FIRMA' && !datos._firma) { $('#ld').style.display = 'none'; datos._firma = await pedirFirma(); return api(accion, datos); }
+      if (j.error === 'FIRMA' && !datos._firma) { cargaFin(); CARGANDO++; datos._firma = await pedirFirma(); return api(accion, datos); }
       throw new Error(j.error);
     }
     if (j.refresco) S.refPre = { t: Date.now(), R: j.refresco };
+    if (lee) RC.set(k, { t: Date.now(), v: JSON.stringify(j.datos === undefined ? null : j.datos) });
     return j.datos;
   } catch (e) { throw e instanceof TypeError ? new Error('Sin conexión con el servidor. Revisa tu internet.') : e; }
-  finally { $('#ld').style.display = 'none'; }
+  finally { cargaFin(); }
 }
 function pedirFirma() {
   return new Promise((ok, no) => {
@@ -66,7 +77,8 @@ async function refrescar(primera) {
     if (R.voc) { S.voc = R.voc; S.vocEmp = S.emp && S.emp.id; S.campos = null; } armarVoc();
     if (R.plan) S.plan = R.plan; if (R.notif) S.notifN = R.notif;
     if (S.sup === undefined && S.token) S.sup = !!((await api('plataforma.es').catch(() => ({}))).super);
-    S.cfg = R.cfg || S.cfg || {}; S.bod = R.bod || []; S.hoy = R.hoy; S.inv = R.inv; S.docs = null; S.pend = R.pend || { compras: [], recibir: [], ajustes: [] };
+    S.cfg = R.cfg || S.cfg || {}; S.bod = R.bod || []; S.hoy = R.hoy; S.inv = R.inv; S.docs = null; S.pend = R.pend || { compras: [], recibir: [], ajustes: [] }; S.refT = Date.now();
+    ['categorias', 'unidades', 'proveedores', 'clientes'].forEach(en => rcSembrar('maestro.listar', { entidad: en }, R[en])); rcSembrar('campos.listar', {}, R.campos); rcSembrar('bodegas.listar', {}, R.bod);
     if (R.errores && R.errores.length) S.aviso = R.errores[0];
   } catch (e) { if (/desconoc|no existe|acci[oó]n/i.test(e.message || '')) await refrescarViejo(); else { S.aviso = e.message; S.bod = S.bod || []; } }
   if (primera) { try { LS.set('emp', JSON.stringify(S.emp)); } catch (e) { /* nada */ } }
@@ -630,7 +642,7 @@ const ACC = {
     for (const q of ['categorias', 'bodegas']) await api('plantilla.aplicar', { que: q, items: null }).catch(() => null); // si ya existen, no pasa nada
     cerrar(); await entrar(emp); toast('¡Listo! Tu negocio está preparado.');
   },
-  tab: p => { S.tab = p; S.fl = null; S.q = ''; cerrar(); render(); if (p === 'hoy' || p === 'inv') run(() => refrescar()); }, hacer: () => hacer(),
+  tab: p => { S.tab = p; S.fl = null; S.q = ''; cerrar(); render(); if ((p === 'hoy' || p === 'inv') && Date.now() - (S.refT || 0) > 30000) run(() => refrescar()); }, hacer: () => hacer(),
   verbo: p => { const [k, pre] = p.split('|'); if (k === 'empacar') return run(empacarPantalla); flujo(k, pre); },
   filtro: p => { S.filtro = p; $('#m').innerHTML = vInv(); }, detalle: p => detalle(p), nuevoprod: () => { if (S.fl) S.pend = true; queEs(); }, actprod: async () => { await api('config.guardar', { clave: 'usa_produccion', valor: 'true' }); S.cfg = await api('config.listar'); queEs(); toast('Producción activada'); }, nuevoprod2: async p => { const g = p === 'GRANEL'; await formProd(g ? 'PRODUCTO_TERMINADO' : p); if (g && $('#pf_g')) { $('#pf_g').checked = true; $('#pf_g').dispatchEvent(new Event('change', { bubbles: true })); } },
   editarprod: p => formProd('', p), guardarprod: () => guardarProd(), receta: p => formReceta(p), rcmas: () => { S.rc.filas.push({}); pintaReceta(prod(S.rc.id)); },
