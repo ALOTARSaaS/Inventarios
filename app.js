@@ -423,6 +423,36 @@ function pfValidar() {
 }
 document.addEventListener('focusout', e => { const t = e.target; if (S.pf && t && t.dataset && t.dataset.v && PF_REGLAS[t.id]) pfMarca(t, PF_REGLAS[t.id](t.value)); });
 document.addEventListener('input', e => { const t = e.target; if (S.pf && t && t.classList && t.classList.contains('bad') && PF_REGLAS[t.id]) pfMarca(t, PF_REGLAS[t.id](t.value)); });
+/* ---- Validaciones de clientes, proveedores, unidades, categorías, puntos de venta, bodegas ---- */
+const vNombre = (v, max) => { v = v.replace(/\s+/g, ' ').trim(); return !v ? 'Escribe el nombre.' : v.length < 2 ? 'El nombre es muy corto (mínimo 2 letras).' : v.length > max ? `Máximo ${max} caracteres.` : !/[A-Za-zÁÉÍÓÚÜÑáéíóúüñ0-9]/.test(v) ? 'El nombre debe tener letras o números.' : ''; };
+const vTel = v => { v = v.trim(); if (!v) return ''; const d = v.replace(/\D/g, ''); return !/^[0-9+\-\s().]+$/.test(v) ? 'Solo números y los signos + - ( ).' : d.length < 7 || d.length > 15 ? 'Debe tener entre 7 y 15 números.' : ''; };
+const vMail = v => { v = v.trim(); return !v ? '' : v.length > 100 ? 'Es demasiado largo.' : /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v) ? '' : 'Correo no válido (ej.: nombre@empresa.com).'; };
+const vNit = (v, ent) => { v = v.trim().toUpperCase(); if (!v) return ''; if (!/^[A-Z0-9][A-Z0-9.\-]{3,19}$/.test(v)) return 'De 4 a 20 caracteres: letras, números, punto o guion (sin espacios).';
+  const o = (S.cfL || []).find(x => x.id !== (S.cfId || '') && x.activo !== false && String(x.nit || '').toUpperCase() === v); return o ? `Ya está registrado para «${o.nombre}».` : ''; };
+const vMax = (v, max) => v.trim().length > max ? `Máximo ${max} caracteres.` : '';
+/** Regla de cada campo `cf_*` según el catálogo que se edita. */
+function reglaCat(ent, campo, v) {
+  const rep = (k, f) => { const o = (S.cfL || []).find(x => x.id !== (S.cfId || '') && sinTilde(x[k]) === sinTilde(f) && x.activo !== false && x.activa !== false); return o ? `Ya existe «${o[k]}».` : ''; };
+  if (campo === 'nombre') { const m = vNombre(v, ent === 'unidades' ? 40 : ent === 'proveedores' || ent === 'clientes' ? 120 : 60); return m || rep('nombre', v); }
+  if (campo === 'codigo') return !v.trim() ? 'Escribe el código.' : !/^[A-Za-z0-9._\-\/]{1,10}$/.test(v.trim()) ? 'Hasta 10 letras o números, sin espacios.' : rep('codigo', v);
+  if (campo === 'nit') return vNit(v, ent);
+  if (campo === 'telefono') return vTel(v);
+  if (campo === 'email') return vMail(v);
+  if (campo === 'contacto') return vMax(v, 80);
+  if (campo === 'direccion') return vMax(v, 200);
+  if (campo === 'descripcion') return vMax(v, 200);
+  if (campo === 'prefijo_doc') return v.trim() && !/^[A-Za-z0-9]{1,5}$/.test(v.trim()) ? 'Hasta 5 letras o números, sin espacios.' : '';
+  return '';
+}
+/** Revisa una lista de [id, mensaje]; marca los campos con error y lleva el cursor al primero. */
+function marcarErrores(L) {
+  let primero = null; L.forEach(([id, m]) => { const el = $('#' + id); if (!el) return; pfMarca(el, m); if (m && !primero) primero = el; });
+  if (primero) { primero.scrollIntoView({ block: 'center' }); primero.focus(); toast(((primero.closest('.codbox') || primero).nextElementSibling || {}).textContent || 'Revisa los campos marcados en rojo.', true); return false; }
+  return true;
+}
+const reglaDe = id => { if (id.startsWith('cf_') && S.cfEnt) return v => reglaCat(S.cfEnt, id.slice(3), v); if (id === 'bf_n') return v => vNombre(v, 60) || ((S.bod || []).find(b => b.id !== (S.bfId || '') && sinTilde(b.nombre) === sinTilde(v)) ? 'Ya existe una bodega con ese nombre.' : ''); if (id === 'bf_d') return v => vMax(v, 200); if (id === 'tn') return v => vNombre(v, 120); if (id === 'tt') return vTel; return null; };
+document.addEventListener('focusout', e => { const t = e.target, r = t && t.id && t.dataset && t.dataset.w ? reglaDe(t.id) : null; if (r) pfMarca(t, r(t.value)); });
+document.addEventListener('input', e => { const t = e.target, r = t && t.classList && t.classList.contains('bad') && t.id ? reglaDe(t.id) : null; if (r) pfMarca(t, r(t.value)); });
 /** Guarda el producto con todo lo que antes había que decidir: categoría (se crea si falta), SKU (se sugiere). */
 async function guardarProd() {
   if (!pfValidar()) return;
@@ -687,7 +717,7 @@ function vMas() {
 async function listaTerceros(ent, titulo, plural) {
   const L = (await api('maestro.listar', { entidad: ent })).filter(x => x.activo !== false);
   abrir(`<h1>${titulo}</h1><div class="card">${L.map(x => `<div class="li" style="cursor:default"><div class="t"><b>${esc(x.nombre)}</b><span>${esc(x.telefono || x.email || '')}</span></div></div>`).join('') || `<p class="sub">Aún no hay ${plural}. Se crean al hacer ${ent === 'proveedores' ? 'una compra' : 'una venta'}, o aquí:</p>`}</div>
-    ${can('terceros_editar') ? `<label>Nuevo</label><input id="tn" placeholder="Nombre"><label>Teléfono (opcional)</label><input id="tt" inputmode="tel"><button class="btn" data-a="tercero" data-p="${ent}">＋ Agregar</button>` : ''}<button class="link c" data-a="x">Cerrar</button>`);
+    ${can('terceros_editar') ? `<label>Nuevo</label><input id="tn" data-w="1" placeholder="Nombre" maxlength="120"><label>Teléfono (opcional)</label><input id="tt" data-w="1" type="tel" inputmode="tel" maxlength="25"><button class="btn" data-a="tercero" data-p="${ent}">＋ Agregar</button>` : ''}<button class="link c" data-a="x">Cerrar</button>`);
 }
 
 /* ===== Interacciones ===== */
@@ -760,8 +790,8 @@ const ACC = {
   }),
   pvnuevo: async () => { const n = $('#pvn').value.trim(); if (!n) throw new Error('Escribe el nombre del punto de venta.'); await api('maestro.guardar', { entidad: 'puntos_venta', registro: { nombre: n, bodega_id: $('#pvb').value } }); toast('Punto de venta creado'); await ACC.mas('pvs'); },
   rep: p => bajarPdf('reportes.pdf', { tipo: p }, true),
-  bodnueva: async () => { const n = $('#bn').value.trim(); if (!n) throw new Error('Escribe el nombre de la bodega.'); const cats = (await api('maestro.listar', { entidad: 'categorias' })).filter(c => c.activa !== false && !c.padre_id).map(c => c.id); if (!cats.length) throw new Error('Primero crea un producto: así se crea su categoría.'); await api('bodegas.guardar', { nombre: n, finalidad: 'MERCANCIA', descripcion: '', categorias: cats }); S.bod = await api('bodegas.listar'); cerrar(); toast('Bodega creada con todas las categorías; ajústalo en Opciones avanzadas si quieres.'); },
-  tercero: async p => { const n = $('#tn').value.trim(); if (!n) throw new Error('Escribe el nombre.'); await api('maestro.guardar', { entidad: p, registro: { nombre: n, telefono: $('#tt').value.trim() } }); toast('Agregado'); await listaTerceros(p, p === 'proveedores' ? 'Proveedores' : 'Clientes', p); }
+  bodnueva: async () => { const n = $('#bn').value.replace(/\s+/g, ' ').trim(); const mv = vNombre(n, 60); if (mv) throw new Error(mv); const cats = (await api('maestro.listar', { entidad: 'categorias' })).filter(c => c.activa !== false && !c.padre_id).map(c => c.id); if (!cats.length) throw new Error('Primero crea un producto: así se crea su categoría.'); await api('bodegas.guardar', { nombre: n, finalidad: 'MERCANCIA', descripcion: '', categorias: cats }); S.bod = await api('bodegas.listar'); cerrar(); toast('Bodega creada con todas las categorías; ajústalo en Opciones avanzadas si quieres.'); },
+  tercero: async p => { if (!marcarErrores([['tn', vNombre($('#tn').value, 120)], ['tt', vTel($('#tt').value)]])) return; const n = $('#tn').value.replace(/\s+/g, ' ').trim(); await api('maestro.guardar', { entidad: p, registro: { nombre: n, telefono: $('#tt').value.trim() } }); toast('Agregado'); await listaTerceros(p, p === 'proveedores' ? 'Proveedores' : 'Clientes', p); }
 };
 const norm = c => String(c || '').replace(/\s+/g, '').toLowerCase();
 function setQ(id, v) {
@@ -790,11 +820,11 @@ async function bodegaForm(id) {
   const b = S.bod.find(x => x.id === id) || {}, cs = await catsTop();
   if (!cs.length) throw new Error('Primero crea una categoría (Más → Catálogos) o un producto: así se crea su categoría.');
   const marc = id ? (b.categorias || []) : cs.map(c => c.id), exH = await extraHtml('bodegas', b.extra);
-  abrir(`<h1>${id ? 'Editar bodega' : 'Nueva bodega'}</h1><label>Nombre</label><input id="bf_n" value="${esc(b.nombre || '')}" placeholder="Ej.: Cuarto frío">
+  abrir(`<h1>${id ? 'Editar bodega' : 'Nueva bodega'}</h1><label>Nombre</label><input id="bf_n" data-w="1" maxlength="60" value="${esc(b.nombre || '')}" placeholder="Ej.: Cuarto frío">
     <label>¿Para qué es?</label><select id="bf_f">${FIN_BOD.map(f => `<option value="${f[0]}" ${(b.finalidad || 'MERCANCIA') === f[0] ? 'selected' : ''}>${f[1]}</option>`).join('')}</select>
     <label>¿Qué categorías puede guardar?</label><p class="sub">El sistema rechaza cualquier ingreso de una categoría que no marques aquí.</p>
     <div class="card">${cs.map(c => `<label class="li" style="cursor:pointer"><input type="checkbox" data-bc="${esc(c.id)}" ${marc.includes(c.id) ? 'checked' : ''} style="width:22px;height:22px;flex:none"><div class="t"><b style="font-size:16px;color:inherit;text-transform:none;letter-spacing:0">${esc(c.nombre)}</b></div></label>`).join('')}</div>
-    <label>Nota (opcional)</label><input id="bf_d" value="${esc(b.descripcion || '')}">${exH}
+    <label>Nota (opcional)</label><input id="bf_d" data-w="1" maxlength="200" value="${esc(b.descripcion || '')}">${exH}
     <button class="btn" data-a="bodsave" data-p="${esc(id)}">Guardar</button>
     ${id && can('bodegas_editar') ? `<button class="link c" data-a="bodestado" data-p="${esc(id)}|${b.activa === false ? '1' : '0'}">${b.activa === false ? 'Volver a activar esta bodega' : 'Desactivar esta bodega'}</button>` : ''}${id && can('bodegas_eliminar') ? btnElim('bodegas', id, b.nombre) : ''}<button class="link c" data-a="bodegas2">Volver</button>`);
   if (!can('bodegas_editar')) soloLectura();
@@ -817,8 +847,9 @@ async function catLista(ent) {
 }
 async function catForm(ent, id) {
   const D = CAT_DEF[ent]; if (ent === 'puntos_venta') S.bod = await api('bodegas.listar');
-  const x = id ? (await api('maestro.listar', { entidad: ent })).find(r => r.id === id) || {} : {}, exH = await extraHtml(ent, x.extra);
-  abrir(`<h1>${id ? 'Editar' : 'Nuevo'} ${D.sing}</h1>${D.f.map(f => f[3] === 'bodega' ? `<label>${f[1]}</label><select id="cf_${f[0]}">${realBods().map(b => `<option value="${esc(b.id)}" ${x[f[0]] === b.id ? 'selected' : ''}>${esc(b.nombre)}</option>`).join('')}</select>` : `<label>${f[1]}</label><input id="cf_${f[0]}" value="${esc(x[f[0]] || '')}" placeholder="${esc(f[2])}">`).join('')}
+  const LL = await api('maestro.listar', { entidad: ent }); S.cfL = LL; S.cfEnt = ent; S.cfId = id || '';
+  const x = id ? LL.find(r => r.id === id) || {} : {}, exH = await extraHtml(ent, x.extra);
+  abrir(`<h1>${id ? 'Editar' : 'Nuevo'} ${D.sing}</h1>${D.f.map(f => f[3] === 'bodega' ? `<label>${f[1]}</label><select id="cf_${f[0]}">${realBods().map(b => `<option value="${esc(b.id)}" ${x[f[0]] === b.id ? 'selected' : ''}>${esc(b.nombre)}</option>`).join('')}</select>` : `<label>${f[1]}</label><input id="cf_${f[0]}" data-w="1" value="${esc(x[f[0]] || '')}" placeholder="${esc(f[2])}" ${{ telefono: 'type="tel" inputmode="tel" maxlength="25"', email: 'type="email" inputmode="email" autocapitalize="off" maxlength="100"', nit: 'maxlength="20" autocapitalize="characters"', nombre: 'maxlength="120"', contacto: 'maxlength="80"', direccion: 'maxlength="200"', codigo: 'maxlength="10" autocapitalize="off"', prefijo_doc: 'maxlength="5" autocapitalize="characters"' }[f[0]] || ''}>`).join('')}
     ${ent === 'proveedores' && usaProd() ? `<div class="chk"><input type="checkbox" id="cf_maq" ${x.maquilador === true ? 'checked' : ''}><label for="cf_maq" style="margin:0;color:var(--tx)">Presta servicio de maquila (fabrica por mí)</label></div>` : ''}
     ${ent === 'clientes' && usaForm() ? `<label>Categoría de paciente</label><select id="cf_catpac"><option value="">Sin categoría</option>${catsPac().map(c => `<option ${x.categoria_paciente === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>` : ''}
     ${exH}<button class="btn" data-a="catsave" data-p="${ent}|${esc(id)}">Guardar</button>
@@ -828,7 +859,8 @@ async function catForm(ent, id) {
 const ACC_CAT = {
   bodegas2: () => run(bodegasPantalla), bodedit: p => run(() => bodegaForm(p)), catalogos: () => catalogosMenu(),
   bodsave: p => run(async () => {
-    const n = $('#bf_n').value.trim(); if (!n) throw new Error('Escribe el nombre de la bodega.');
+    S.bfId = p || ''; if (!marcarErrores([['bf_n', reglaDe('bf_n')($('#bf_n').value)], ['bf_d', vMax($('#bf_d').value, 200)]])) return;
+    const n = $('#bf_n').value.replace(/\s+/g, ' ').trim();
     const cats = $$('[data-bc]').filter(i => i.checked).map(i => i.dataset.bc); if (!cats.length) throw new Error('Marca al menos una categoría para esta bodega.');
     const b = S.bod.find(x => x.id === p) || {};
     await api('bodegas.guardar', { id: p || undefined, nombre: n, finalidad: $('#bf_f').value, descripcion: $('#bf_d').value.trim(), responsable_id: b.responsable_id || '', categorias: cats, extra: await extraLeer('bodegas') });
@@ -838,6 +870,7 @@ const ACC_CAT = {
   catlista: p => run(() => catLista(p)), catedit: p => run(() => { const [e, id] = p.split('|'); return catForm(e, id); }),
   catsave: p => run(async () => {
     const [ent, id] = p.split('|'), D = CAT_DEF[ent], reg = {}; if (id) reg.id = id;
+    if (!marcarErrores(D.f.filter(f => f[3] !== 'bodega').map(f => ['cf_' + f[0], reglaCat(ent, f[0], $('#cf_' + f[0]).value || '')]))) return;
     D.f.forEach(f => { reg[f[0]] = ($('#cf_' + f[0]).value || '').trim(); });
     reg.extra = await extraLeer(ent); if (ent === 'clientes' && $('#cf_catpac')) reg.categoria_paciente = $('#cf_catpac').value; if (ent === 'proveedores' && $('#cf_maq')) reg.maquilador = $('#cf_maq').checked;
     await api('maestro.guardar', { entidad: ent, registro: reg }); await refrescar(); await catLista(ent); toast('Guardado');
