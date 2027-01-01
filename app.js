@@ -380,7 +380,7 @@ async function formProd(tipo, id, copia) {
     <label>Código interno (SKU)</label><input id="pf_s" value="${esc(p.sku || '')}" placeholder="Escríbelo tú, ej.: ALF-001" autocomplete="off" autocapitalize="characters" maxlength="30" data-v="1">
     <div class="row"><div><label>Unidad</label><select id="pf_u">${und.map(u => `<option value="${esc(u.id)}" ${u.id === p.unidad_id || (!p.unidad_id && u.codigo === 'und') ? 'selected' : ''}>${esc(u.nombre)}</option>`).join('')}</select></div>
     ${['REVENTA', 'PRODUCTO_TERMINADO'].includes(tipo) ? `<div><label>Precio de venta</label><input id="pf_p" type="number" inputmode="decimal" min="0" step="any" data-v="1" value="${esc(p.precio || '')}" placeholder="0"></div>` : ''}</div>
-    <label>Categoría</label><select id="pf_k">${catsP.map(c => `<option value="${esc(c.id)}" ${c.id === catAuto ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}${id ? '' : `<option value="" ${catAuto ? '' : 'selected'}>Nueva: ${esc(NOMCAT[tipo])}</option>`}</select>
+    <label>Categoría</label><p class="sub">Dice <b>qué clase de producto es</b> (Lociones, Bebidas, Medicamentos…). La bodega donde lo guardes debe tener esta categoría marcada.</p><select id="pf_k">${catsP.map(c => `<option value="${esc(c.id)}" ${c.id === catAuto ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}${id ? '' : `<option value="" ${catAuto ? '' : 'selected'}>Nueva: ${esc(NOMCAT[tipo])}</option>`}</select>
     ${can('costos_ver') ? `<label>Costo por unidad (opcional)</label><input id="pf_c" type="number" inputmode="decimal" min="0" step="any" data-v="1" value="${esc(p.costo_promedio || '')}" placeholder="0">` : ''}
     <label>Avísame cuando queden menos de (opcional)</label><input id="pf_m" type="number" inputmode="decimal" min="0" step="any" data-v="1" value="${esc(p.stock_minimo || '')}" placeholder="Ej.: 10">
     <label>Código de barras</label><div class="codbox"><input id="pf_b" value="${esc(p.codigo_barras || '')}" placeholder="Si lo dejas vacío, se genera solo al guardar" autocomplete="off" maxlength="40" data-v="1"><button class="btn mini" data-a="escbar" aria-label="Escanear">📷</button></div><button class="link" data-a="genbar">✨ Generar ahora</button><p class="sub" style="margin:2px 0 8px">Si el producto ya trae código de barras, escanéalo con 📷. Si no, déjalo vacío: el sistema crea uno para imprimir tus etiquetas.</p>
@@ -863,7 +863,7 @@ async function bodegaForm(id) {
   const marc = id ? (b.categorias || []) : cs.map(c => c.id), exH = await extraHtml('bodegas', b.extra);
   abrir(`<h1>${id ? 'Editar bodega' : 'Nueva bodega'}</h1><label>Nombre</label><input id="bf_n" data-w="1" maxlength="60" value="${esc(b.nombre || '')}" placeholder="Ej.: Cuarto frío">
     <label>¿Para qué es?</label><select id="bf_f">${FIN_BOD.map(f => `<option value="${f[0]}" ${(b.finalidad || 'MERCANCIA') === f[0] ? 'selected' : ''}>${f[1]}</option>`).join('')}</select>
-    <label>¿Qué categorías puede guardar?</label><p class="sub">El sistema rechaza cualquier ingreso de una categoría que no marques aquí.</p>
+    <label>¿Qué categorías puede guardar?</label><p class="sub">Marca las clases de producto que esta bodega puede guardar (ej. Lociones). El sistema rechaza cualquier ingreso de una categoría que no marques aquí; el tipo (reventa, insumo…) no importa.</p>
     <div class="card">${cs.map(c => `<label class="li" style="cursor:pointer"><input type="checkbox" data-bc="${esc(c.id)}" ${marc.includes(c.id) ? 'checked' : ''} style="width:22px;height:22px;flex:none"><div class="t"><b style="font-size:16px;color:inherit;text-transform:none;letter-spacing:0">${esc(c.nombre)}</b></div></label>`).join('')}</div>
     <label>Nota (opcional)</label><input id="bf_d" data-w="1" maxlength="200" value="${esc(b.descripcion || '')}">${exH}
     <button class="btn" data-a="bodsave" data-p="${esc(id)}">Guardar</button>
@@ -883,7 +883,16 @@ function catalogosMenu() {
 async function catLista(ent) {
   const D = CAT_DEF[ent]; if (ent === 'puntos_venta') S.bod = await api('bodegas.listar');
   const L = await api('maestro.listar', { entidad: ent });
-  abrir(`<h1>${D.t}</h1><div class="card">${L.map(x => `<div class="li" data-a="catedit" data-p="${ent}|${esc(x.id)}" ${x[D.act] === false ? 'style="opacity:.5"' : ''}><div class="t"><b>${esc(D.tit(x))}${x[D.act] === false ? ' (inactivo)' : ''}</b><span>${esc(D.sub(x))}</span></div><span class="tag">›</span></div>`).join('') || `<p class="sub">Aún no hay registros.</p>`}</div>
+  // Categorías: se muestra cuántos productos tiene cada una y en qué bodegas se guarda, para entender cómo se relacionan
+  let info = () => D.sub, ayuda = '';
+  if (ent === 'categorias') {
+    const [B, IT] = await Promise.all([api('bodegas.listar'), items()]);
+    const nProd = {}; (IT || []).forEach(p => { nProd[p.categoria_id] = (nProd[p.categoria_id] || 0) + 1; });
+    info = x => { const bs = B.filter(b => b.activa !== false && (b.categorias || []).includes(x.id)).map(b => b.nombre), n = nProd[x.id] || 0;
+      return [x.descripcion || '', n + (n === 1 ? ' producto' : ' productos'), bs.length ? 'Se guarda en: ' + bs.join(', ') : '⚠️ Ninguna bodega la acepta todavía'].filter(Boolean).join(' · '); };
+    ayuda = `<div class="note"><b>¿Qué es una categoría?</b> Dice <b>qué clase de producto es</b> (Lociones, Bebidas, Medicamentos…). No es lo mismo que el <b>tipo</b> (reventa, insumo, ingrediente, producto terminado), que se escoge al crear el producto. Cada categoría debe estar marcada en las bodegas donde se guardará: se hace en <b>Bodegas y sus categorías</b>.</div>`;
+  }
+  abrir(`<h1>${D.t}</h1>${ayuda}<div class="card">${L.map(x => `<div class="li" data-a="catedit" data-p="${ent}|${esc(x.id)}" ${x[D.act] === false ? 'style="opacity:.5"' : ''}><div class="t"><b>${esc(D.tit(x))}${x[D.act] === false ? ' (inactivo)' : ''}</b><span>${esc(info(x))}</span></div><span class="tag">›</span></div>`).join('') || `<p class="sub">Aún no hay registros.</p>`}</div>${ent === 'categorias' ? '<button class="btn g" data-a="bodegas2">🏬 Ver bodegas y sus categorías</button>' : ''}
     ${puedeEd(ent) ? `<button class="btn" data-a="catedit" data-p="${ent}|">＋ Nuevo (${D.sing})</button>` : ''}<button class="link c" data-a="catalogos">Volver</button>`);
 }
 async function catForm(ent, id) {
