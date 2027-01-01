@@ -133,6 +133,25 @@ input.bad,select.bad,textarea.bad{background:linear-gradient(rgba(196,22,63,.14)
 .fe{color:#ff86a0}
 .qty button{background:linear-gradient(var(--card2),var(--card2)) padding-box,var(--silver-m) border-box;border:1.5px solid transparent}
 .sheet>div{box-shadow:0 0 26px rgba(230,195,92,.16),0 -10px 40px rgba(15,157,110,.10)}
+
+/* ===== Resaltado al pasar el puntero (solo equipos con mouse) ===== */
+@media (hover:hover){
+ .li{margin:0 -10px;padding-left:10px;padding-right:10px;border-radius:14px;transition:background .15s,box-shadow .15s,transform .15s}
+ .li:hover{background:linear-gradient(90deg,rgba(230,195,92,.16),rgba(15,157,110,.10) 60%,rgba(255,255,255,.02));box-shadow:inset 3px 0 0 #e6c35c,0 0 16px rgba(230,195,92,.12)}
+ .li:hover .t b{color:#fff3b8}
+ .act,.ty button,.btn,.fab,.av,nav button,.chips button,.link,.qty button{transition:transform .15s,box-shadow .15s,filter .15s,background .15s,color .15s}
+ .act:not(.main):hover,.ty button:hover{transform:translateY(-2px);background:linear-gradient(var(--card2),var(--card2)) padding-box,var(--metal) border-box;box-shadow:0 8px 22px rgba(230,195,92,.18)}
+ .act.main:hover,.btn:not(.g):hover,.fab:hover,.av:hover{filter:brightness(1.12) saturate(1.1);transform:translateY(-2px);box-shadow:inset 0 1px 0 rgba(255,255,255,.6),0 10px 24px rgba(230,195,92,.35)}
+ .btn.g:hover,.qty button:hover{background:linear-gradient(var(--card2),var(--card2)) padding-box,var(--metal) border-box;box-shadow:0 6px 18px rgba(230,195,92,.2);color:#fff3b8}
+ .btn[style*="var(--bad)"]:hover{filter:brightness(1.15);box-shadow:0 8px 22px rgba(224,35,78,.4)}
+ nav button:hover{color:#f3d56e;transform:translateY(-2px)}
+ nav button.plus:hover i{filter:brightness(1.12);box-shadow:0 8px 22px rgba(230,195,92,.45)}
+ .chips button:hover{box-shadow:inset 0 0 0 1px rgba(230,195,92,.7);color:#fff3b8}
+ .link:hover{color:#fff3b8;text-decoration:underline}
+ .card[data-a]:hover{background:linear-gradient(var(--card2),var(--card2)) padding-box,var(--metal) border-box;cursor:pointer}
+ input:not([type=checkbox]):not([type=radio]):hover,select:hover,textarea:hover{box-shadow:0 0 0 3px rgba(242,213,107,.16),0 0 12px rgba(230,195,92,.2)}
+ input:focus,select:focus,textarea:focus{box-shadow:0 0 0 3px rgba(242,213,107,.35),0 0 14px rgba(230,195,92,.35)}
+}
 </style></head>
 <body><div id="ld"></div><div id="ld2">Cargando…</div><div id="app"></div><div id="toast" role="status"></div>
 <script src="app.js"></script></body></html>
