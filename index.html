@@ -37,21 +37,26 @@ nav button i{font-style:normal;font-size:22px;display:block}nav button.on{color:
 nav button.plus{transform:translateY(-14px)}nav button.plus i{background:var(--gold);color:#201a05;width:54px;height:54px;border-radius:50%;display:grid;place-items:center;margin:0 auto 2px;font-size:30px;box-shadow:0 6px 18px #0008}
 .btn{width:100%;border:0;border-radius:14px;padding:16px;font:inherit;font-weight:700;background:var(--gold);color:#201a05;cursor:pointer;margin-top:10px}
 .btn.g{background:var(--card2);color:var(--tx)}.btn:disabled{opacity:.4}.btn.mini{width:auto;padding:12px 14px;margin:0}
-input,select,textarea{width:100%;background:var(--card2);border:1px solid var(--line);color:var(--tx);border-radius:12px;padding:14px;font:inherit}
-input:focus,select:focus{outline:2px solid var(--gold);outline-offset:0}
+input,select,textarea{width:100%;color:var(--tx);border-radius:12px;padding:14px;font:inherit}
+/* Borde oro metalizado: degradado con brillos y sombras, como un marco de oro pulido */
+:root{--metal:linear-gradient(135deg,#7a5a14 0%,#d9b44a 18%,#fff3b0 32%,#c9972b 48%,#8f6a1a 58%,#f2d56b 76%,#fff6c4 86%,#b8861f 100%)}
+input:not([type=checkbox]):not([type=radio]),select,textarea{border:2px solid transparent;background:linear-gradient(var(--card2),var(--card2)) padding-box,var(--metal) border-box}
+input[type=checkbox],input[type=radio]{border:1px solid var(--gold)}
+input:focus,select:focus,textarea:focus{outline:0;box-shadow:0 0 0 3px rgba(242,213,107,.35),0 0 14px rgba(230,195,92,.35)}
+input[type=checkbox],input[type=radio]{accent-color:var(--gold)}
 label{display:block;color:var(--mut);font-size:13px;margin:12px 0 4px}
 .chk{display:flex;gap:10px;align-items:center;color:var(--tx);font-size:15px;margin:12px 0}.chk input{width:22px;height:22px;flex:none}
 .step{display:flex;gap:6px;margin:6px 0 14px}.step i{flex:1;height:4px;border-radius:9px;background:#2a2d35}.step i.on{background:var(--gold)}
 .qty{display:flex;align-items:center;gap:6px}.qty button{width:40px;height:40px;border-radius:50%;border:0;background:var(--card2);color:var(--tx);font-size:20px;cursor:pointer}
 .qty input{width:64px;text-align:center;padding:10px 4px}
 .sheet{position:fixed;inset:0;background:#000b;display:flex;align-items:flex-end;justify-content:center;z-index:20}
-.sheet>div{background:var(--bg);width:100%;max-width:480px;border-radius:24px 24px 0 0;padding:18px 18px calc(22px + env(safe-area-inset-bottom));max-height:90vh;overflow:auto}
+.sheet>div{border:2px solid transparent;background:linear-gradient(var(--bg),var(--bg)) padding-box,var(--metal) border-box;box-shadow:0 0 22px rgba(230,195,92,.18);width:100%;max-width:480px;border-radius:24px 24px 0 0;padding:18px 18px calc(22px + env(safe-area-inset-bottom));max-height:90vh;overflow:auto}
 .big{font-size:54px;text-align:center;margin:6px 0}
 .link{background:none;border:0;color:var(--gold);font:inherit;padding:10px 0;cursor:pointer}.link.c{width:100%;text-align:center}
 .ty{display:grid;grid-template-columns:1fr 1fr;gap:10px}.ty button{background:var(--card);border:2px solid transparent;color:var(--tx);border-radius:var(--r);padding:16px 10px;font:inherit;cursor:pointer}
 .ty button i{font-style:normal;font-size:30px;display:block}
 .bar{height:6px;background:#2a2d35;border-radius:9px;margin-top:6px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ok)}.bar i.bad{background:var(--bad)}.bar i.warn{background:var(--warn)}
-input.bad,select.bad,textarea.bad{border-color:var(--bad)!important;background:rgba(220,60,60,.08)}.fe{color:var(--bad);font-size:12.5px;margin:3px 2px 6px;line-height:1.3}.fe:empty{display:none}
+input.bad,select.bad,textarea.bad{border-color:var(--bad)!important;background:linear-gradient(rgba(220,60,60,.10),rgba(220,60,60,.10)) padding-box,linear-gradient(var(--card2),var(--card2)) padding-box,linear-gradient(var(--bad),var(--bad)) border-box!important}.fe{color:var(--bad);font-size:12.5px;margin:3px 2px 6px;line-height:1.3}.fe:empty{display:none}
 .note{background:#241f10;border:1px dashed #5a4b12;color:#d8c27a;border-radius:12px;padding:10px 12px;font-size:13px;margin:10px 0}
 .note.bad{background:#2a1513;border-color:#6a2a25;color:#f0a39c}
 .codbox{display:flex;gap:8px;align-items:center;margin:8px 0}.codbox input{flex:1}
