@@ -567,7 +567,7 @@ function flujo(k, pre) {
 function bodsFil() { const f = S.fl && S.fl.x.bfil, bs = bodsIni(); return f && f !== 'all' && bs.some(b => b.id === f) ? bs.filter(b => b.id === f) : bs; }
 function ibDe(p) {
   const F = S.fl; F.ib = F.ib || {};
-  if (!F.ib[p.id]) { F.ib[p.id] = {}; if (F.c[p.id] > 0) F.ib[p.id][(bodsIni()[0] || {}).id] = F.c[p.id]; } // producto elegido antes de escribir cantidades
+  if (!F.ib[p.id]) { F.ib[p.id] = {}; if (F.c[p.id] > 0) { const b0 = bodsIni().find(b => !(p.ini || {})[b.id]); if (b0) F.ib[p.id][b0.id] = F.c[p.id]; } } // producto elegido antes de escribir cantidades
   return F.ib[p.id];
 }
 function hayTxt(p, F) {
@@ -584,7 +584,7 @@ function listaFl() {
   return L.map(p => {
     const c = F.c[p.id];
     if (F.k === 'contar') return `<div class="li" style="cursor:default"><div class="t"><b>${esc(p.nombre)}</b><span>El sistema dice ${fmt(stockEn(p))} ${esc(p.unidad)}</span></div><input class="qn" data-id="${esc(p.id)}" inputmode="decimal" placeholder="¿Cuánto hay?" value="${c === undefined ? '' : esc(c)}" style="width:110px"></div>`;
-    if (F.k === 'inicial') { const ib = ibDe(p); return `<div class="li" style="cursor:default;flex-direction:column;align-items:stretch"><div class="t"><b>${esc(p.nombre)}</b><span>${hayTxt(p, F)}</span></div><div class="ibs">${bodsFil().map(b => `<label class="ibc"><span>${esc(b.nombre)}</span><input class="qb" data-id="${esc(p.id)}" data-b="${esc(b.id)}" inputmode="decimal" placeholder="0" value="${ib[b.id] ? esc(ib[b.id]) : ''}"></label>`).join('')}</div></div>`; }
+    if (F.k === 'inicial') { const ib = ibDe(p); return `<div class="li" style="cursor:default;flex-direction:column;align-items:stretch"><div class="t"><b>${esc(p.nombre)}</b><span>${hayTxt(p, F)}</span></div><div class="ibs">${bodsFil().map(b => (p.ini || {})[b.id] ? `<div class="ibc"><span>${esc(b.nombre)}</span><div class="tag ok" style="padding:12px 10px;text-align:center">✔ Ya cargado</div></div>` : `<label class="ibc"><span>${esc(b.nombre)}</span><input class="qb" data-id="${esc(p.id)}" data-b="${esc(b.id)}" inputmode="decimal" placeholder="0" value="${ib[b.id] ? esc(ib[b.id]) : ''}"></label>`).join('')}</div></div>`; }
     const sin = F.k === 'vender' && p.stock <= 0;
     return `<div class="li" style="cursor:default;${sin ? 'opacity:.55' : ''}"><div class="t"><b>${esc(p.nombre)}</b><span>${hayTxt(p, F)}${F.k === 'vender' ? ' · ' + (p.precio ? money(p.precio) : 'sin precio') : ''}</span></div>
       <div class="qty"><button data-a="q" data-p="${esc(p.id)}|-1" aria-label="Quitar uno">−</button><input class="qn" data-id="${esc(p.id)}" inputmode="decimal" value="${c || 0}"><button data-a="q" data-p="${esc(p.id)}|1" aria-label="Agregar uno">+</button></div></div>`; }).join('');
@@ -671,7 +671,7 @@ async function confirmarFl() {
   } else if (F.k === 'inicial') {
     sel.filter(p => p.maneja_vencimiento).forEach(p => { if (!F.x['ve_' + p.id]) throw new Error('Escribe cuándo vence «' + p.nombre + '».'); });
     const cat = await api('maestro.listar', { entidad: 'productos' }), porB = {};
-    sel.forEach(p => Object.entries(ibDe(p)).forEach(([bid, q]) => { if (q > 0) (porB[bid] = porB[bid] || []).push({ p, q }); }));
+    sel.forEach(p => Object.entries(ibDe(p)).forEach(([bid, q]) => { if (q > 0 && !(p.ini || {})[bid]) (porB[bid] = porB[bid] || []).push({ p, q }); }));
     const bids = Object.keys(porB); if (!bids.length) throw new Error('Escribe cuánto hay en alguna bodega.');
     const docsI = []; let totI = 0; S.iniCargadas = [];
     for (let i = 0; i < bids.length; i++) {
