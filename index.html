@@ -152,6 +152,16 @@ input.bad,select.bad,textarea.bad{background:linear-gradient(rgba(196,22,63,.14)
  input:not([type=checkbox]):not([type=radio]):hover,select:hover,textarea:hover{box-shadow:0 0 0 3px rgba(242,213,107,.16),0 0 12px rgba(230,195,92,.2)}
  input:focus,select:focus,textarea:focus{box-shadow:0 0 0 3px rgba(242,213,107,.35),0 0 14px rgba(230,195,92,.35)}
 }
+
+/* Opciones de menú (Catálogos, tipos, etc.) y cualquier otro elemento tocable */
+.opt{border:1px solid transparent;background:linear-gradient(var(--card),var(--card)) padding-box,var(--silver-m) border-box;transition:transform .15s,box-shadow .15s,background .15s,color .15s}
+@media (hover:hover){
+ .opt:hover{transform:translateY(-2px);background:linear-gradient(90deg,rgba(230,195,92,.16),rgba(15,157,110,.12)),linear-gradient(var(--card2),var(--card2)) padding-box,var(--metal) border-box;background-clip:padding-box,padding-box,border-box;box-shadow:0 8px 22px rgba(230,195,92,.2),inset 3px 0 0 #e6c35c}
+ .opt:hover b{color:#fff3b8}
+ button.tag[data-a]:hover{box-shadow:inset 0 0 0 1px rgba(230,195,92,.8),0 0 12px rgba(230,195,92,.25);color:#fff3b8;cursor:pointer}
+ [data-a]{cursor:pointer}
+ [data-a]:not(.btn):not(.link):not(.fab):not(.av):not(.act):not(.opt):not(.li):not(.tag):not(nav button):not(input):not(select):not(textarea):not(.sheet):not(.note):hover{filter:brightness(1.14)}
+}
 </style></head>
 <body><div id="ld"></div><div id="ld2">Cargando…</div><div id="app"></div><div id="toast" role="status"></div>
 <script src="app.js"></script></body></html>
