@@ -1575,7 +1575,11 @@ document.addEventListener('input', e => {
   const t = e.target;
   if (t.id === 'iq') { S.q = t.value; S.pmax = 80; repintaInv(); }
   else if (t.id === 'fq') { S.fl.q = t.value; $('#fl').innerHTML = listaFl(); }
-  else if (t.classList && t.classList.contains('qb')) { const p = prod(t.dataset.id), ib = ibDe(p), n = num(t.value); if (n > 0) ib[t.dataset.b] = n; else delete ib[t.dataset.b]; const tot = Object.values(ib).reduce((a, v) => a + v, 0); if (tot > 0) S.fl.c[p.id] = tot; else delete S.fl.c[p.id]; const b = $('#fcont'); if (b) { b.textContent = `Continuar (${nSel()})`; b.disabled = !nSel(); } }
+  else if (t.classList && t.classList.contains('qb')) {
+    // Solo cantidades positivas: se quita el signo menos y cualquier carácter que no sea número
+    const crudo = t.value; let lim = crudo.replace(/[^0-9.,]/g, ''); const pos = lim.search(/[.,]/); if (pos >= 0) lim = lim.slice(0, pos + 1) + lim.slice(pos + 1).replace(/[.,]/g, '');
+    if (lim !== crudo) { t.value = lim; t.classList.add('bad'); const m = $('#fmsg'); if (m) { m.textContent = /-/.test(crudo) ? '⚠️ El stock inicial no puede ser negativo.' : '⚠️ Escribe solo números.'; m.style.color = 'var(--bad)'; clearTimeout(S.tNeg); S.tNeg = setTimeout(() => { t.classList.remove('bad'); m.textContent = ''; m.style.color = ''; }, 2500); } }
+    const p = prod(t.dataset.id), ib = ibDe(p), n = num(t.value); if (n > 0) ib[t.dataset.b] = n; else delete ib[t.dataset.b]; const tot = Object.values(ib).reduce((a, v) => a + v, 0); if (tot > 0) S.fl.c[p.id] = tot; else delete S.fl.c[p.id]; const b = $('#fcont'); if (b) { b.textContent = `Continuar (${nSel()})`; b.disabled = !nSel(); } }
   else if (t.classList && t.classList.contains('qn')) { const v = t.value; if (S.fl.k === 'contar') { if (v === '') delete S.fl.c[t.dataset.id]; else S.fl.c[t.dataset.id] = v; } else { const n = num(v); if (n > 0) S.fl.c[t.dataset.id] = n; else delete S.fl.c[t.dataset.id]; } const b = $('#fcont'); if (b) { b.textContent = `Continuar (${nSel()})`; b.disabled = !nSel(); } }
   else if (t.dataset && t.dataset.x) { S.fl.x[t.dataset.x] = t.value; if (/^pr_/.test(t.dataset.x)) { const tot = lineasSel().reduce((s, p) => s + num(S.fl.c[p.id]) * num(S.fl.x['pr_' + p.id] ?? p.precio), 0); const el = $('#ftot'); if (el) el.textContent = money(tot); } }
   else if (t.dataset && t.dataset.rc) { const [i, k] = t.dataset.rc.split('|'); S.rc.filas[Number(i)][k] = t.value; }
