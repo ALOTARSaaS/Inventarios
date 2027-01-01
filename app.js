@@ -196,7 +196,7 @@ function vInv() {
   <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">${sel('i_ord', ORDENES, S.orden)}${sel('i_cat', [['', 'Todas las categorías']].concat(cats.map(c => [c, c])), S.fcat)}${tipos.length > 1 ? sel('i_tipo', [['', 'Todos los tipos']].concat(tipos.map(t => [t, TIPO_TXT[t] || t])), S.ftipo) : ''}</div>
   <div class="chips">${[['todos', 'Todos'], ['bajo', 'Por reponer'], ['vence', 'Por vencer'], ['sin', 'Sin existencias']].map(f => `<button class="tag ${S.filtro === f[0] ? 'ok' : ''}" style="padding:8px 14px;font-size:13px;cursor:pointer" data-a="filtro" data-p="${f[0]}">${f[1]}</button>`).join('')}</div>
   <div class="sub" id="cnt" style="margin:0 0 6px">${cuentaInv()}</div>
-  <div class="card" id="lst">${listaInv()}</div>${can('productos_editar') ? '<div class="fabbar fabd"><div><button class="fab" data-a="nuevoprod" aria-label="Nuevo producto">＋ Nuevo producto</button></div></div>' : ''}`;
+  <div class="card" id="lst">${listaInv()}</div>${can('productos_editar') ? '<div style="height:64px"></div><div class="fabbar fabd"><div><button class="fab" data-a="nuevoprod" aria-label="Nuevo producto">＋ Nuevo producto</button></div></div>' : ''}`;
 }
 
 /* ===== Producto: todo desde aquí ===== */
