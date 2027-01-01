@@ -375,7 +375,7 @@ async function formProd(tipo, id, copia) {
   const [und, exH, todasCats] = await Promise.all([unidades(), extraHtml('productos', p.extra), api('maestro.listar', { entidad: 'categorias' })]); // en paralelo: una sola espera
   const catsP = todasCats.filter(c => c.activa !== false && !c.padre_id && (!c.tipos || String(c.tipos).split(',').includes(tipo)) || c.id === p.categoria_id), catAuto = id || copia ? p.categoria_id : (catParaTipo(catsP, tipo, false) || {}).id || '';
   S.pfCats = catsP;
-  abrir(`<h1>${id ? 'Editar' : 'Nuevo'} producto</h1><p class="s">${id ? esc(p.nombre) : copia ? 'Copia de «' + esc(copia.nombre) + '»: cambia lo que haga falta.' : 'Solo lo básico: el resto lo completas después.'}</p>
+  abrir(`<h1>${id ? 'Editar' : 'Nuevo'} producto</h1><p class="s">${id ? esc(p.nombre) + ' · <b>Tipo: ' + esc(TIPO_TXT[p.tipo] || p.tipo) + '</b> (no se puede cambiar; lo que cambia es la <b>categoría</b>, más abajo)' : copia ? 'Copia de «' + esc(copia.nombre) + '»: cambia lo que haga falta.' : 'Solo lo básico: el resto lo completas después.'}</p>
     <label>Nombre</label><input id="pf_n" value="${esc(p.nombre || '')}" placeholder="Ej.: Pan tajado" autocomplete="off" maxlength="120" data-v="1">
     <label>Código interno (SKU)</label><input id="pf_s" value="${esc(p.sku || '')}" placeholder="Escríbelo tú, ej.: ALF-001" autocomplete="off" autocapitalize="characters" maxlength="30" data-v="1">
     <div class="row"><div><label>Unidad</label><select id="pf_u">${und.map(u => `<option value="${esc(u.id)}" ${u.id === p.unidad_id || (!p.unidad_id && u.codigo === 'und') ? 'selected' : ''}>${esc(u.nombre)}</option>`).join('')}</select></div>
@@ -991,7 +991,7 @@ async function extraHtml(ent, extra) {
     if (c.tipo === 'si_no') return `<div class="chk"><input type="checkbox" id="${id}" ${x === true || x === 'true' ? 'checked' : ''}><label for="${id}" style="margin:0;color:var(--tx)">${esc(c.etiqueta)}</label></div>${ay}`;
     if (c.tipo === 'lista') return `${et}<select id="${id}"><option value="">—</option>${(c.opciones || []).map(o => `<option ${x === o ? 'selected' : ''}>${esc(o)}</option>`).join('')}</select>${ay}`;
     if (c.tipo === 'texto_largo') return `${et}<textarea id="${id}" rows="3" placeholder="${esc(c.ejemplo || '')}">${esc(x || '')}</textarea>${ay}`;
-    return `${et}<input id="${id}" type="${c.tipo === 'numero' ? 'number' : c.tipo === 'fecha' ? 'date' : 'text'}" ${c.tipo === 'numero' ? 'inputmode="decimal"' : ''} value="${esc(x == null ? '' : x)}" placeholder="${esc(c.ejemplo || '')}">${ay}`;
+    return `${et}<input id="${id}" type="${c.tipo === 'numero' ? 'number' : c.tipo === 'fecha' ? 'date' : 'text'}" ${c.tipo === 'numero' ? 'inputmode="decimal" data-libre="1"' : ''} value="${esc(x == null ? '' : x)}" placeholder="${esc(c.ejemplo || '')}">${ay}`;
   }).join('');
 }
 async function extraLeer(ent) {
@@ -1571,6 +1571,18 @@ document.addEventListener('click', e => {
   if (a === 'fondo' && e.target !== t) return;
   run(async () => { await f(t.dataset.p, e); });
 });
+/* ---------- Cantidades, precios y costos: nunca negativos ----------
+ * En toda casilla numérica del sistema (salvo los campos propios de la empresa, marcados con data-libre) se bloquea el signo menos,
+ * el más y la «e», y se limpia lo pegado. El servidor vuelve a validar, esto solo evita el error en pantalla. */
+const SEL_NUM = 'input[inputmode="decimal"],input[inputmode="numeric"],input[type="number"],input.qn,input.qb,input.sib';
+const esNum = t => !!(t && t.matches && t.matches(SEL_NUM) && !t.hasAttribute('data-libre'));
+function avisoNum(t, txt) { t.classList.add('bad'); toast(txt, true); clearTimeout(t._nt); t._nt = setTimeout(() => t.classList.remove('bad'), 1500); }
+document.addEventListener('keydown', e => { const t = e.target; if (!esNum(t) || e.ctrlKey || e.metaKey) return;
+  if (e.key === '-' || e.key === '+' || (t.type === 'number' && (e.key === 'e' || e.key === 'E'))) { e.preventDefault(); avisoNum(t, e.key === '-' ? 'No se permiten valores negativos.' : 'Escribe solo números.'); } }, true);
+document.addEventListener('input', e => { const t = e.target; if (!esNum(t) || t.classList.contains('qb')) return; // .qb tiene su propio aviso
+  if (t.type === 'number') { if (/^\s*-/.test(t.value) || Number(t.value) < 0) { t.value = ''; avisoNum(t, 'No se permiten valores negativos.'); } return; }
+  const crudo = t.value; let lim = crudo.replace(/[^0-9.,]/g, ''); const pos = lim.search(/[.,]/); if (pos >= 0) lim = lim.slice(0, pos + 1) + lim.slice(pos + 1).replace(/[.,]/g, '');
+  if (lim !== crudo) { const neg = /-/.test(crudo); t.value = neg ? '' : lim; avisoNum(t, neg ? 'No se permiten valores negativos.' : 'Escribe solo números.'); } }, true);
 document.addEventListener('input', e => {
   const t = e.target;
   if (t.id === 'iq') { S.q = t.value; S.pmax = 80; repintaInv(); }
@@ -1578,7 +1590,7 @@ document.addEventListener('input', e => {
   else if (t.classList && t.classList.contains('qb')) {
     // Solo cantidades positivas: se quita el signo menos y cualquier carácter que no sea número
     const crudo = t.value; let lim = crudo.replace(/[^0-9.,]/g, ''); const pos = lim.search(/[.,]/); if (pos >= 0) lim = lim.slice(0, pos + 1) + lim.slice(pos + 1).replace(/[.,]/g, '');
-    if (lim !== crudo) { t.value = lim; t.classList.add('bad'); const m = $('#fmsg'); if (m) { m.textContent = /-/.test(crudo) ? '⚠️ El stock inicial no puede ser negativo.' : '⚠️ Escribe solo números.'; m.style.color = 'var(--bad)'; clearTimeout(S.tNeg); S.tNeg = setTimeout(() => { t.classList.remove('bad'); m.textContent = ''; m.style.color = ''; }, 2500); } }
+    if (lim !== crudo) { if (/-/.test(crudo)) lim = ''; t.value = lim; t.classList.add('bad'); const m = $('#fmsg'); if (m) { m.textContent = /-/.test(crudo) ? '⚠️ El stock inicial no puede ser negativo.' : '⚠️ Escribe solo números.'; m.style.color = 'var(--bad)'; clearTimeout(S.tNeg); S.tNeg = setTimeout(() => { t.classList.remove('bad'); m.textContent = ''; m.style.color = ''; }, 2500); } }
     const p = prod(t.dataset.id), ib = ibDe(p), n = num(t.value); if (n > 0) ib[t.dataset.b] = n; else delete ib[t.dataset.b]; const tot = Object.values(ib).reduce((a, v) => a + v, 0); if (tot > 0) S.fl.c[p.id] = tot; else delete S.fl.c[p.id]; const b = $('#fcont'); if (b) { b.textContent = `Continuar (${nSel()})`; b.disabled = !nSel(); } }
   else if (t.classList && t.classList.contains('qn')) { const v = t.value; if (S.fl.k === 'contar') { if (v === '') delete S.fl.c[t.dataset.id]; else S.fl.c[t.dataset.id] = v; } else { const n = num(v); if (n > 0) S.fl.c[t.dataset.id] = n; else delete S.fl.c[t.dataset.id]; } const b = $('#fcont'); if (b) { b.textContent = `Continuar (${nSel()})`; b.disabled = !nSel(); } }
   else if (t.dataset && t.dataset.x) { S.fl.x[t.dataset.x] = t.value; if (/^pr_/.test(t.dataset.x)) { const tot = lineasSel().reduce((s, p) => s + num(S.fl.c[p.id]) * num(S.fl.x['pr_' + p.id] ?? p.precio), 0); const el = $('#ftot'); if (el) el.textContent = money(tot); } }
