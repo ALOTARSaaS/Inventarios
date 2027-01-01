@@ -576,10 +576,20 @@ function hayTxt(p, F) {
   const con = bs.filter(x => (pb[x.id] || 0) > 0);
   return `Hay ${fmt(p.stock)} ${u}${con.length === 1 ? ' en ' + esc(con[0].nombre) : con.length ? ' · ' + con.map(x => `${esc(x.nombre)} ${fmt(pb[x.id])}`).join(' · ') : ''}`;
 }
+/** Orden de la lista de Stock inicial: nombre, código, categoría, pendientes primero o con más existencias. */
+function ordenIni(a, b, o) {
+  const cmp = (x, y) => String(x || '').localeCompare(String(y || ''), 'es', { sensitivity: 'base', numeric: true });
+  if (o === 'nombre_d') return cmp(b.nombre, a.nombre);
+  if (o === 'sku') return cmp(a.sku, b.sku) || cmp(a.nombre, b.nombre);
+  if (o === 'cat') return cmp(a.categoria, b.categoria) || cmp(a.nombre, b.nombre);
+  if (o === 'pend') { const pe = p => bodsFil().some(bo => !(p.ini || {})[bo.id]) ? 0 : 1; return pe(a) - pe(b) || cmp(a.nombre, b.nombre); }
+  if (o === 'stock') return (b.stock || 0) - (a.stock || 0) || cmp(a.nombre, b.nombre);
+  return cmp(a.nombre, b.nombre);
+}
 function listaFl() {
   const F = S.fl, V = VERBOS[F.k], q = F.q.trim().toLowerCase();
   const L = items().filter(p => V.vale(p) && (!q || [p.nombre, p.sku, p.codigo_barras].join(' ').toLowerCase().includes(q)))
-    .sort((a, b) => (F.k === 'vender' ? (b.stock > 0) - (a.stock > 0) : 0) || (a.nombre < b.nombre ? -1 : 1));
+    .sort((a, b) => (F.k === 'vender' ? (b.stock > 0) - (a.stock > 0) : 0) || (F.k === 'inicial' ? ordenIni(a, b, F.x.ord || 'nombre') : 0) || (a.nombre < b.nombre ? -1 : 1));
   if (!L.length) return `<p class="sub">${items().length ? (F.k === 'producir' ? 'Ningún producto tiene receta todavía. Abre un producto terminado y define «¿De qué está hecho?».' : 'No hay productos para esto.') : 'Aún no hay productos.'}</p>`;
   return L.map(p => {
     const c = F.c[p.id];
@@ -601,6 +611,7 @@ function pintaFlujo() {
     m.innerHTML = `${barra}<h1>${V.ic} ${V.t}</h1><p class="s">${F.k === 'contar' ? 'Escribe cuánto hay de verdad en los productos que contaste.' : F.k === 'inicial' ? 'Escribe cuánto hay hoy en cada bodega. Déjalo en blanco donde no haya.' : 'Toca los productos. Con + y − eliges la cantidad; también puedes escribirla.'}</p>
     ${F.k === 'inicial' && bodsIni().length > 1 ? `<label>¿En qué bodega cargas el stock?</label><select data-x="bfil"><option value="all" ${bodsFil().length === bodsIni().length ? 'selected' : ''}>Todas las bodegas</option>${bodsIni().map(b => `<option value="${esc(b.id)}" ${bodsFil().length === 1 && bodsFil()[0].id === b.id ? 'selected' : ''}>${esc(b.nombre)}</option>`).join('')}</select>` : ''}
     ${F.k === 'contar' && realBods().length > 1 ? `<label>¿En qué bodega cuentas?</label><select data-x="bodega_contar">${realBods().map(b => `<option value="${esc(b.id)}" ${bodContar() === b.id ? 'selected' : ''}>${esc(b.nombre)}</option>`).join('')}</select>` : ''}
+    ${F.k === 'inicial' ? `<label>Ordenar por</label><select data-x="ord">${[['nombre', 'Nombre (A → Z)'], ['nombre_d', 'Nombre (Z → A)'], ['sku', 'Código interno (SKU)'], ['cat', 'Categoría'], ['pend', 'Pendientes de cargar primero'], ['stock', 'Con más existencias primero']].map(([v, t]) => `<option value="${v}" ${(F.x.ord || 'nombre') === v ? 'selected' : ''}>${t}</option>`).join('')}</select>` : ''}
     <div class="codbox"><input id="fq" type="search" placeholder="🔍 Buscar o escanear código" value="${esc(F.q)}" autocomplete="off" enterkeyhint="search"><button class="btn mini" data-a="escfl" aria-label="Escanear">📷</button></div><div id="fmsg" class="sub"></div>
     <div class="card" id="fl">${listaFl()}</div>${can('productos_editar') && F.k !== 'producir' ? '<button class="link" data-a="nuevoprod">¿No está? Créalo aquí mismo</button>' : ''}
     <div class="fabbar"><div><button class="btn" id="fcont" data-a="paso2" ${nSel() ? '' : 'disabled'}>Continuar (${nSel()})</button></div></div><button class="link c" data-a="cancelarfl">Cancelar</button>`;
@@ -1576,6 +1587,7 @@ document.addEventListener('change', e => {
   if (t.classList && t.classList.contains('on_')) { run(async () => { const k = t.dataset.o; try { await api('config.guardar', { clave: k, valor: t.checked ? 'true' : 'false' }); if (k === 'usa_vencimientos' && t.checked) await api('config.guardar', { clave: 'usa_lotes', valor: 'true' }); S.cfg = await api('config.listar'); negocioPantalla(); toast('Guardado'); render(); abrirNeg(); } catch (x) { t.checked = !t.checked; throw x; } }); return; }
   if (t.id === 'pf_v' && $('#pf_sv')) $('#pf_sv').style.display = t.checked ? 'block' : 'none';
   if (t.dataset && t.dataset.x) { S.fl.x[t.dataset.x] = t.value; if (t.dataset.x === 'origen') { paso2(); return; }
+    if (t.dataset.x === 'ord') { S.fl.x.ord = t.value; $('#fl').innerHTML = listaFl(); return; }
     if (t.dataset.x === 'bfil') { S.fl.x.bfil = t.value; $('#fl').innerHTML = listaFl(); return; }
     if (t.dataset.x === 'bodega_contar') { S.fl.x.bodega = t.value; S.fl.c = {}; pintaFlujo(); return; }
     if (t.value === '__nuevo__') { const k = t.dataset.x; abrir(`<h1>${k === 'cliente' ? 'Cliente nuevo' : k === 'proveedor' ? 'Proveedor nuevo' : 'Bodega nueva'}</h1><label>Nombre</label><input id="qn_n" autocomplete="off"><button class="btn" data-a="qcrear" data-p="${k}">Crear y usar</button><button class="link c" data-a="x">Cancelar</button>`); } }
