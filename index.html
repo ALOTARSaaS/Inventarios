@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0e0f12">
+<meta name="theme-color" content="#06100d">
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" type="image/png" href="alotar-marca.png"><link rel="apple-touch-icon" href="icon-192.png">
 <title>ALOTAR Inventario</title>
 <style>
@@ -88,6 +88,51 @@ html{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 .li:active,.opt:active,.act:active,.btn:active,nav button:active,button:active{opacity:.6;transform:scale(.985)}
 #ld2{position:fixed;top:10px;left:50%;transform:translateX(-50%);background:var(--card,#1d2a31);color:var(--tx,#fff);border:1px solid var(--gold,#c9a227);border-radius:20px;padding:6px 14px;font-size:13px;z-index:60;display:none;box-shadow:0 4px 14px rgba(0,0,0,.35)}
 .grp{position:sticky;top:0;background:var(--card,#1d2a31);padding:8px 14px;font-size:12px;letter-spacing:.04em;text-transform:uppercase;color:var(--mut,#9aa);border-bottom:1px solid var(--line,#2a3a42);z-index:1}.grp span{float:right;opacity:.7}
+
+/* ===== Tema «Riqueza»: oro metalizado, plata metalizada, verde esmeralda y rojo rubí ===== */
+:root{
+ --bg:#06100d;--card:#0c1a16;--card2:#11241f;--line:#2a3b36;--tx:#f6f1df;--mut:#a9b5b1;
+ --gold:#e6c35c;--ok:#27d19b;--bad:#ff6f8d;--warn:#f0c04f;
+ --emerald:#0f9d6e;--ruby:#c4163f;
+ --gold-m:linear-gradient(135deg,#8a6a1c 0%,#e9c65c 28%,#fff3b0 46%,#d4a63a 62%,#a07a22 82%,#e9c65c 100%);
+ --silver-m:linear-gradient(135deg,#6e7682 0%,#d7dce3 24%,#ffffff 40%,#aab2bd 58%,#7c8490 74%,#e3e7ec 92%,#9aa2ae 100%);
+ --emerald-m:linear-gradient(135deg,#075c41 0%,#14c38e 48%,#0a7a56 100%);
+ --ruby-m:linear-gradient(135deg,#6e0d26 0%,#e0234e 48%,#8f1130 100%)}
+html,body{background:#020705}
+#app{background:radial-gradient(130% 55% at 50% -8%,rgba(20,195,142,.20),transparent 62%),radial-gradient(90% 40% at 100% 100%,rgba(196,22,63,.08),transparent 60%),var(--bg);box-shadow:0 0 0 1px rgba(200,208,218,.08)}
+h1{color:#fbf6e2;text-shadow:0 1px 0 rgba(0,0,0,.4)}
+h2,h3.sec{color:#c3ccd2}
+/* Tarjetas y mosaicos: marco de plata metalizada */
+.card,.act,.ty button{border:1px solid transparent;background:linear-gradient(var(--card),var(--card)) padding-box,var(--silver-m) border-box}
+.ty button{border-width:2px}
+.ty button.on,.ty button:focus,.ty button:hover{background:linear-gradient(var(--card2),var(--card2)) padding-box,var(--metal) border-box}
+.li{border-bottom-color:rgba(190,205,200,.12)}
+.card .li:last-child{border:0}
+/* Botones: oro metalizado (principal) y plata (secundario) */
+.btn,.fab,.act.main,.av,nav button.plus i{background:var(--gold-m);color:#1b1404;box-shadow:inset 0 1px 0 rgba(255,255,255,.55),inset 0 -2px 0 rgba(90,60,5,.35),0 6px 16px rgba(0,0,0,.45)}
+.act.main{border:0;background:var(--gold-m)}
+.btn:active,.fab:active{filter:brightness(1.08)}
+.btn.g{background:linear-gradient(var(--card2),var(--card2)) padding-box,var(--silver-m) border-box;border:1.5px solid transparent;color:#eef1f4;box-shadow:none}
+.btn[style*="var(--bad)"]{background:var(--ruby-m)!important;color:#fff!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.35),0 6px 16px rgba(0,0,0,.45)}
+.link{color:#f0d278}
+/* Navegación */
+nav{background:linear-gradient(#08140f,#050c09);border-top:1px solid transparent;border-image:var(--silver-m) 1;box-shadow:0 -8px 24px rgba(0,0,0,.4)}
+nav button.on{color:#f3d56e;text-shadow:0 0 12px rgba(230,195,92,.45)}
+/* Cifras y avances */
+.kpi b{background:var(--gold-m);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent}
+.step i.on{background:var(--gold-m)}
+.bar{background:rgba(190,205,200,.14)}.bar i{background:var(--emerald-m)}.bar i.bad{background:var(--ruby-m)}.bar i.warn{background:var(--gold-m)}
+/* Estados: esmeralda = bien / entra · rubí = alerta / sale · oro = atención */
+.tag{background:rgba(190,205,200,.12);color:#c6cfd3}
+.tag.ok{background:rgba(15,157,110,.20);color:#3ee0ac;box-shadow:inset 0 0 0 1px rgba(39,209,155,.35)}
+.tag.bad{background:rgba(196,22,63,.22);color:#ff86a0;box-shadow:inset 0 0 0 1px rgba(255,111,141,.35)}
+.tag.warn{background:rgba(230,195,92,.16);color:#f3d56e;box-shadow:inset 0 0 0 1px rgba(230,195,92,.35)}
+.note{background:rgba(230,195,92,.07);border-color:rgba(230,195,92,.4);color:#e8d596}
+.note.bad{background:rgba(196,22,63,.14);border-color:rgba(255,111,141,.45);color:#ff9db2}
+input.bad,select.bad,textarea.bad{background:linear-gradient(rgba(196,22,63,.14),rgba(196,22,63,.14)) padding-box,linear-gradient(var(--card2),var(--card2)) padding-box,var(--ruby-m) border-box!important}
+.fe{color:#ff86a0}
+.qty button{background:linear-gradient(var(--card2),var(--card2)) padding-box,var(--silver-m) border-box;border:1.5px solid transparent}
+.sheet>div{box-shadow:0 0 26px rgba(230,195,92,.16),0 -10px 40px rgba(15,157,110,.10)}
 </style></head>
 <body><div id="ld"></div><div id="ld2">Cargando…</div><div id="app"></div><div id="toast" role="status"></div>
 <script src="app.js"></script></body></html>
