@@ -154,8 +154,8 @@ const ESTADO = { ok: ['Bien', 'ok'], bajo: ['Por reponer', 'bad'], vence: ['Venc
 /** Saldo por bodega bajo cada producto (solo si el negocio tiene más de una bodega). */
 function saldosBodega(p) {
   if (realBods().length < 2) return '';
-  const L = realBods().map(b => [b.nombre, (p.por_bodega && p.por_bodega[b.id]) || 0]).filter(x => x[1] !== 0);
-  return L.length ? `<div class="chips" style="margin:6px 0 2px">${L.map(x => `<span class="tag">${esc(x[0])} <b>${fmt(x[1])}</b></span>`).join('')}</div>` : '';
+  const mb = p.minb || {}, L = realBods().map(b => [b.nombre, (p.por_bodega && p.por_bodega[b.id]) || 0, b.id]).filter(x => x[1] !== 0 || mb[x[2]]);
+  return L.length ? `<div class="chips" style="margin:6px 0 2px">${L.map(x => `<span class="tag ${(p.bajo_en || []).includes(x[2]) ? 'bad' : ''}">${esc(x[0])} <b>${fmt(x[1])}</b>${mb[x[2]] ? ` <small style="opacity:.8">· mín ${fmt(mb[x[2]])}</small>` : ''}</span>`).join('')}</div>` : '';
 }
 /* ===== Inventario: buscar, filtrar y ordenar ===== */
 const ORDENES = [['nombre', 'Nombre A–Z'], ['nombre_d', 'Nombre Z–A'], ['sku', 'Código (SKU)'], ['cat', 'Categoría'], ['stock_a', 'Existencias: menos primero'], ['stock_d', 'Existencias: más primero']];
@@ -384,7 +384,8 @@ async function formProd(tipo, id, copia) {
     ${['REVENTA', 'PRODUCTO_TERMINADO'].includes(tipo) ? `<div><label>Precio de venta</label><input id="pf_p" type="number" inputmode="decimal" min="0" step="any" data-v="1" value="${esc(p.precio || '')}" placeholder="0"></div>` : ''}</div>
     <label>Categoría de producto</label><p class="sub">Dice <b>qué es</b> (Lociones, Bebidas, Medicamentos…). La bodega donde lo guardes debe tener esta categoría marcada.</p><select id="pf_k">${catsP.map(c => `<option value="${esc(c.id)}" ${c.id === catAuto ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}${id ? '' : `<option value="" ${catAuto ? '' : 'selected'}>Nueva: ${esc(NOMCAT[tipo])}</option>`}</select><div id="pf_sw">${subSelHtml(catAuto, p.subcategoria_id)}</div>
     ${can('costos_ver') ? `<label>Costo por unidad (opcional)</label><input id="pf_c" type="number" inputmode="decimal" min="0" step="any" data-v="1" value="${esc(p.costo_promedio || '')}" placeholder="0">` : ''}
-    <label>Avísame cuando queden menos de (opcional)</label><input id="pf_m" type="number" inputmode="decimal" min="0" step="any" data-v="1" value="${esc(p.stock_minimo || '')}" placeholder="Ej.: 10">
+    <label>${realBods().length > 1 ? 'Mínimo general: avísame cuando en total queden menos de (opcional)' : 'Avísame cuando queden menos de (opcional)'}</label><input id="pf_m" type="number" inputmode="decimal" min="0" step="any" data-v="1" value="${esc(p.stock_minimo || '')}" placeholder="Ej.: 10">
+    ${realBods().length > 1 ? `<label>Mínimo por bodega (opcional)</label><p class="sub">Te avisa cuando en <b>esa bodega</b> queden menos de esta cantidad, aunque en total haya suficiente. Déjalo vacío donde no lo necesites.</p><div class="ibs">${realBods().map(b => `<label class="ibc"><span>${esc(b.nombre)}</span><input class="mb" data-b="${esc(b.id)}" type="number" inputmode="decimal" min="0" step="any" placeholder="—" value="${esc((p.minb || {})[b.id] || '')}"></label>`).join('')}</div>` : ''}
     <label>Código de barras</label><div class="codbox"><input id="pf_b" value="${esc(p.codigo_barras || '')}" placeholder="Si lo dejas vacío, se genera solo al guardar" autocomplete="off" maxlength="40" data-v="1"><button class="btn mini" data-a="escbar" aria-label="Escanear">📷</button></div><button class="link" data-a="genbar">✨ Generar ahora</button><p class="sub" style="margin:2px 0 8px">Si el producto ya trae código de barras, escanéalo con 📷. Si no, déjalo vacío: el sistema crea uno para imprimir tus etiquetas.</p>
     ${usaLotes() ? `<div class="chk"><input type="checkbox" id="pf_l" ${p.maneja_lote !== false && (id ? p.maneja_lote : true) ? 'checked' : ''}><label for="pf_l" style="margin:0;color:var(--tx)">Llevar control por lote</label></div>` : ''}
     ${usaVenc() ? `<div class="chk"><input type="checkbox" id="pf_v" ${id ? (p.maneja_vencimiento ? 'checked' : '') : 'checked'}><label for="pf_v" style="margin:0;color:var(--tx)">Tiene fecha de vencimiento</label></div>` : ''}
@@ -400,7 +401,7 @@ const subSelHtml = (catId, sel) => { const L = (S.pfTodas || []).filter(c => c.a
   return L.length ? `<label>Subcategoría (opcional)</label><select id="pf_sk"><option value="">Sin subcategoría</option>${L.map(c => `<option value="${esc(c.id)}" ${c.id === sel ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select>` : ''; };
 function prodCompleto(id) {
   const it = items().find(x => x.id === id); if (!it || !it.unidad_id || !it.categoria_id) return null;
-  return { id: it.id, nombre: it.nombre, sku: it.sku, codigo_barras: it.codigo_barras, tipo: it.tipo, categoria_id: it.categoria_id, subcategoria_id: it.subcategoria_id || '', unidad_id: it.unidad_id, precio: it.precio, costo_promedio: it.costo, stock_minimo: it.minimo,
+  return { id: it.id, nombre: it.nombre, sku: it.sku, codigo_barras: it.codigo_barras, tipo: it.tipo, categoria_id: it.categoria_id, minb: it.minb || {}, subcategoria_id: it.subcategoria_id || '', unidad_id: it.unidad_id, precio: it.precio, costo_promedio: it.costo, stock_minimo: it.minimo,
     maneja_lote: it.maneja_lote, maneja_vencimiento: it.maneja_vencimiento, es_granel: it.granel, extra: it.extra, posologia: it.posologia };
 }
 /** Reglas de cada campo del formulario de producto. Devuelven el mensaje de error, o '' si el campo está bien. */
@@ -487,11 +488,16 @@ async function guardarProd() {
   reg.es_granel = !!($('#pf_g') && $('#pf_g').checked); if ($('#pf_l')) reg.maneja_lote = $('#pf_l').checked; if ($('#pf_v')) { reg.maneja_vencimiento = $('#pf_v').checked; if (reg.maneja_vencimiento) reg.maneja_lote = true; }
   reg.extra = await extraLeer('productos'); if ($('[data-ps]')) reg.posologia = posLeer();
   const r = await api('maestro.guardar', { entidad: 'productos', registro: reg, _ref: si ? 0 : 1 });
-  S.unid = null; let aviso = '';
+  S.unid = null; let aviso = '', avMin = '';
+  // Mínimos por bodega: solo se envían si cambiaron
+  if ($$('.mb').length) { const nuevo = {}, prev = (id && prod(id) && prod(id).minb) || {}; let dif = false;
+    $$('.mb').forEach(i => { const v = num(i.value) || 0; nuevo[i.dataset.b] = v; if ((prev[i.dataset.b] || 0) !== v) dif = true; });
+    if (dif) { try { await api('minimos.guardar', { producto_id: r.id || id, minimos: nuevo, _ref: 0 }); } catch (e) { avMin = 'Producto guardado, pero no se pudieron guardar los mínimos por bodega: ' + e.message; } } }
   if (si) { try { await cargarInicial(r.id, filas, reg.costo_promedio || 0, venc); } catch (e) { aviso = e.message; } }
   await refrescar(); cerrar();
   if (aviso) { toast('Producto creado, pero no se pudo cargar el stock: ' + aviso + ' Hazlo desde su ficha.', true); return; }
-  if (id) return toast('Producto actualizado');
+  if (avMin) toast(avMin, true);
+  if (id) return avMin ? undefined : toast('Producto actualizado');
   if (S.fl && S.fl.paso === 1 && prod(r.id) && VERBOS[S.fl.k].vale(prod(r.id))) { S.fl.c[r.id] = S.fl.k === 'contar' ? '' : 1; if (S.fl.k === 'contar') delete S.fl.c[r.id]; pintaFlujo(); return toast('Producto creado y agregado'); }
   abrir(`<div class="big">✅</div><h1 style="text-align:center">«${esc(n)}» creado</h1><p class="s" style="text-align:center">¿Qué sigue?</p>
     ${can('compras_crear') && tipo !== 'PRODUCTO_TERMINADO' ? `<button class="btn" data-a="verbo" data-p="recibir|${r.id}">📥 Cargar lo que ya tengo</button>` : can('aj_crear') ? `<button class="btn" data-a="verbo" data-p="contar|${r.id}">🧮 Cargar lo que ya tengo</button>` : ''}
