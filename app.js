@@ -1394,6 +1394,7 @@ async function opDet(id) {
   if (!S.ops) await prodLista(); const o = S.ops.find(x => x.id === id); if (!o) return; const s = o.solicitud || {}, c = o.consumo;
   abrir(`<h1>Orden ${esc(o.numero)}</h1><p class="s">${esc(nomProd(o.producto_id))} · ${fmt(o.cantidad_planificada)} planificadas · ${tagE(o.estado)}${o.modalidad === 'MAQUILA' ? ' · maquila' : ''}</p>
     <p class="sub">Materiales de ${esc(bn(o.bodega_mp_id))} → producto terminado a ${esc(bn(o.bodega_pt_id))}</p>
+    ${o.modalidad === 'MAQUILA' ? `<div class="note"><b>Le entregas:</b> ${((s.detalle || []).map(l => fmt(l.cantidad) + ' ' + esc(nomProd(l.componente_id))).join(' · ')) || '—'}<br><b>Recibes:</b> ${fmt(o.cantidad_planificada)} ${esc(nomProd(o.producto_id))}</div>` : ''}
     <h2>Materiales solicitados ${s.numero ? '(' + esc(s.numero) + ')' : ''}</h2><div class="card">${(s.detalle || []).map(l => `<div class="li" style="cursor:default"><div class="t"><b>${esc(nomProd(l.componente_id))}</b></div><b>${fmt(l.cantidad)}</b></div>`).join('') || '<p class="sub">—</p>'}</div>
     ${o.estado === 'CERRADA' ? `<p class="sub">Producido: <b>${fmt(o.cantidad_producida)}</b> · merma ${fmt(o.merma_total)}</p>` : ''}${c && c.costo_total != null && can('costos_ver') ? `<p class="sub">Costo de materiales: ${money(c.costo_total)}</p>` : ''}
     ${o.estado === 'SOLICITADA' && can('prod_aprobar') ? `<button class="btn" data-a="opaprobar" data-p="${esc(id)}">✅ Aprobar materiales</button><button class="btn g" data-a="oprechazar" data-p="${esc(id)}">Rechazar</button>` : ''}
@@ -1469,8 +1470,22 @@ const ACC_OPS = {
   oprechazar: p => motivoSheet('Rechazar la solicitud de materiales', 'oprechazar2', p, ['opdet', p], 'Ej.: Faltan materiales'),
   oprechazar2: p => run(async () => { await api('produccion.aprobar', { id: p, aprobar: false, motivo: $('#op_m').value.trim() }); await prodLista(); toast('Solicitud rechazada'); }),
   opdespachar: p => run(async () => { await api('produccion.despachar', { id: p }); await refrescar(); await prodLista(); await opDet(p); toast('Materiales entregados'); }),
-  opcerrar: p => abrir(`<h1>Registrar lo producido</h1><label>Cantidad producida</label><input id="oc_prod" type="number" inputmode="decimal" min="0" placeholder="Escribe 0 si el lote se perdió"><label>Merma (opcional)</label><input id="oc_merma" type="number" inputmode="decimal" min="0"><button class="btn" data-a="opcerrar2" data-p="${esc(p)}">Cerrar la orden y dar entrada al producto terminado</button><button class="link c" data-a="opdet" data-p="${esc(p)}">Volver</button>`),
-  opcerrar2: p => run(async () => { await api('produccion.cerrar', { id: p, cantidad_producida: $('#oc_prod').value, merma: num($('#oc_merma').value) }); await refrescar(); await prodLista(); await opDet(p); toast('Orden cerrada: el producto terminado ya tiene entrada'); }),
+  opcerrar: p => run(async () => { if (!S.ops) await prodLista(); const o = S.ops.find(x => x.id === p); if (!o) return; const mq = o.modalidad === 'MAQUILA', pr = prod(o.producto_id) || {};
+    const env = {}; ((o.consumo && o.consumo.lineas) || []).forEach(l => { env[l.componente_id] = (env[l.componente_id] || 0) + Number(l.cantidad); });
+    const otros = items().filter(x => x.id !== o.producto_id && x.tipo === 'PRODUCTO_TERMINADO');
+    abrir(`<h1>${mq ? 'Recibir del maquilador' : 'Registrar lo producido'}</h1>${mq ? `<p class="s">Le enviaste: ${Object.keys(env).map(c => '<b>' + fmt(env[c]) + '</b> ' + esc(nomProd(c))).join(' · ') || '—'}</p>` : ''}
+      <label>${mq ? 'Recibes: ' + esc(nomProd(o.producto_id)) : 'Cantidad producida'}</label><input id="oc_prod" type="number" inputmode="decimal" min="0" placeholder="Escribe 0 si el lote se perdió">
+      ${pr.maneja_vencimiento ? '<label>Vencimiento</label><input id="oc_venc" type="date">' : ''}
+      <label>Merma (opcional)</label><input id="oc_merma" type="number" inputmode="decimal" min="0">
+      ${mq ? `<h2>Lo que el maquilador te devuelve sin usar</h2><p class="sub">Solo lo que regresa a tu bodega; lo demás se da por consumido.</p>${Object.keys(env).map(c => `<label>${esc(nomProd(c))} <small>(enviaste ${fmt(env[c])})</small></label><input class="ocd" data-c="${esc(c)}" type="number" inputmode="decimal" min="0" max="${env[c]}" placeholder="0">`).join('')}
+      ${otros.length ? `<h2>Otros productos que también te entrega</h2><p class="sub">Por ejemplo, los sachets que sobraron del granel. Entran a tu bodega de producto terminado.</p>${[0, 1, 2].map(k => `<div class="row2"><select class="oxp"><option value="">— ninguno —</option>${otros.map(x => `<option value="${esc(x.id)}">${esc(x.nombre)}</option>`).join('')}</select><input class="oxq" type="number" inputmode="decimal" min="0" placeholder="Cantidad"></div>`).join('')}` : ''}
+      <label>Costo del servicio</label><input id="oc_cs" type="number" inputmode="decimal" min="0" value="${esc(o.costo_servicio || '')}">` : ''}
+      <button class="btn" data-a="opcerrar2" data-p="${esc(p)}">${mq ? 'Recibir y dar entrada a lo recibido' : 'Cerrar la orden y dar entrada al producto terminado'}</button><button class="link c" data-a="opdet" data-p="${esc(p)}">Volver</button>`); }),
+  opcerrar2: p => run(async () => { const d = { id: p, cantidad_producida: $('#oc_prod').value, merma: num($('#oc_merma').value) };
+    if ($('#oc_venc') && $('#oc_venc').value) d.vencimiento = $('#oc_venc').value;
+    if ($('#oc_cs')) { d.costo_servicio = $('#oc_cs').value; d.devueltos = $$('.ocd').filter(x => x.value !== '').map(x => ({ componente_id: x.dataset.c, cantidad: num(x.value) }));
+      d.extras = $$('.oxp').map((x, k) => ({ producto_id: x.value, cantidad: ($$('.oxq')[k] || {}).value })).filter(x => x.producto_id && x.cantidad !== ''); }
+    await api('produccion.cerrar', d); await refrescar(); await prodLista(); await opDet(p); toast('Orden cerrada: lo recibido ya tiene entrada'); }),
   opanular: p => motivoSheet('Anular orden de producción', 'opanular2', p, ['opdet', p], 'Ej.: Ya no se fabrica'),
   opanular2: p => run(async () => { await api('produccion.anular', { id: p, motivo: $('#op_m').value.trim() }); await refrescar(); await prodLista(); toast('Orden anulada'); }),
   ajustes: () => run(ajLista), ajdet: p => run(() => ajDet(p)), ajnuevo: () => ajForm(),
