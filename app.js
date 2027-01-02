@@ -94,7 +94,7 @@ const FINAL_TIPO = { MATERIA_PRIMA: 'MATERIA_PRIMA', PRODUCTO_TERMINADO: 'PRODUC
 const items = () => (S.inv && S.inv.items) || [];
 const prod = id => items().find(p => p.id === id);
 const VERBOS = {
-  vender:  { t: 'Vender', ic: '🛒', d: 'Toca los productos y listo', perm: 'ventas_crear', vale: p => ['PRODUCTO_TERMINADO', 'REVENTA'].includes(p.tipo) && !p.granel, verbo: 'Vendes', doc: 'Comprobante de venta' },
+  vender:  { t: 'Vender', ic: '🛒', d: 'Toca los productos y listo', perm: 'ventas_crear', vale: p => ['PRODUCTO_TERMINADO', 'REVENTA'].includes(p.tipo) && !p.granel && !p.no_vender, verbo: 'Vendes', doc: 'Comprobante de venta' },
   recibir: { t: 'Recibir', ic: '📥', d: 'Llegó mercancía', perm: 'compras_crear', vale: p => !(usaProd() && p.tipo === 'PRODUCTO_TERMINADO'), verbo: 'Recibes', doc: 'Nota de recepción' },
   producir:{ t: 'Producir', ic: '🍞', d: 'Fabricar y descontar materiales', perm: 'prod_crear', vale: p => p.tipo === 'PRODUCTO_TERMINADO' && !p.empaca, verbo: 'Produces', doc: 'Orden de producción cerrada' },
   mover:   { t: 'Trasladar', ic: '🔁', d: 'De una bodega a otra', perm: 'tras_crear', vale: p => p.stock > 0, verbo: 'Trasladas', doc: 'Orden de traslado' },
@@ -176,7 +176,7 @@ function invFiltrada() {
 }
 function filaInv(p) {
   const e = ESTADO[p.estado], pc = Math.min(100, p.minimo > 0 ? p.stock / (p.minimo * 3) * 100 : (p.stock > 0 ? 100 : 0));
-  return `<div class="li" data-a="detalle" data-p="${p.id}"><div class="t"><b>${p.sku ? `<span class="skuc">${esc(p.sku)}</span>` : ''}${esc(p.nombre)}</b><span>${esc(p.categoria)}${p.subcategoria ? ' › ' + esc(p.subcategoria) : ''}${p.vence ? ' · vence ' + esc(p.vence) : ''}</span>${saldosBodega(p)}<div class="bar"><i class="${e[1] === 'ok' ? '' : e[1]}" style="width:${pc}%"></i></div></div><div style="text-align:right"><b>${fmt(p.stock)}</b> <span class="sub">${esc(p.unidad)}</span><br><span class="tag ${e[1]}">${e[0]}</span></div></div>`;
+  return `<div class="li" data-a="detalle" data-p="${p.id}"><div class="t"><b>${p.sku ? `<span class="skuc">${esc(p.sku)}</span>` : ''}${esc(p.nombre)}</b><span>${esc(p.categoria)}${p.subcategoria ? ' › ' + esc(p.subcategoria) : ''}${p.vence ? ' · vence ' + esc(p.vence) : ''}${p.no_vender ? ' · no se vende' : ''}</span>${saldosBodega(p)}<div class="bar"><i class="${e[1] === 'ok' ? '' : e[1]}" style="width:${pc}%"></i></div></div><div style="text-align:right"><b>${fmt(p.stock)}</b> <span class="sub">${esc(p.unidad)}</span><br><span class="tag ${e[1]}">${e[0]}</span></div></div>`;
 }
 function listaInv() {
   const L = invFiltrada(), V = L.slice(0, S.pmax); let h = '', ult = null;
@@ -389,6 +389,7 @@ async function formProd(tipo, id, copia) {
     <label>Código de barras</label><div class="codbox"><input id="pf_b" value="${esc(p.codigo_barras || '')}" placeholder="Si lo dejas vacío, se genera solo al guardar" autocomplete="off" maxlength="40" data-v="1"><button class="btn mini" data-a="escbar" aria-label="Escanear">📷</button></div><button class="link" data-a="genbar">✨ Generar ahora</button><p class="sub" style="margin:2px 0 8px">Si el producto ya trae código de barras, escanéalo con 📷. Si no, déjalo vacío: el sistema crea uno para imprimir tus etiquetas.</p>
     ${usaLotes() ? `<div class="chk"><input type="checkbox" id="pf_l" ${p.maneja_lote !== false && (id ? p.maneja_lote : true) ? 'checked' : ''}><label for="pf_l" style="margin:0;color:var(--tx)">Llevar control por lote</label></div>` : ''}
     ${usaVenc() ? `<div class="chk"><input type="checkbox" id="pf_v" ${id ? (p.maneja_vencimiento ? 'checked' : '') : 'checked'}><label for="pf_v" style="margin:0;color:var(--tx)">Tiene fecha de vencimiento</label></div>` : ''}
+    ${['PRODUCTO_TERMINADO', 'REVENTA'].includes(tipo) ? `<div class="chk"><input type="checkbox" id="pf_nv" ${p.no_vender ? 'checked' : ''}><label for="pf_nv" style="margin:0;color:var(--tx)">No se vende (es un componente de otros productos: no aparece en Vender)</label></div>` : ''}
     ${tipo === 'PRODUCTO_TERMINADO' && usaProd() ? `<div class="chk"><input type="checkbox" id="pf_g" ${p.granel || p.es_granel ? 'checked' : ''}><label for="pf_g" style="margin:0;color:var(--tx)">Es un producto a granel (se envasa o empaca antes de venderse)</label></div>` : ''}
     ${!id && can('inv_inicial') && (bodsIni().length || (!realBods().length && adm())) ? `<h3 class="sec">¿Ya tienes de este producto?</h3><p class="sub">Escribe cuánto hay hoy en cada bodega. Deja en blanco donde no haya.</p>
       ${filasBodegas()}${usaVenc() ? '<div id="pf_sv" style="display:block"><label>Fecha de vencimiento de lo que hay</label><input id="pf_sd" type="date" data-v="1"></div>' : ''}` : ''}
@@ -404,7 +405,7 @@ const subSelHtml = (catId, sel) => { const L = (S.pfTodas || []).filter(c => c.a
 function prodCompleto(id) {
   const it = items().find(x => x.id === id); if (!it || !it.unidad_id || !it.categoria_id) return null;
   return { id: it.id, nombre: it.nombre, sku: it.sku, codigo_barras: it.codigo_barras, tipo: it.tipo, categoria_id: it.categoria_id, minb: it.minb || {}, subcategoria_id: it.subcategoria_id || '', unidad_id: it.unidad_id, precio: it.precio, costo_promedio: it.costo, stock_minimo: it.minimo,
-    maneja_lote: it.maneja_lote, maneja_vencimiento: it.maneja_vencimiento, es_granel: it.granel, extra: it.extra, posologia: it.posologia };
+    maneja_lote: it.maneja_lote, maneja_vencimiento: it.maneja_vencimiento, es_granel: it.granel, no_vender: it.no_vender, extra: it.extra, posologia: it.posologia };
 }
 /** Reglas de cada campo del formulario de producto. Devuelven el mensaje de error, o '' si el campo está bien. */
 const EAN_OK = c => { if (!/^(\d{8}|\d{12}|\d{13})$/.test(c)) return true; let t = 0; c.slice(0, -1).split('').reverse().forEach((x, i) => { t += Number(x) * (i % 2 === 0 ? 3 : 1); }); return String((10 - t % 10) % 10) === c.slice(-1); };
@@ -487,7 +488,7 @@ async function guardarProd() {
   if (id && $('#pf_s') && $('#pf_s').value.trim()) reg.sku = $('#pf_s').value.trim().toUpperCase();
   Object.assign(reg, { nombre: n, unidad_id: $('#pf_u').value, codigo_barras: bar.replace(/\s+/g, ''), stock_minimo: num($('#pf_m').value) });
   if ($('#pf_p')) reg.precio = num($('#pf_p').value); if ($('#pf_c')) reg.costo_promedio = num($('#pf_c').value);
-  reg.es_granel = !!($('#pf_g') && $('#pf_g').checked); if ($('#pf_l')) reg.maneja_lote = $('#pf_l').checked; if ($('#pf_v')) { reg.maneja_vencimiento = $('#pf_v').checked; if (reg.maneja_vencimiento) reg.maneja_lote = true; }
+  reg.es_granel = !!($('#pf_g') && $('#pf_g').checked); reg.no_vender = !!($('#pf_nv') && $('#pf_nv').checked); if ($('#pf_l')) reg.maneja_lote = $('#pf_l').checked; if ($('#pf_v')) { reg.maneja_vencimiento = $('#pf_v').checked; if (reg.maneja_vencimiento) reg.maneja_lote = true; }
   reg.extra = await extraLeer('productos'); if ($('[data-ps]')) reg.posologia = posLeer();
   const r = await api('maestro.guardar', { entidad: 'productos', registro: reg, _ref: si ? 0 : 1 });
   S.unid = null; let aviso = '', avMin = '';
