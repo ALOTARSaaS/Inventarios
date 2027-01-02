@@ -385,7 +385,7 @@ async function formProd(tipo, id, copia) {
     <label>Categoría de producto</label><p class="sub">Dice <b>qué es</b> (Lociones, Bebidas, Medicamentos…). La bodega donde lo guardes debe tener esta categoría marcada.</p><select id="pf_k">${catsP.map(c => `<option value="${esc(c.id)}" ${c.id === catAuto ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}${id ? '' : `<option value="" ${catAuto ? '' : 'selected'}>Nueva: ${esc(NOMCAT[tipo])}</option>`}</select><div id="pf_sw">${subSelHtml(catAuto, p.subcategoria_id)}</div>
     ${can('costos_ver') ? `<label>Costo por unidad (opcional)</label><input id="pf_c" type="number" inputmode="decimal" min="0" step="any" data-v="1" value="${esc(p.costo_promedio || '')}" placeholder="0">` : ''}
     <label>${realBods().length > 1 ? 'Mínimo general: avísame cuando en total queden menos de (opcional)' : 'Avísame cuando queden menos de (opcional)'}</label><input id="pf_m" type="number" inputmode="decimal" min="0" step="any" data-v="1" value="${esc(p.stock_minimo || '')}" placeholder="Ej.: 10">
-    ${realBods().length > 1 ? `<label>Mínimo por bodega (opcional)</label><p class="sub">Te avisa cuando en <b>esa bodega</b> queden menos de esta cantidad, aunque en total haya suficiente. Déjalo vacío donde no lo necesites.</p><div class="ibs">${realBods().map(b => `<label class="ibc"><span>${esc(b.nombre)}</span><input class="mb" data-b="${esc(b.id)}" type="number" inputmode="decimal" min="0" step="any" placeholder="—" value="${esc((p.minb || {})[b.id] || '')}"></label>`).join('')}</div>` : ''}
+    ${realBods().length > 1 ? `<label>Mínimo por bodega (opcional)</label><p class="sub">Te avisa cuando en <b>esa bodega</b> queden menos de esta cantidad, aunque en total haya suficiente. Déjalo vacío donde no lo necesites.</p><div class="ibs">${realBods().map(b => `<div><label class="ibc"><span>${esc(b.nombre)}</span><input class="mb" data-b="${esc(b.id)}" type="number" inputmode="decimal" min="0" step="any" placeholder="—" value="${esc((p.minb || {})[b.id] || '')}"></label><small class="sg" data-b="${esc(b.id)}" style="display:block;min-height:16px;margin-top:3px"></small></div>`).join('')}</div>` : ''}
     <label>Código de barras</label><div class="codbox"><input id="pf_b" value="${esc(p.codigo_barras || '')}" placeholder="Si lo dejas vacío, se genera solo al guardar" autocomplete="off" maxlength="40" data-v="1"><button class="btn mini" data-a="escbar" aria-label="Escanear">📷</button></div><button class="link" data-a="genbar">✨ Generar ahora</button><p class="sub" style="margin:2px 0 8px">Si el producto ya trae código de barras, escanéalo con 📷. Si no, déjalo vacío: el sistema crea uno para imprimir tus etiquetas.</p>
     ${usaLotes() ? `<div class="chk"><input type="checkbox" id="pf_l" ${p.maneja_lote !== false && (id ? p.maneja_lote : true) ? 'checked' : ''}><label for="pf_l" style="margin:0;color:var(--tx)">Llevar control por lote</label></div>` : ''}
     ${usaVenc() ? `<div class="chk"><input type="checkbox" id="pf_v" ${id ? (p.maneja_vencimiento ? 'checked' : '') : 'checked'}><label for="pf_v" style="margin:0;color:var(--tx)">Tiene fecha de vencimiento</label></div>` : ''}
@@ -394,6 +394,8 @@ async function formProd(tipo, id, copia) {
       ${filasBodegas()}${usaVenc() ? '<div id="pf_sv" style="display:block"><label>Fecha de vencimiento de lo que hay</label><input id="pf_sd" type="date" data-v="1"></div>' : ''}` : ''}
     ${usaForm() && ['REVENTA', 'PRODUCTO_TERMINADO'].includes(tipo) ? posHtml(p) : ''}${exH}
     <button class="btn" data-a="guardarprod">Guardar producto</button><button class="link c" data-a="x">Cancelar</button>`);
+  // Sugerencias de mínimo por bodega (según lo que ha salido): se piden aparte para no demorar la apertura
+  if (id && realBods().length > 1) api('minimos.sugeridos', { producto_id: id }).then(r => (r.items || []).forEach(q => { const el = $$('.sg').find(z => z.dataset.b === q.bodega_id); if (el) el.innerHTML = `Sugerido <b>${fmt(q.sugerido)}</b> <button class="link" style="display:inline;padding:0 4px" data-a="usasug" data-p="${esc(q.bodega_id)}|${q.sugerido}">Usar</button>`; })).catch(() => {});
 }
 /** Datos del producto para el formulario, tomados de la lista que ya está en pantalla (evita pedir toda la tabla al servidor). Null si no alcanza. */
 /** Subcategorías (un nivel) de una categoría principal, para el formulario de producto. */
@@ -758,7 +760,7 @@ function vMas() {
     ['Operaciones', [can('compras_ver') && modOk('compras') ? ['compras', '🛒', 'Compras', 'Pedir, aprobar y recibir mercancía'] : null, can('prod_ver') && usaProd() && modOk('produccion') ? ['produccion', '🏭', 'Producción', 'Órdenes, materiales y cierre'] : null,
       can('tras_ver') && modOk('traslados') ? ['traslados', '🚚', 'Traslados', 'Entre bodegas, con su estado'] : null, can('prod_crear') && usaProd() && modOk('produccion') && items().some(p => p.granel) ? ['empacar', '📦', 'Empacar', 'Envasar el granel y alistar'] : null, can('ped_ver') && modOk('ventas') ? ['pedidos', '🧾', 'Pedidos', 'Pedir, alistar con lotes y entregar'] : null, can('aj_ver') ? ['ajustes', '⚖️', 'Ajustes', 'Merma, daño, sobrante y conteo'] : null, can('inv_ver') ? ['kardex', '🔎', 'Kardex y trazabilidad', 'Historial por producto y lote'] : null]],
     ['Inventario inicial', [can('inv_inicial') && bodsIni().length ? ['ini', '📋', 'Cargar stock inicial', 'Lo que ya tienes en cada bodega'] : null, adm() && bodsIni().length ? ['cierreini', '🔒', 'Cerrar inventario inicial', 'Bodega por bodega, cuando termines de cargar'] : null]],
-    ['Mis listas', [can('productos_editar') || can('inv_ver') ? ['datos', '📥', 'Importar y exportar', 'Pasa tus productos desde Excel o descarga tus datos'] : null, ['catalogos', '📚', 'Catálogos', 'Bodegas y sus categorías, unidades, puntos de venta, proveedores, clientes']]],
+    ['Mis listas', [can('productos_editar') || can('inv_ver') ? ['datos', '📥', 'Importar y exportar', 'Pasa tus productos desde Excel o descarga tus datos'] : null, ['catalogos', '📚', 'Catálogos', 'Bodegas y sus categorías, unidades, puntos de venta, proveedores, clientes'], can('productos_editar') && realBods().length ? ['minsug', '💡', 'Mínimos sugeridos', 'Calculados con lo que realmente sale de cada bodega'] : null]],
     ['Mi negocio', [['negocio', '⚙️', 'Mi negocio', adm() ? 'Cómo trabajas, logo y fórmulas' : 'Tu rol y tu negocio'], adm() ? ['equipo', '👥', 'Equipo', 'Personas que entran a tu negocio'] : null, adm() ? ['roles', '🛡️', 'Roles y permisos', 'Qué puede hacer cada rol'] : null,
       adm() ? ['campos', '🧩', 'Campos propios', 'Datos extra en productos, clientes, bodegas…'] : null, adm() ? ['vocab', '🗣️', 'Nombres de tu negocio', 'Cómo llamas a producto, bodega, cliente…'] : null]],
     ['Cuenta y plan', [['clave', '🔑', 'Cambiar mi contraseña', 'Cada tanto es buena idea renovarla'], adm() ? ['vaciar', '🧹', 'Vaciar datos de prueba', 'Limpia movimientos (o todo) de esta empresa'] : null, adm() ? ['plan', '💳', 'Mi plan y pagos', 'Tu prueba o plan, cómo pagar y avisar el pago'] : null, S.sup ? ['plat', '🛠️', 'Administrar el servicio', 'Empresas, pagos por confirmar y planes'] : null,
@@ -915,6 +917,22 @@ async function catLista(ent) {
   abrir(`<h1>${D.t}</h1>${ayuda}${cuerpo !== null ? cuerpo : `<div class="card">${L.map(x => `<div class="li" data-a="catedit" data-p="${ent}|${esc(x.id)}" ${x[D.act] === false ? 'style="opacity:.5"' : ''}><div class="t"><b>${esc(D.tit(x))}${x[D.act] === false ? ' (inactivo)' : ''}</b><span>${esc(info(x))}</span></div><span class="tag">›</span></div>`).join('') || `<p class="sub">Aún no hay registros.</p>`}</div>`}${ent === 'categorias' ? '<button class="btn g" data-a="bodegas2">🏬 Ver bodegas y sus categorías</button>' : ''}
     ${puedeEd(ent) ? `<button class="btn" data-a="catedit" data-p="${ent}|">＋ Nueva ${ent === 'categorias' ? 'categoría principal' : '(' + D.sing + ')'}</button>` : ''}<button class="link c" data-a="catalogos">Volver</button>`);
 }
+/** Pantalla «Mínimos sugeridos»: por producto y bodega, según lo que realmente sale. */
+async function vMinSug(dias, guardar) {
+  const r = await api('minimos.sugeridos', dias ? { dias_cobertura: dias, guardar_dias: !!guardar } : {}), L = r.items || [];
+  S.msL = L; const cob = r.dias_cobertura, ops = Array.from(new Set([7, 10, 15, 20, 30, 45, 60, cob])).sort((a, b) => a - b);
+  abrir(`<h1>Mínimos sugeridos</h1><p class="s">Calculados con lo que realmente <b>sale</b> de cada bodega (ventas, consumo en producción, envíos y traslados) en los últimos ${r.ventana} días. Cada mínimo cubre <b>${cob} días</b> de salida.</p>
+    <label>Cubrir cuántos días de salida</label><select id="ms_d">${ops.map(n => `<option value="${n}" ${n === cob ? 'selected' : ''}>${n} días</option>`).join('')}</select>
+    ${L.length ? `<div class="card">${L.map((x, i) => `<div class="li" style="cursor:default"><div class="t"><b>${x.sku ? `<span class="skuc">${esc(x.sku)}</span>` : ''}${esc(x.nombre)}</b><span>${esc(x.bodega)} · sale ≈ ${fmt(x.consumo_dia)}/día · hay ${fmt(x.stock)} · ${x.actual ? 'mínimo actual ' + fmt(x.actual) : 'sin mínimo'}</span></div><div style="text-align:right"><span class="sub">Sugerido</span><br><b style="font-size:18px">${fmt(x.sugerido)}</b><br><button class="btn mini" data-a="msap" data-p="${i}">Aplicar</button></div></div>`).join('')}</div>
+      <button class="btn" data-a="msap" data-p="todos">Aplicar los ${L.length} sugeridos</button>` : `<div class="note">✅ Todo en orden: no hay mínimos por crear ni por corregir con lo que se ha movido hasta hoy. Las sugerencias aparecen a medida que hay ventas, consumo y traslados.</div>`}
+    <button class="link c" data-a="x">Cerrar</button>`);
+}
+async function msAplicar(p) {
+  const L = p === 'todos' ? (S.msL || []) : [(S.msL || [])[Number(p)]].filter(Boolean); if (!L.length) return;
+  const cob = Number(($('#ms_d') || {}).value) || 0;
+  await api('minimos.aplicar', { items: L.map(x => ({ producto_id: x.producto_id, bodega_id: x.bodega_id, minimo: x.sugerido })), _ref: 0 });
+  await refrescar(); toast(L.length === 1 ? 'Mínimo aplicado' : L.length + ' mínimos aplicados'); await vMinSug(cob || undefined, false);
+}
 async function catForm(ent, id, padreIni) {
   const D = CAT_DEF[ent]; if (ent === 'puntos_venta') S.bod = await api('bodegas.listar');
   const LL = await api('maestro.listar', { entidad: ent }); S.cfL = LL; S.cfEnt = ent; S.cfId = id || '';
@@ -929,6 +947,7 @@ async function catForm(ent, id, padreIni) {
   if (!puedeEd(ent)) soloLectura();
 }
 const ACC_CAT = {
+  minsug: () => run(() => vMinSug()), msap: p => run(() => msAplicar(p)), usasug: p => { const [b, n] = p.split('|'), i = $$('.mb').find(q => q.dataset.b === b); if (i) { i.value = n; i.focus(); } },
   bodegas2: () => run(bodegasPantalla), bodedit: p => run(() => bodegaForm(p)), catalogos: () => catalogosMenu(),
   bodsave: p => run(async () => {
     S.bfId = p || ''; if (!marcarErrores([['bf_n', reglaDe('bf_n')($('#bf_n').value)], ['bf_d', vMax($('#bf_d').value, 200)]])) return;
@@ -1633,6 +1652,7 @@ document.addEventListener('change', e => {
   if (e.target.id === 'cp_t') { ACC.cptipo(); return; }
   const t = e.target;
   if (t.classList && t.classList.contains('on_')) { run(async () => { const k = t.dataset.o; try { await api('config.guardar', { clave: k, valor: t.checked ? 'true' : 'false' }); if (k === 'usa_vencimientos' && t.checked) await api('config.guardar', { clave: 'usa_lotes', valor: 'true' }); S.cfg = await api('config.listar'); negocioPantalla(); toast('Guardado'); render(); abrirNeg(); } catch (x) { t.checked = !t.checked; throw x; } }); return; }
+  if (t.id === 'ms_d') { run(() => vMinSug(Number(t.value), true)); return; }
   if (t.id === 'pf_k' && $('#pf_sw')) $('#pf_sw').innerHTML = subSelHtml(t.value, '');
   if (t.dataset && t.dataset.bc) { const par = t.dataset.bp, cb = $$('[data-bc]'); if (!par) cb.filter(i => i.dataset.bp === t.dataset.bc).forEach(i => { i.checked = t.checked; }); else { const hijos = cb.filter(i => i.dataset.bp === par), pa = cb.find(i => i.dataset.bc === par); if (pa) pa.checked = hijos.every(i => i.checked); } }
   if (t.id === 'pf_v' && $('#pf_sv')) $('#pf_sv').style.display = t.checked ? 'block' : 'none';
