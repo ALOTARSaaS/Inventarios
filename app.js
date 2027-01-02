@@ -162,21 +162,21 @@ const ORDENES = [['nombre', 'Nombre A–Z'], ['nombre_d', 'Nombre Z–A'], ['sku
 const TIPO_TXT = { MATERIA_PRIMA: 'Ingredientes', PRODUCTO_TERMINADO: 'Producto terminado', INSUMO: 'Insumos', REVENTA: 'Reventa' };
 const sinTil = t => String(t == null ? '' : t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const cmpTxt = (a, b) => String(a || '').localeCompare(String(b || ''), 'es', { numeric: true, sensitivity: 'base' });
-S.orden = LS.get('orden') || 'nombre'; S.fcat = ''; S.ftipo = ''; S.pmax = 80;
-const hayFiltros = () => !!(S.q.trim() || S.filtro !== 'todos' || S.fcat || S.ftipo);
+S.orden = LS.get('orden') || 'nombre'; S.fcat = ''; S.fsub = ''; S.ftipo = ''; S.pmax = 80;
+const hayFiltros = () => !!(S.q.trim() || S.filtro !== 'todos' || S.fcat || S.fsub || S.ftipo);
 /** Productos que cumplen la búsqueda y los filtros, ya ordenados. */
 function invFiltrada() {
   const ws = sinTil(S.q).split(/\s+/).filter(Boolean);
   const L = items().filter(p => (S.filtro === 'todos' || (S.filtro === 'bajo' && p.estado === 'bajo') || (S.filtro === 'vence' && (p.estado === 'vence' || p.estado === 'vencido')) || (S.filtro === 'sin' && !(p.stock > 0)))
-    && (!S.fcat || p.categoria === S.fcat) && (!S.ftipo || p.tipo === S.ftipo)
-    && (!ws.length || ws.every(w => sinTil([p.nombre, p.sku, p.codigo_barras, p.categoria].join(' ')).includes(w))));
+    && (!S.fcat || p.categoria === S.fcat) && (!S.fsub || p.subcategoria === S.fsub) && (!S.ftipo || p.tipo === S.ftipo)
+    && (!ws.length || ws.every(w => sinTil([p.nombre, p.sku, p.codigo_barras, p.categoria, p.subcategoria].join(' ')).includes(w))));
   const o = S.orden, por = { nombre: (a, b) => cmpTxt(a.nombre, b.nombre), nombre_d: (a, b) => cmpTxt(b.nombre, a.nombre), sku: (a, b) => cmpTxt(a.sku, b.sku) || cmpTxt(a.nombre, b.nombre),
     cat: (a, b) => cmpTxt(a.categoria, b.categoria) || cmpTxt(a.nombre, b.nombre), stock_a: (a, b) => (a.stock - b.stock) || cmpTxt(a.nombre, b.nombre), stock_d: (a, b) => (b.stock - a.stock) || cmpTxt(a.nombre, b.nombre) };
   return L.sort(por[o] || por.nombre);
 }
 function filaInv(p) {
   const e = ESTADO[p.estado], pc = Math.min(100, p.minimo > 0 ? p.stock / (p.minimo * 3) * 100 : (p.stock > 0 ? 100 : 0));
-  return `<div class="li" data-a="detalle" data-p="${p.id}"><div class="t"><b>${esc(p.nombre)}</b><span>${p.sku ? esc(p.sku) + ' · ' : ''}${esc(p.categoria)}${p.vence ? ' · vence ' + esc(p.vence) : ''}</span>${saldosBodega(p)}<div class="bar"><i class="${e[1] === 'ok' ? '' : e[1]}" style="width:${pc}%"></i></div></div><div style="text-align:right"><b>${fmt(p.stock)}</b> <span class="sub">${esc(p.unidad)}</span><br><span class="tag ${e[1]}">${e[0]}</span></div></div>`;
+  return `<div class="li" data-a="detalle" data-p="${p.id}"><div class="t"><b>${p.sku ? `<span class="skuc">${esc(p.sku)}</span>` : ''}${esc(p.nombre)}</b><span>${esc(p.categoria)}${p.subcategoria ? ' › ' + esc(p.subcategoria) : ''}${p.vence ? ' · vence ' + esc(p.vence) : ''}</span>${saldosBodega(p)}<div class="bar"><i class="${e[1] === 'ok' ? '' : e[1]}" style="width:${pc}%"></i></div></div><div style="text-align:right"><b>${fmt(p.stock)}</b> <span class="sub">${esc(p.unidad)}</span><br><span class="tag ${e[1]}">${e[0]}</span></div></div>`;
 }
 function listaInv() {
   const L = invFiltrada(), V = L.slice(0, S.pmax); let h = '', ult = null;
@@ -191,9 +191,11 @@ function vInv() {
   if (!can('inv_ver')) return '<h1>Inventario</h1><p class="s">Tu rol no ve existencias.</p>';
   const cats = Array.from(new Set(items().map(p => p.categoria).filter(Boolean))).sort(cmpTxt), tipos = Array.from(new Set(items().map(p => p.tipo)));
   if (S.fcat && !cats.includes(S.fcat)) S.fcat = '';
+  const subs = Array.from(new Set(items().filter(p => p.subcategoria && (!S.fcat || p.categoria === S.fcat)).map(p => p.subcategoria))).sort(cmpTxt);
+  if (S.fsub && !subs.includes(S.fsub)) S.fsub = '';
   const sel = (id, ops, v) => `<select id="${id}" style="margin:0">${ops.map(o => `<option value="${esc(o[0])}" ${o[0] === v ? 'selected' : ''}>${esc(o[1])}</option>`).join('')}</select>`;
   return `<h1>Inventario</h1><div class="codbox"><input id="iq" type="search" placeholder="🔍 Buscar por nombre, código o categoría" value="${esc(S.q)}" autocomplete="off"><button class="btn mini" data-a="escbuscar" aria-label="Escanear">📷</button></div>
-  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">${sel('i_ord', ORDENES, S.orden)}${sel('i_cat', [['', 'Todas las categorías']].concat(cats.map(c => [c, c])), S.fcat)}${tipos.length > 1 ? sel('i_tipo', [['', 'Todos los tipos']].concat(tipos.map(t => [t, TIPO_TXT[t] || t])), S.ftipo) : ''}</div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px">${sel('i_ord', ORDENES, S.orden)}${sel('i_cat', [['', 'Todas las categorías']].concat(cats.map(c => [c, c])), S.fcat)}${subs.length ? sel('i_sub', [['', 'Todas las subcategorías']].concat(subs.map(c => [c, c])), S.fsub) : ''}${tipos.length > 1 ? sel('i_tipo', [['', 'Todos los tipos']].concat(tipos.map(t => [t, TIPO_TXT[t] || t])), S.ftipo) : ''}</div>
   <div class="chips">${[['todos', 'Todos'], ['bajo', 'Por reponer'], ['vence', 'Por vencer'], ['sin', 'Sin existencias']].map(f => `<button class="tag ${S.filtro === f[0] ? 'ok' : ''}" style="padding:8px 14px;font-size:13px;cursor:pointer" data-a="filtro" data-p="${f[0]}">${f[1]}</button>`).join('')}</div>
   <div class="sub" id="cnt" style="margin:0 0 6px">${cuentaInv()}</div>
   <div class="card" id="lst">${listaInv()}</div>${can('productos_editar') ? '<div style="height:64px"></div><div class="fabbar fabd"><div><button class="fab" data-a="nuevoprod" aria-label="Nuevo producto">＋ Nuevo producto</button></div></div>' : ''}`;
@@ -785,7 +787,7 @@ const ACC = {
   },
   tab: p => { S.tab = p; S.fl = null; S.q = ''; cerrar(); render(); if ((p === 'hoy' || p === 'inv') && Date.now() - (S.refT || 0) > 30000) run(() => refrescar()); }, hacer: () => hacer(),
   verbo: p => { const [k, pre] = p.split('|'); if (k === 'empacar') return run(empacarPantalla); flujo(k, pre); },
-  filtro: p => { S.filtro = p; S.pmax = 80; $('#m').innerHTML = vInv(); }, invlimpiar: () => { S.q = ''; S.filtro = 'todos'; S.fcat = ''; S.ftipo = ''; S.pmax = 80; $('#m').innerHTML = vInv(); }, invmas: () => { S.pmax += 80; repintaInv(); }, detalle: p => detalle(p), nuevoprod: () => { if (S.fl) S.pend = true; queEs(); }, dupprod: p => run(async () => { const o = (await api('maestro.listar', { entidad: 'productos' })).find(x => x.id === p); if (!o) throw new Error('No se encontró el producto.'); await formProd('', '', o); }),
+  filtro: p => { S.filtro = p; S.pmax = 80; $('#m').innerHTML = vInv(); }, invlimpiar: () => { S.q = ''; S.filtro = 'todos'; S.fcat = ''; S.fsub = ''; S.ftipo = ''; S.pmax = 80; $('#m').innerHTML = vInv(); }, invmas: () => { S.pmax += 80; repintaInv(); }, detalle: p => detalle(p), nuevoprod: () => { if (S.fl) S.pend = true; queEs(); }, dupprod: p => run(async () => { const o = (await api('maestro.listar', { entidad: 'productos' })).find(x => x.id === p); if (!o) throw new Error('No se encontró el producto.'); await formProd('', '', o); }),
  actprod: async () => { await api('config.guardar', { clave: 'usa_produccion', valor: 'true' }); S.cfg = await api('config.listar'); queEs(); toast('Producción activada'); }, nuevoprod2: async p => { const g = p === 'GRANEL'; await formProd(g ? 'PRODUCTO_TERMINADO' : p); if (g && $('#pf_g')) { $('#pf_g').checked = true; $('#pf_g').dispatchEvent(new Event('change', { bubbles: true })); } },
   editarprod: p => formProd('', p), guardarprod: () => guardarProd(), receta: p => formReceta(p), rcmas: () => { S.rc.filas.push({}); pintaReceta(prod(S.rc.id)); },
   rcquitar: p => { S.rc.filas.splice(Number(p), 1); pintaReceta(prod(S.rc.id)); }, rcguardar: () => guardarReceta(),
@@ -1514,7 +1516,7 @@ const ACC_EMP = {
 Object.assign(ACC, ACC_EMP);
 document.addEventListener('input', e => { if (e.target.id === 'em_c' || e.target.id === 'em_m') empPrev(); });
 document.addEventListener('change', e => { if (e.target.id === 'em_t') empPrev(); });
-document.addEventListener('change', e => { const t = e.target; if (t.id === 'i_ord') { S.orden = t.value; LS.set('orden', t.value); } else if (t.id === 'i_cat') S.fcat = t.value; else if (t.id === 'i_tipo') S.ftipo = t.value; else return; S.pmax = 80; repintaInv(); });
+document.addEventListener('change', e => { const t = e.target; if (t.id === 'i_ord') { S.orden = t.value; LS.set('orden', t.value); } else if (t.id === 'i_cat') { S.fcat = t.value; S.fsub = ''; S.pmax = 80; $('#m').innerHTML = vInv(); return; } else if (t.id === 'i_sub') S.fsub = t.value; else if (t.id === 'i_tipo') S.ftipo = t.value; else return; S.pmax = 80; repintaInv(); });
 document.addEventListener('change', e => { if (e.target.id === 'pf_g' && S.pf && !S.pf.id && $('#pf_k')) { const c = catParaTipo(S.pfCats || [], S.pf.tipo, e.target.checked); $('#pf_k').value = c ? c.id : ''; } });
 async function pedLista() {
   const [L, C] = await Promise.all([api('pedidos.listar'), api('maestro.listar', { entidad: 'clientes' })]); S.peds = L; S.cliL = C;
