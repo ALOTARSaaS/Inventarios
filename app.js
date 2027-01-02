@@ -374,13 +374,13 @@ async function formProd(tipo, id, copia) {
   S.pf = { tipo, id: id || '' };
   const [und, exH, todasCats] = await Promise.all([unidades(), extraHtml('productos', p.extra), api('maestro.listar', { entidad: 'categorias' })]); // en paralelo: una sola espera
   const catsP = todasCats.filter(c => c.activa !== false && !c.padre_id && (!c.tipos || String(c.tipos).split(',').includes(tipo)) || c.id === p.categoria_id), catAuto = id || copia ? p.categoria_id : (catParaTipo(catsP, tipo, false) || {}).id || '';
-  S.pfCats = catsP;
+  S.pfCats = catsP; S.pfTodas = todasCats;
   abrir(`<h1>${id ? 'Editar' : 'Nuevo'} producto</h1><p class="s">${id ? esc(p.nombre) + ' · <b>Tipo de inventario: ' + esc(TIPO_TXT[p.tipo] || p.tipo) + '</b> (no se puede cambiar; la <b>categoría de producto</b> sí, más abajo)' : copia ? 'Copia de «' + esc(copia.nombre) + '»: cambia lo que haga falta.' : 'Solo lo básico: el resto lo completas después.'}</p>
     <label>Nombre</label><input id="pf_n" value="${esc(p.nombre || '')}" placeholder="Ej.: Pan tajado" autocomplete="off" maxlength="120" data-v="1">
     <label>Código interno (SKU)</label><input id="pf_s" value="${esc(p.sku || '')}" placeholder="Escríbelo tú, ej.: ALF-001" autocomplete="off" autocapitalize="characters" maxlength="30" data-v="1">
     <div class="row"><div><label>Unidad</label><select id="pf_u">${und.map(u => `<option value="${esc(u.id)}" ${u.id === p.unidad_id || (!p.unidad_id && u.codigo === 'und') ? 'selected' : ''}>${esc(u.nombre)}</option>`).join('')}</select></div>
     ${['REVENTA', 'PRODUCTO_TERMINADO'].includes(tipo) ? `<div><label>Precio de venta</label><input id="pf_p" type="number" inputmode="decimal" min="0" step="any" data-v="1" value="${esc(p.precio || '')}" placeholder="0"></div>` : ''}</div>
-    <label>Categoría de producto</label><p class="sub">Dice <b>qué es</b> (Lociones, Bebidas, Medicamentos…). La bodega donde lo guardes debe tener esta categoría marcada.</p><select id="pf_k">${catsP.map(c => `<option value="${esc(c.id)}" ${c.id === catAuto ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}${id ? '' : `<option value="" ${catAuto ? '' : 'selected'}>Nueva: ${esc(NOMCAT[tipo])}</option>`}</select>
+    <label>Categoría de producto</label><p class="sub">Dice <b>qué es</b> (Lociones, Bebidas, Medicamentos…). La bodega donde lo guardes debe tener esta categoría marcada.</p><select id="pf_k">${catsP.map(c => `<option value="${esc(c.id)}" ${c.id === catAuto ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}${id ? '' : `<option value="" ${catAuto ? '' : 'selected'}>Nueva: ${esc(NOMCAT[tipo])}</option>`}</select><div id="pf_sw">${subSelHtml(catAuto, p.subcategoria_id)}</div>
     ${can('costos_ver') ? `<label>Costo por unidad (opcional)</label><input id="pf_c" type="number" inputmode="decimal" min="0" step="any" data-v="1" value="${esc(p.costo_promedio || '')}" placeholder="0">` : ''}
     <label>Avísame cuando queden menos de (opcional)</label><input id="pf_m" type="number" inputmode="decimal" min="0" step="any" data-v="1" value="${esc(p.stock_minimo || '')}" placeholder="Ej.: 10">
     <label>Código de barras</label><div class="codbox"><input id="pf_b" value="${esc(p.codigo_barras || '')}" placeholder="Si lo dejas vacío, se genera solo al guardar" autocomplete="off" maxlength="40" data-v="1"><button class="btn mini" data-a="escbar" aria-label="Escanear">📷</button></div><button class="link" data-a="genbar">✨ Generar ahora</button><p class="sub" style="margin:2px 0 8px">Si el producto ya trae código de barras, escanéalo con 📷. Si no, déjalo vacío: el sistema crea uno para imprimir tus etiquetas.</p>
@@ -393,9 +393,12 @@ async function formProd(tipo, id, copia) {
     <button class="btn" data-a="guardarprod">Guardar producto</button><button class="link c" data-a="x">Cancelar</button>`);
 }
 /** Datos del producto para el formulario, tomados de la lista que ya está en pantalla (evita pedir toda la tabla al servidor). Null si no alcanza. */
+/** Subcategorías (un nivel) de una categoría principal, para el formulario de producto. */
+const subSelHtml = (catId, sel) => { const L = (S.pfTodas || []).filter(c => c.activa !== false && c.padre_id && c.padre_id === catId);
+  return L.length ? `<label>Subcategoría (opcional)</label><select id="pf_sk"><option value="">Sin subcategoría</option>${L.map(c => `<option value="${esc(c.id)}" ${c.id === sel ? 'selected' : ''}>${esc(c.nombre)}</option>`).join('')}</select>` : ''; };
 function prodCompleto(id) {
   const it = items().find(x => x.id === id); if (!it || !it.unidad_id || !it.categoria_id) return null;
-  return { id: it.id, nombre: it.nombre, sku: it.sku, codigo_barras: it.codigo_barras, tipo: it.tipo, categoria_id: it.categoria_id, unidad_id: it.unidad_id, precio: it.precio, costo_promedio: it.costo, stock_minimo: it.minimo,
+  return { id: it.id, nombre: it.nombre, sku: it.sku, codigo_barras: it.codigo_barras, tipo: it.tipo, categoria_id: it.categoria_id, subcategoria_id: it.subcategoria_id || '', unidad_id: it.unidad_id, precio: it.precio, costo_promedio: it.costo, stock_minimo: it.minimo,
     maneja_lote: it.maneja_lote, maneja_vencimiento: it.maneja_vencimiento, es_granel: it.granel, extra: it.extra, posologia: it.posologia };
 }
 /** Reglas de cada campo del formulario de producto. Devuelven el mensaje de error, o '' si el campo está bien. */
@@ -475,6 +478,7 @@ async function guardarProd() {
   const filas = $('.sib') ? leerFilas() : [], venc = $('#pf_sd') ? $('#pf_sd').value : '', si = filas.length;
   if (si && $('#pf_v') && $('#pf_v').checked && !venc) throw new Error('Escribe la fecha de vencimiento de lo que ya tienes.');
   if (id && $('#pf_k') && $('#pf_k').value) reg.categoria_id = $('#pf_k').value;
+  reg.subcategoria_id = $('#pf_sk') ? $('#pf_sk').value : '';
   if (id && $('#pf_s') && $('#pf_s').value.trim()) reg.sku = $('#pf_s').value.trim().toUpperCase();
   Object.assign(reg, { nombre: n, unidad_id: $('#pf_u').value, codigo_barras: bar.replace(/\s+/g, ''), stock_minimo: num($('#pf_m').value) });
   if ($('#pf_p')) reg.precio = num($('#pf_p').value); if ($('#pf_c')) reg.costo_promedio = num($('#pf_c').value);
@@ -852,19 +856,19 @@ const FIN_BOD = [['MATERIA_PRIMA', 'Materias primas'], ['PRODUCTO_TERMINADO', 'P
 const finNom = f => (FIN_BOD.find(x => x[0] === f) || [0, String(f || '').replace(/_/g, ' ').toLowerCase()])[1];
 const catsTop = async () => (await api('maestro.listar', { entidad: 'categorias' })).filter(c => c.activa !== false && !c.padre_id);
 async function bodegasPantalla() {
-  S.bod = await api('bodegas.listar'); const cs = await catsTop(), nom = id => (cs.find(c => c.id === id) || {}).nombre;
+  S.bod = await api('bodegas.listar'); const todas = await api('maestro.listar', { entidad: 'categorias' }), nom = id => { const c = todas.find(x => x.id === id); if (!c || c.activa === false) return ''; const pa = c.padre_id && todas.find(x => x.id === c.padre_id); return pa ? pa.nombre + ' › ' + c.nombre : c.nombre + (todas.some(h => h.padre_id === c.id && h.activa !== false) ? ' (todas)' : ''); };
   const L = S.bod.filter(b => !['EN_TERCEROS', 'TRANSITO'].includes(b.finalidad));
-  abrir(`<h1>Mis bodegas</h1><p class="s">Cada bodega guarda solo las categorías que le asignes. Toca una para cambiarlas.</p><div class="card">${L.map(b => `<div class="li" data-a="bodedit" data-p="${esc(b.id)}" ${b.activa === false ? 'style="opacity:.5"' : ''}><div class="t"><b>${esc(b.nombre)}${b.activa === false ? ' (inactiva)' : ''}</b><span>${esc(finNom(b.finalidad))} · ${(b.categorias || []).map(nom).filter(Boolean).map(esc).join(', ') || 'sin categorías'}</span></div><span class="tag">›</span></div>`).join('') || '<p class="sub">Aún no hay bodegas.</p>'}</div>
+  abrir(`<h1>Mis bodegas</h1><p class="s">Cada bodega guarda solo lo que le asignes: una categoría completa o solo algunas subcategorías. Toca una para cambiarlo.</p><div class="card">${L.map(b => `<div class="li" data-a="bodedit" data-p="${esc(b.id)}" ${b.activa === false ? 'style="opacity:.5"' : ''}><div class="t"><b>${esc(b.nombre)}${b.activa === false ? ' (inactiva)' : ''}</b><span>${esc(finNom(b.finalidad))} · ${(b.categorias || []).map(nom).filter(Boolean).map(esc).join(', ') || 'sin categorías'}</span></div><span class="tag">›</span></div>`).join('') || '<p class="sub">Aún no hay bodegas.</p>'}</div>
     ${can('bodegas_editar') ? '<button class="btn" data-a="bodedit" data-p="">＋ Nueva bodega</button>' : ''}<button class="link c" data-a="x">Cerrar</button>`);
 }
 async function bodegaForm(id) {
-  const b = S.bod.find(x => x.id === id) || {}, cs = await catsTop();
+  const b = S.bod.find(x => x.id === id) || {}, todas = await api('maestro.listar', { entidad: 'categorias' }), cs = todas.filter(c => c.activa !== false && !c.padre_id), subDe = pid => todas.filter(c => c.activa !== false && c.padre_id === pid);
   if (!cs.length) throw new Error('Primero crea una categoría (Más → Catálogos) o un producto: así se crea su categoría.');
   const marc = id ? (b.categorias || []) : cs.map(c => c.id), exH = await extraHtml('bodegas', b.extra);
   abrir(`<h1>${id ? 'Editar bodega' : 'Nueva bodega'}</h1><label>Nombre</label><input id="bf_n" data-w="1" maxlength="60" value="${esc(b.nombre || '')}" placeholder="Ej.: Cuarto frío">
     <label>¿Para qué es?</label><select id="bf_f">${FIN_BOD.map(f => `<option value="${f[0]}" ${(b.finalidad || 'MERCANCIA') === f[0] ? 'selected' : ''}>${f[1]}</option>`).join('')}</select>
-    <label>¿Qué categorías puede guardar?</label><p class="sub">Marca las clases de producto que esta bodega puede guardar (ej. Lociones). El sistema rechaza cualquier ingreso de una categoría que no marques aquí; el tipo (reventa, insumo…) no importa.</p>
-    <div class="card">${cs.map(c => `<label class="li" style="cursor:pointer"><input type="checkbox" data-bc="${esc(c.id)}" ${marc.includes(c.id) ? 'checked' : ''} style="width:22px;height:22px;flex:none"><div class="t"><b style="font-size:16px;color:inherit;text-transform:none;letter-spacing:0">${esc(c.nombre)}</b></div></label>`).join('')}</div>
+    <label>¿Qué puede guardar esta bodega?</label><p class="sub">Marca una <b>categoría completa</b> (acepta todas sus subcategorías) o solo las <b>subcategorías</b> que quieras (ej. solo Lociones). El sistema rechaza cualquier ingreso que no marques aquí.</p>
+    <div class="card">${cs.map(c => `<label class="li" style="cursor:pointer"><input type="checkbox" data-bc="${esc(c.id)}" ${marc.includes(c.id) ? 'checked' : ''} style="width:22px;height:22px;flex:none"><div class="t"><b style="font-size:16px;color:inherit;text-transform:none;letter-spacing:0">${esc(c.nombre)}</b></div></label>${subDe(c.id).map(h => `<label class="li" style="cursor:pointer;padding-left:38px"><input type="checkbox" data-bc="${esc(h.id)}" data-bp="${esc(c.id)}" ${marc.includes(c.id) || marc.includes(h.id) ? 'checked' : ''} style="width:20px;height:20px;flex:none"><div class="t"><span style="font-size:15px;color:var(--tx)">↳ ${esc(h.nombre)}</span></div></label>`).join('')}`).join('')}</div>
     <label>Nota (opcional)</label><input id="bf_d" data-w="1" maxlength="200" value="${esc(b.descripcion || '')}">${exH}
     <button class="btn" data-a="bodsave" data-p="${esc(id)}">Guardar</button>
     ${id && can('bodegas_editar') ? `<button class="link c" data-a="bodestado" data-p="${esc(id)}|${b.activa === false ? '1' : '0'}">${b.activa === false ? 'Volver a activar esta bodega' : 'Desactivar esta bodega'}</button>` : ''}${id && can('bodegas_eliminar') ? btnElim('bodegas', id, b.nombre) : ''}<button class="link c" data-a="bodegas2">Volver</button>`);
@@ -883,26 +887,36 @@ function catalogosMenu() {
 async function catLista(ent) {
   const D = CAT_DEF[ent]; if (ent === 'puntos_venta') S.bod = await api('bodegas.listar');
   const L = await api('maestro.listar', { entidad: ent });
-  // Categorías: se muestra cuántos productos tiene cada una y en qué bodegas se guarda, para entender cómo se relacionan
-  let info = () => D.sub, ayuda = '';
+  let info = () => D.sub, ayuda = '', cuerpo = null;
   if (ent === 'categorias') {
-    const [B, IT] = await Promise.all([api('bodegas.listar'), items()]);
-    const nProd = {}; (IT || []).forEach(p => { nProd[p.categoria_id] = (nProd[p.categoria_id] || 0) + 1; });
-    info = x => { const bs = B.filter(b => b.activa !== false && (b.categorias || []).includes(x.id)).map(b => b.nombre), n = nProd[x.id] || 0;
-      return [x.descripcion || '', n + (n === 1 ? ' producto' : ' productos'), bs.length ? 'Se guarda en: ' + bs.join(', ') : '⚠️ Ninguna bodega la acepta todavía'].filter(Boolean).join(' · '); };
-    ayuda = `<div class="note"><b>¿Qué es una categoría?</b> Dice <b>qué clase de producto es</b> (Lociones, Bebidas, Medicamentos…). No es lo mismo que el <b>tipo</b> (reventa, insumo, ingrediente, producto terminado), que se escoge al crear el producto. Cada categoría debe estar marcada en las bodegas donde se guardará: se hace en <b>Bodegas y sus categorías</b>.</div>`;
+    // Categorías principales con sus subcategorías debajo; por cada una: cuántos productos tiene y en qué bodegas se guarda
+    const [B, IT] = await Promise.all([api('bodegas.listar'), items()]), bAct = B.filter(b => b.activa !== false && !['EN_TERCEROS', 'TRANSITO'].includes(b.finalidad));
+    const mains = L.filter(c => !c.padre_id), subsDe = id => L.filter(c => c.padre_id === id), nom = a => a.map(b => b.nombre).join(', ');
+    const nProd = (c, sub) => (IT || []).filter(p => sub ? p.subcategoria_id === c.id : p.categoria_id === c.id).length;
+    const txtP = n => n + (n === 1 ? ' producto' : ' productos');
+    const fila = (x, sub, padre) => {
+      const act = x.activa !== false, ids = sub ? [x.id, padre.id] : [x.id];
+      const todo = bAct.filter(b => (b.categorias || []).some(c => ids.includes(c)));
+      const parcial = sub ? [] : bAct.filter(b => !(b.categorias || []).includes(x.id) && subsDe(x.id).some(h => (b.categorias || []).includes(h.id)));
+      const partes = [x.descripcion || '', txtP(nProd(x, sub)), todo.length ? (sub ? 'Se guarda en: ' : 'Todo en: ') + nom(todo) : (parcial.length ? '' : '⚠️ Ninguna bodega la acepta todavía'), parcial.length ? 'Solo algunas subcategorías en: ' + nom(parcial) : ''].filter(Boolean);
+      return `<div class="li" data-a="catedit" data-p="categorias|${esc(x.id)}" style="${sub ? 'padding-left:30px;' : ''}${act ? '' : 'opacity:.5'}"><div class="t"><b>${sub ? '↳ ' : ''}${esc(x.nombre)}${act ? '' : ' (inactiva)'}</b><span>${esc(partes.join(' · '))}</span></div><span class="tag">›</span></div>`;
+    };
+    ayuda = `<div class="note"><b>¿Cómo se organiza?</b> La <b>categoría principal</b> agrupa (Materias primas, Reventa…) y dentro van las <b>subcategorías</b> (Lociones, Suplementos, Medicamentos…). El <b>tipo de inventario</b> (reventa, insumo, ingrediente, producto terminado) se escoge al crear el producto. Cada bodega acepta una categoría completa o solo algunas subcategorías: se marca en <b>Bodegas y sus categorías</b>.</div>`;
+    cuerpo = mains.map(c => `<div class="card">${fila(c, false)}${subsDe(c.id).map(h => fila(h, true, c)).join('')}${puedeEd(ent) ? `<button class="link" data-a="catedit" data-p="categorias||${esc(c.id)}">＋ Subcategoría de ${esc(c.nombre)}</button>` : ''}</div>`).join('') || '<div class="card"><p class="sub">Aún no hay categorías.</p></div>';
   }
-  abrir(`<h1>${D.t}</h1>${ayuda}<div class="card">${L.map(x => `<div class="li" data-a="catedit" data-p="${ent}|${esc(x.id)}" ${x[D.act] === false ? 'style="opacity:.5"' : ''}><div class="t"><b>${esc(D.tit(x))}${x[D.act] === false ? ' (inactivo)' : ''}</b><span>${esc(info(x))}</span></div><span class="tag">›</span></div>`).join('') || `<p class="sub">Aún no hay registros.</p>`}</div>${ent === 'categorias' ? '<button class="btn g" data-a="bodegas2">🏬 Ver bodegas y sus categorías</button>' : ''}
-    ${puedeEd(ent) ? `<button class="btn" data-a="catedit" data-p="${ent}|">＋ Nuevo (${D.sing})</button>` : ''}<button class="link c" data-a="catalogos">Volver</button>`);
+  abrir(`<h1>${D.t}</h1>${ayuda}${cuerpo !== null ? cuerpo : `<div class="card">${L.map(x => `<div class="li" data-a="catedit" data-p="${ent}|${esc(x.id)}" ${x[D.act] === false ? 'style="opacity:.5"' : ''}><div class="t"><b>${esc(D.tit(x))}${x[D.act] === false ? ' (inactivo)' : ''}</b><span>${esc(info(x))}</span></div><span class="tag">›</span></div>`).join('') || `<p class="sub">Aún no hay registros.</p>`}</div>`}${ent === 'categorias' ? '<button class="btn g" data-a="bodegas2">🏬 Ver bodegas y sus categorías</button>' : ''}
+    ${puedeEd(ent) ? `<button class="btn" data-a="catedit" data-p="${ent}|">＋ Nueva ${ent === 'categorias' ? 'categoría principal' : '(' + D.sing + ')'}</button>` : ''}<button class="link c" data-a="catalogos">Volver</button>`);
 }
-async function catForm(ent, id) {
+async function catForm(ent, id, padreIni) {
   const D = CAT_DEF[ent]; if (ent === 'puntos_venta') S.bod = await api('bodegas.listar');
   const LL = await api('maestro.listar', { entidad: ent }); S.cfL = LL; S.cfEnt = ent; S.cfId = id || '';
   const x = id ? LL.find(r => r.id === id) || {} : {}, exH = await extraHtml(ent, x.extra);
-  abrir(`<h1>${id ? 'Editar' : 'Nuevo'} ${D.sing}</h1>${D.f.map(f => f[3] === 'bodega' ? `<label>${f[1]}</label><select id="cf_${f[0]}">${realBods().map(b => `<option value="${esc(b.id)}" ${x[f[0]] === b.id ? 'selected' : ''}>${esc(b.nombre)}</option>`).join('')}</select>` : `<label>${f[1]}</label><input id="cf_${f[0]}" data-w="1" value="${esc(x[f[0]] || '')}" placeholder="${esc(f[2])}" ${{ telefono: 'type="tel" inputmode="tel" maxlength="25"', email: 'type="email" inputmode="email" autocapitalize="off" maxlength="100"', nit: 'maxlength="20" autocapitalize="characters"', nombre: 'maxlength="120"', contacto: 'maxlength="80"', direccion: 'maxlength="200"', codigo: 'maxlength="10" autocapitalize="off"', prefijo_doc: 'maxlength="5" autocapitalize="characters"' }[f[0]] || ''}>`).join('')}
+  const tieneHijas = ent === 'categorias' && id && LL.some(r => r.padre_id === id && r.activa !== false), padreSel = x.padre_id || padreIni || '';
+  const padreHtml = ent === 'categorias' ? `<label>¿Es una subcategoría?</label><p class="sub">Déjalo en «Categoría principal» para crear un grupo grande (Materias primas, Reventa…). Elige una principal para crear una <b>subcategoría</b> dentro de ella (Lociones, Suplementos…).</p><select id="cf_padre" ${tieneHijas ? 'disabled' : ''}><option value="">Categoría principal</option>${LL.filter(r => !r.padre_id && r.activa !== false && r.id !== id).map(r => `<option value="${esc(r.id)}" ${r.id === padreSel ? 'selected' : ''}>Subcategoría de: ${esc(r.nombre)}</option>`).join('')}</select>${tieneHijas ? '<p class="sub">Tiene subcategorías, por eso no puede pasar a ser subcategoría.</p>' : ''}` : '';
+  abrir(`<h1>${id ? 'Editar' : 'Nueva'} ${ent === 'categorias' ? (padreSel ? 'subcategoría' : 'categoría') : D.sing}</h1>${D.f.map(f => f[3] === 'bodega' ? `<label>${f[1]}</label><select id="cf_${f[0]}">${realBods().map(b => `<option value="${esc(b.id)}" ${x[f[0]] === b.id ? 'selected' : ''}>${esc(b.nombre)}</option>`).join('')}</select>` : `<label>${f[1]}</label><input id="cf_${f[0]}" data-w="1" value="${esc(x[f[0]] || '')}" placeholder="${esc(f[2])}" ${{ telefono: 'type="tel" inputmode="tel" maxlength="25"', email: 'type="email" inputmode="email" autocapitalize="off" maxlength="100"', nit: 'maxlength="20" autocapitalize="characters"', nombre: 'maxlength="120"', contacto: 'maxlength="80"', direccion: 'maxlength="200"', codigo: 'maxlength="10" autocapitalize="off"', prefijo_doc: 'maxlength="5" autocapitalize="characters"' }[f[0]] || ''}>`).join('')}
     ${ent === 'proveedores' && usaProd() ? `<div class="chk"><input type="checkbox" id="cf_maq" ${x.maquilador === true ? 'checked' : ''}><label for="cf_maq" style="margin:0;color:var(--tx)">Presta servicio de maquila (fabrica por mí)</label></div>` : ''}
     ${ent === 'clientes' && usaForm() ? `<label>Categoría de paciente</label><select id="cf_catpac"><option value="">Sin categoría</option>${catsPac().map(c => `<option ${x.categoria_paciente === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>` : ''}
-    ${exH}<button class="btn" data-a="catsave" data-p="${ent}|${esc(id)}">Guardar</button>
+    ${padreHtml}${exH}<button class="btn" data-a="catsave" data-p="${ent}|${esc(id)}">Guardar</button>
     ${id && puedeEd(ent) ? `<button class="link c" data-a="catestado" data-p="${ent}|${esc(id)}|${x[D.act] === false ? '1' : '0'}">${x[D.act] === false ? 'Volver a activar' : 'Desactivar'}</button>` : ''}${id && puedeEl(ent) ? btnElim(ent, id, D.tit(x)) : ''}<button class="link c" data-a="catlista" data-p="${ent}">Volver</button>`);
   if (!puedeEd(ent)) soloLectura();
 }
@@ -911,17 +925,18 @@ const ACC_CAT = {
   bodsave: p => run(async () => {
     S.bfId = p || ''; if (!marcarErrores([['bf_n', reglaDe('bf_n')($('#bf_n').value)], ['bf_d', vMax($('#bf_d').value, 200)]])) return;
     const n = $('#bf_n').value.replace(/\s+/g, ' ').trim();
-    const cats = $$('[data-bc]').filter(i => i.checked).map(i => i.dataset.bc); if (!cats.length) throw new Error('Marca al menos una categoría para esta bodega.');
+    const cats = $$('[data-bc]').filter(i => i.checked && (!i.dataset.bp || !$$('[data-bc]').some(q => q.dataset.bc === i.dataset.bp && q.checked))).map(i => i.dataset.bc); if (!cats.length) throw new Error('Marca al menos una categoría para esta bodega.');
     const b = S.bod.find(x => x.id === p) || {};
     await api('bodegas.guardar', { id: p || undefined, nombre: n, finalidad: $('#bf_f').value, descripcion: $('#bf_d').value.trim(), responsable_id: b.responsable_id || '', categorias: cats, extra: await extraLeer('bodegas') });
     await refrescar(); await bodegasPantalla(); toast('Bodega guardada');
   }),
   bodestado: p => run(async () => { const [id, a] = p.split('|'); await api('bodegas.estado', { id, activo: a === '1' }); await refrescar(); await bodegasPantalla(); toast(a === '1' ? 'Bodega activada' : 'Bodega desactivada'); }),
-  catlista: p => run(() => catLista(p)), catedit: p => run(() => { const [e, id] = p.split('|'); return catForm(e, id); }),
+  catlista: p => run(() => catLista(p)), catedit: p => run(() => { const [e, id, pa] = p.split('|'); return catForm(e, id, pa); }),
   catsave: p => run(async () => {
     const [ent, id] = p.split('|'), D = CAT_DEF[ent], reg = {}; if (id) reg.id = id;
     if (!marcarErrores(D.f.filter(f => f[3] !== 'bodega').map(f => ['cf_' + f[0], reglaCat(ent, f[0], $('#cf_' + f[0]).value || '')]))) return;
     D.f.forEach(f => { reg[f[0]] = ($('#cf_' + f[0]).value || '').trim(); });
+    if (ent === 'categorias' && $('#cf_padre')) reg.padre_id = $('#cf_padre').value;
     reg.extra = await extraLeer(ent); if (ent === 'clientes' && $('#cf_catpac')) reg.categoria_paciente = $('#cf_catpac').value; if (ent === 'proveedores' && $('#cf_maq')) reg.maquilador = $('#cf_maq').checked;
     await api('maestro.guardar', { entidad: ent, registro: reg }); await refrescar(); await catLista(ent); toast('Guardado');
   }),
@@ -1610,6 +1625,8 @@ document.addEventListener('change', e => {
   if (e.target.id === 'cp_t') { ACC.cptipo(); return; }
   const t = e.target;
   if (t.classList && t.classList.contains('on_')) { run(async () => { const k = t.dataset.o; try { await api('config.guardar', { clave: k, valor: t.checked ? 'true' : 'false' }); if (k === 'usa_vencimientos' && t.checked) await api('config.guardar', { clave: 'usa_lotes', valor: 'true' }); S.cfg = await api('config.listar'); negocioPantalla(); toast('Guardado'); render(); abrirNeg(); } catch (x) { t.checked = !t.checked; throw x; } }); return; }
+  if (t.id === 'pf_k' && $('#pf_sw')) $('#pf_sw').innerHTML = subSelHtml(t.value, '');
+  if (t.dataset && t.dataset.bc) { const par = t.dataset.bp, cb = $$('[data-bc]'); if (!par) cb.filter(i => i.dataset.bp === t.dataset.bc).forEach(i => { i.checked = t.checked; }); else { const hijos = cb.filter(i => i.dataset.bp === par), pa = cb.find(i => i.dataset.bc === par); if (pa) pa.checked = hijos.every(i => i.checked); } }
   if (t.id === 'pf_v' && $('#pf_sv')) $('#pf_sv').style.display = t.checked ? 'block' : 'none';
   if (t.dataset && t.dataset.x) { S.fl.x[t.dataset.x] = t.value; if (t.dataset.x === 'origen') { paso2(); return; }
     if (t.dataset.x === 'ord') { S.fl.x.ord = t.value; $('#fl').innerHTML = listaFl(); return; }
